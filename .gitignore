@@ -4,6 +4,7 @@ dev-dist/
 .env
 .env.*
 !.env.example
+public/pwa-*.png
 *.keystore
 *.jks
 android/app/build/
