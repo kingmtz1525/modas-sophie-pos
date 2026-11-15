@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { callEmployees } from '../lib/api'
+import { errText } from '../lib/errors'
+import { Button, Field, Modal, useUi } from '../ui/ui'
+import type { Assignment } from '../types'
+
+interface Emp { id: string; full_name: string; is_active: boolean }
+interface PinRow { user_id: string; locked_until: string | null; failed_attempts: number; disabled: boolean }
+interface Device { id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null }
+
+const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es', { dateStyle: 'short', timeStyle: 'short' }) : 'Nunca')
+
+function genPassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+  const bytes = crypto.getRandomValues(new Uint32Array(14))
+  return Array.from(bytes, (n) => chars[n % chars.length]).join('')
+}
+
+export default function Employees() {
+  const { ok, err } = useUi()
+  const [emps, setEmps] = useState<Emp[]>([])
+  const [emails, setEmails] = useState<Record<string, string>>({})
+  const [assign, setAssign] = useState<Assignment[]>([])
+  const [pins, setPins] = useState<Record<string, PinRow>>({})
+  const [loading, setLoading] = useState(true)
+  const [creating, setCreating] = useState(false)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const [p, a, pn, em] = await Promise.all([
+        supabase.from('profiles').select('id,full_name,is_active').eq('is_owner', false).order('full_name'),
+        supabase.from('assignments').select('id,user_id,business_id,branch_id,is_active,can_discount,can_collect_payments'),
+        supabase.rpc('owner_pin_status'),
+        callEmployees<{ users: { id: string; email: string }[] }>({ action: 'list' }),
+      ])
+      if (p.error) throw p.error
+      if (a.error) throw a.error
+      if (pn.error) throw pn.error
+      setEmps(p.data as Emp[])
+      setAssign(a.data as Assignment[])
+      setPins(Object.fromEntries((pn.data as PinRow[]).map((r) => [r.user_id, r])))
+      setEmails(Object.fromEntries(em.users.map((u) => [u.id, u.email])))
+    } catch (e) { err(errText(e)) } finally { setLoading(false) }
+  }, [err])
+  useEffect(() => { void load() }, [load])
+
+  const shown = useMemo(() => {
+    const t = q.trim().toLowerCase()
+    return emps.filter((e) => !t || e.full_name.toLowerCase().includes(t) || (emails[e.id] ?? '').includes(t))
+  }, [emps, emails, q])
+  const current = emps.find((e) => e.id === selected) ?? null
+
+  return (
+    <div className="stack-lg">
+      <div className="row between">
+        <h1>Empleados</h1>
+        <Button onClick={() => setCreating(true)}>Nuevo empleado</Button>
+      </div>
+      <input className="search" placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} />
+      {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+        <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “Nuevo empleado”.' : 'Sin resultados.'}</p></div>
+      ) : (
+        <div className="grid">
+          {shown.map((e) => {
+            const pin = pins[e.id]
+            const mine = assign.filter((a) => a.user_id === e.id && a.is_active)
+            return (
+              <button key={e.id} className="card card-btn" onClick={() => setSelected(e.id)}>
+                <div className="row between"><strong>{e.full_name}</strong><span className={e.is_active ? 'badge on' : 'badge'}>{e.is_active ? 'Activo' : 'Inactivo'}</span></div>
+                <small className="muted">{emails[e.id] ?? ''}</small>
+                <small>{mine.length} sucursal(es) · PIN {pin ? (pin.disabled ? 'bloqueado' : 'asignado') : 'sin asignar'}</small>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {creating && <CreateModal onClose={() => setCreating(false)} onDone={() => { setCreating(false); ok('Empleado creado'); void load() }} />}
+      {current && (
+        <EmployeeModal emp={current} email={emails[current.id] ?? ''} rows={assign.filter((a) => a.user_id === current.id)}
+          pin={pins[current.id]} onClose={() => setSelected(null)} reload={load} />
+      )}
+    </div>
+  )
+}
+
+function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const { businesses, branches } = useAuth()
+  const { err } = useUi()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState(genPassword())
+  const [pin, setPin] = useState('')
+  const [chosen, setChosen] = useState<Record<string, { discount: boolean; collect: boolean }>>({})
+  const [busy, setBusy] = useState(false)
+
+  const toggle = (id: string) => setChosen((c) => { const n = { ...c }; if (n[id]) delete n[id]; else n[id] = { discount: false, collect: false }; return n })
+  const flag = (id: string, k: 'discount' | 'collect') => setChosen((c) => ({ ...c, [id]: { ...c[id], [k]: !c[id][k] } }))
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const assignments = Object.entries(chosen).map(([branchId, f]) => {
+        const br = branches.find((b) => b.id === branchId)
+        return { business_id: br?.business_id, branch_id: branchId, can_discount: f.discount, can_collect_payments: f.collect }
+      })
+      await callEmployees({ action: 'create', full_name: name, email, password, pin, assignments })
+      onDone()
+    } catch (er) { err(errText(er)); setBusy(false) }
+  }
+
+  return (
+    <Modal title="Nuevo empleado" onClose={onClose}>
+      <form className="stack" onSubmit={submit}>
+        <Field label="Nombre"><input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Correo"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Field label="Contraseña inicial" hint="Anótala y entrégala en persona; el empleado puede cambiarla en Mi cuenta.">
+          <div className="row"><input required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Button type="button" variant="ghost" onClick={() => setPassword(genPassword())}>Generar</Button></div>
+        </Field>
+        <Field label="PIN inicial (opcional)" hint="4 a 6 dígitos. El empleado podrá elegir uno propio al vincular su teléfono.">
+          <input inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+        <fieldset className="stack">
+          <legend>Dónde trabaja</legend>
+          {businesses.map((b) => (
+            <div key={b.id} className="stack">
+              <strong>{b.name}</strong>
+              {branches.filter((x) => x.business_id === b.id).map((br) => (
+                <div key={br.id} className="assign">
+                  <label className="check"><input type="checkbox" checked={!!chosen[br.id]} onChange={() => toggle(br.id)} /> {br.name}</label>
+                  {chosen[br.id] && (
+                    <div className="row">
+                      <label className="check"><input type="checkbox" checked={chosen[br.id].discount} onChange={() => flag(br.id, 'discount')} /> Puede dar descuentos</label>
+                      <label className="check"><input type="checkbox" checked={chosen[br.id].collect} onChange={() => flag(br.id, 'collect')} /> Puede registrar abonos</label>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
+        </fieldset>
+        <Button type="submit" busy={busy}>Crear empleado</Button>
+      </form>
+    </Modal>
+  )
+}
+
+function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
+  emp: Emp; email: string; rows: Assignment[]; pin?: PinRow; onClose: () => void; reload: () => Promise<void>
+}) {
+  const { businesses, branches, profile } = useAuth()
+  const { ok, err, confirm } = useUi()
+  const [devices, setDevices] = useState<Device[]>([])
+  const [newPin, setNewPin] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [addBranch, setAddBranch] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const loadDevices = useCallback(async () => {
+    const { data } = await supabase.rpc('list_employee_devices', { p_user: emp.id })
+    setDevices((data as Device[]) ?? [])
+  }, [emp.id])
+  useEffect(() => { void loadDevices() }, [loadDevices])
+
+  const run = async (fn: () => Promise<unknown>, done: string, refresh = true) => {
+    setBusy(true)
+    try { await fn(); ok(done); if (refresh) await reload(); await loadDevices() } catch (e) { err(errText(e)) } finally { setBusy(false) }
+  }
+  const rpc = async (name: string, args: Record<string, unknown>) => { const { error } = await supabase.rpc(name, args); if (error) throw error }
+  const bName = (id: string) => businesses.find((b) => b.id === id)?.name ?? ''
+  const brName = (id: string) => branches.find((b) => b.id === id)?.name ?? ''
+  const free = branches.filter((b) => !rows.some((r) => r.branch_id === b.id))
+  const locked = pin?.locked_until && new Date(pin.locked_until) > new Date()
+
+  const setActive = async () => {
+    const next = !emp.is_active
+    if (!(await confirm(next ? `¿Reactivar a ${emp.full_name}?` : `¿Desactivar a ${emp.full_name}? No podrá entrar ni operar.`, { danger: !next, confirmText: next ? 'Reactivar' : 'Desactivar' }))) return
+    await run(() => callEmployees({ action: 'set_active', user_id: emp.id, active: next }), next ? 'Empleado reactivado' : 'Empleado desactivado')
+  }
+  const updateAssign = (a: Assignment, patch: Partial<Assignment>) =>
+    run(async () => { const { error } = await supabase.from('assignments').update(patch).eq('id', a.id); if (error) throw error }, 'Permisos actualizados')
+  const addAssign = () => {
+    const br = branches.find((b) => b.id === addBranch)
+    if (!br || !profile) return
+    return run(async () => {
+      const { error } = await supabase.from('assignments').insert({ user_id: emp.id, business_id: br.business_id, branch_id: br.id, role: 'cashier', created_by: profile.id })
+      if (error) throw error
+      setAddBranch('')
+    }, 'Sucursal asignada')
+  }
+
+  return (
+    <Modal title={emp.full_name} onClose={onClose}>
+      <div className="stack-lg">
+        <div className="row between"><span className="muted">{email}</span><span className={emp.is_active ? 'badge on' : 'badge'}>{emp.is_active ? 'Activo' : 'Inactivo'}</span></div>
+        <Button variant={emp.is_active ? 'danger' : 'primary'} busy={busy} onClick={setActive}>{emp.is_active ? 'Desactivar empleado' : 'Reactivar empleado'}</Button>
+
+        <section className="stack">
+          <h3>Dónde trabaja y permisos</h3>
+          {rows.length === 0 && <p className="muted">Sin sucursales asignadas.</p>}
+          {rows.map((a) => (
+            <div key={a.id} className="assign">
+              <div className="row between">
+                <span><strong>{bName(a.business_id)}</strong> · {brName(a.branch_id)}</span>
+                <button className="link" disabled={busy} onClick={() => updateAssign(a, { is_active: !a.is_active })}>{a.is_active ? 'Quitar acceso' : 'Restablecer'}</button>
+              </div>
+              {a.is_active && (
+                <div className="row">
+                  <label className="check"><input type="checkbox" checked={a.can_discount} disabled={busy} onChange={() => updateAssign(a, { can_discount: !a.can_discount })} /> Descuentos</label>
+                  <label className="check"><input type="checkbox" checked={a.can_collect_payments} disabled={busy} onChange={() => updateAssign(a, { can_collect_payments: !a.can_collect_payments })} /> Abonos</label>
+                </div>
+              )}
+            </div>
+          ))}
+          {free.length > 0 && (
+            <div className="row">
+              <select value={addBranch} onChange={(e) => setAddBranch(e.target.value)}>
+                <option value="">Agregar sucursal…</option>
+                {free.map((b) => <option key={b.id} value={b.id}>{bName(b.business_id)} · {b.name}</option>)}
+              </select>
+              <Button variant="ghost" disabled={!addBranch} busy={busy} onClick={addAssign}>Asignar</Button>
+            </div>
+          )}
+        </section>
+
+        <section className="stack">
+          <h3>PIN de acceso rápido</h3>
+          <p className="muted">
+            {!pin ? 'Sin PIN asignado.' : pin.disabled ? 'PIN bloqueado por demasiados intentos fallidos.' : locked ? `Bloqueado temporalmente hasta ${fmt(pin.locked_until)}.` : 'PIN asignado.'}
+          </p>
+          <div className="row">
+            <input inputMode="numeric" maxLength={6} placeholder="Nuevo PIN (4-6 dígitos)" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))} />
+            <Button variant="ghost" disabled={newPin.length < 4} busy={busy} onClick={() => run(async () => { await rpc('owner_set_pin', { p_user: emp.id, p_pin: newPin }); setNewPin('') }, 'PIN asignado')}>{pin ? 'Cambiar' : 'Asignar'}</Button>
+          </div>
+          <div className="row">
+            {pin && (pin.disabled || locked || pin.failed_attempts > 0) && <Button variant="ghost" busy={busy} onClick={() => run(() => rpc('reset_pin_lock', { p_user: emp.id }), 'PIN desbloqueado')}>Desbloquear</Button>}
+            {pin && <Button variant="ghost" busy={busy} onClick={async () => { if (await confirm('¿Quitar el PIN y desvincular todos sus teléfonos?', { danger: true, confirmText: 'Quitar PIN' })) await run(() => rpc('clear_employee_pin', { p_user: emp.id }), 'PIN eliminado') }}>Quitar PIN</Button>}
+          </div>
+        </section>
+
+        <section className="stack">
+          <h3>Teléfonos vinculados</h3>
+          {devices.length === 0 && <p className="muted">Ninguno.</p>}
+          {devices.map((d) => (
+            <div key={d.id} className="assign row between">
+              <span>{d.label || 'Teléfono'}<br /><small className="muted">Vinculado {fmt(d.created_at)} · Último uso {fmt(d.last_used_at)}</small></span>
+              {d.revoked_at ? <span className="badge">Revocado</span> : <button className="link" disabled={busy} onClick={() => run(() => rpc('revoke_device', { p_device: d.id }), 'Teléfono revocado', false)}>Revocar</button>}
+            </div>
+          ))}
+        </section>
+
+        <section className="stack">
+          <h3>Restablecer contraseña</h3>
+          <div className="row">
+            <input minLength={10} maxLength={72} placeholder="Nueva contraseña (mín. 10)" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+            <Button variant="ghost" type="button" onClick={() => setNewPw(genPassword())}>Generar</Button>
+          </div>
+          <Button variant="ghost" disabled={newPw.length < 10} busy={busy} onClick={() => run(async () => { await callEmployees({ action: 'reset_password', user_id: emp.id, password: newPw }); setNewPw('') }, 'Contraseña restablecida', false)}>Guardar contraseña</Button>
+        </section>
+      </div>
+    </Modal>
+  )
+}
