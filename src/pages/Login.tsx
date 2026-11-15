@@ -1,0 +1,97 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { clearDevice, getDevice } from '../lib/device'
+import { clearUserData } from '../lib/storage'
+import { errText } from '../lib/errors'
+import { Button, Field } from '../ui/ui'
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+
+export default function Login() {
+  const { signInPassword, signInPin, notice } = useAuth()
+  const [device, setDevice] = useState(getDevice())
+  const [mode, setMode] = useState<'pin' | 'password'>(device ? 'pin' : 'password')
+  const [pin, setPin] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const padRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => { if (mode === 'pin') padRef.current?.focus() }, [mode])
+
+  const submitPin = async () => {
+    if (pin.length < 4 || busy) return
+    setBusy(true); setError(null)
+    const r = await signInPin(pin)
+    setBusy(false)
+    if (r.ok) return
+    setPin('')
+    if (r.code === 'wrong') setError(`PIN incorrecto. Te quedan ${r.attemptsLeft ?? 0} intento(s) antes de un bloqueo temporal.`)
+    else if (r.code === 'locked') setError(`Demasiados intentos. Espera ${Math.max(1, Math.ceil((r.retryAfter ?? 900) / 60))} min o entra con tu contraseña.`)
+    else if (r.code === 'disabled') setError('Tu PIN está bloqueado. Entra con tu contraseña o pide al dueño que lo restablezca.')
+    else if (r.code === 'network') setError('Sin conexión con el servidor. Revisa tu internet.')
+    else if (r.code === 'invalid') { setDevice(null); setMode('password'); setError('Este teléfono ya no está vinculado. Entra con tu contraseña.') }
+    else setError(r.message ?? 'No se pudo iniciar con PIN. Usa tu contraseña.')
+  }
+
+  const onKey = (e: React.KeyboardEvent) => {
+    if (/^[0-9]$/.test(e.key)) setPin((p) => (p.length < 6 ? p + e.key : p))
+    else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1))
+    else if (e.key === 'Enter') void submitPin()
+  }
+
+  const submitPassword = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError(null)
+    try { await signInPassword(email, password) } catch (err) { setError(errText(err)); setBusy(false) }
+  }
+
+  const forgetDevice = () => { clearDevice(); clearUserData(); setDevice(null); setMode('password'); setError(null) }
+
+  return (
+    <div className="login">
+      <div className="login-card">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width="56" height="56" />
+          <h1>MODAS SOPHIE POS</h1>
+        </div>
+        {notice && <div className="alert alert-err">{notice}</div>}
+        {error && <div className="alert alert-err" role="alert">{error}</div>}
+
+        {mode === 'pin' && device ? (
+          <div className="pinbox" ref={padRef} tabIndex={0} onKeyDown={onKey}>
+            <p className="hello">Hola, <strong>{device.name}</strong></p>
+            <p className="muted">Escribe tu PIN</p>
+            <div className="dots" aria-label={`${pin.length} dígitos escritos`}>
+              {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < pin.length ? 'dot on' : 'dot'} />)}
+            </div>
+            <div className="pad">
+              {KEYS.map((k) => <button key={k} type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + k : p))}>{k}</button>)}
+              <button type="button" className="key key-aux" onClick={() => setPin('')}>Borrar</button>
+              <button type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + '0' : p))}>0</button>
+              <button type="button" className="key key-aux" onClick={() => setPin((p) => p.slice(0, -1))}>←</button>
+            </div>
+            <Button onClick={submitPin} busy={busy} disabled={pin.length < 4 || !navigator.onLine}>Entrar</Button>
+            <div className="links">
+              <button className="link" onClick={() => { setMode('password'); setError(null) }}>Usar mi contraseña</button>
+              <button className="link" onClick={forgetDevice}>No soy {device.name}</button>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={submitPassword} className="stack">
+            <Field label="Correo">
+              <input type="email" inputMode="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Contraseña">
+              <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            </Field>
+            <Button type="submit" busy={busy} disabled={!navigator.onLine}>Entrar</Button>
+            {device && <button type="button" className="link" onClick={() => { setMode('pin'); setError(null) }}>Entrar con PIN</button>}
+          </form>
+        )}
+        <p className="fine">Acceso privado. Si no tienes cuenta, pídela al dueño.</p>
+      </div>
+    </div>
+  )
+}

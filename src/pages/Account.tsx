@@ -1,0 +1,128 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { clearDevice, getDevice, saveDevice } from '../lib/device'
+import { errText } from '../lib/errors'
+import { getIdleMinutes, IDLE_OPTIONS, setIdleMinutes } from '../lib/settings'
+import { Button, Field, useUi } from '../ui/ui'
+
+const needsPassword = (e: unknown) =>
+  e instanceof Error && /Operación no permitida/.test(e.message)
+    ? 'Para esto debes entrar con tu contraseña (no con PIN). Cierra sesión y vuelve a entrar con tu correo y contraseña.'
+    : errText(e)
+
+function QuickAccess() {
+  const { profile } = useAuth()
+  const { ok, err, confirm } = useUi()
+  const [device, setDevice] = useState(getDevice())
+  const [hasPin, setHasPin] = useState<boolean | null>(null)
+  const [pin, setPin] = useState('')
+  const [pin2, setPin2] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const loadStatus = useCallback(async () => {
+    const { data } = await supabase.rpc('my_pin_status')
+    setHasPin(!!(data as { has_pin?: boolean } | null)?.has_pin)
+  }, [])
+  useEffect(() => { void loadStatus() }, [loadStatus])
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!/^[0-9]{4,6}$/.test(pin)) return err('El PIN debe tener de 4 a 6 dígitos')
+    if (pin !== pin2) return err('Los PIN no coinciden')
+    setBusy(true)
+    try {
+      const { error } = await supabase.rpc('set_my_pin', { p_pin: pin })
+      if (error) throw error
+      if (!device) {
+        const { data, error: e2 } = await supabase.rpc('enroll_device', { p_label: navigator.platform || 'Teléfono' })
+        if (e2) throw e2
+        const d = data as { device_id: string; secret: string }
+        const cred = { deviceId: d.device_id, secret: d.secret, name: (profile?.full_name || 'Empleado').split(' ')[0] }
+        saveDevice(cred); setDevice(cred)
+        ok('Listo: ya puedes entrar con tu PIN en este teléfono')
+      } else ok('PIN actualizado')
+      setPin(''); setPin2(''); setHasPin(true)
+    } catch (e) { err(needsPassword(e)) } finally { setBusy(false) }
+  }
+
+  const unlink = async () => {
+    if (!device || !(await confirm('¿Desvincular este teléfono? Tendrás que entrar con tu contraseña.', { confirmText: 'Desvincular', danger: true }))) return
+    const { error } = await supabase.rpc('revoke_device', { p_device: device.deviceId })
+    if (error) return err(errText(error))
+    clearDevice(); setDevice(null); ok('Teléfono desvinculado')
+  }
+
+  return (
+    <div className="card">
+      <h2>Acceso rápido con PIN</h2>
+      <p className="muted">
+        {device ? 'Este teléfono está vinculado: puedes entrar solo con tu PIN.' : 'Vincula este teléfono para entrar con un PIN de 4 a 6 dígitos.'}
+        {' '}El PIN solo funciona en teléfonos vinculados; tras varios intentos fallidos se bloquea.
+      </p>
+      <form onSubmit={save} className="stack">
+        <Field label={device ? 'Nuevo PIN' : hasPin ? 'Elige tu propio PIN' : 'Crea tu PIN'}>
+          <input inputMode="numeric" pattern="[0-9]*" maxLength={6} type="password" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+        <Field label="Repite el PIN">
+          <input inputMode="numeric" pattern="[0-9]*" maxLength={6} type="password" autoComplete="off" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+        <Button type="submit" busy={busy}>{device ? 'Cambiar PIN' : 'Activar PIN en este teléfono'}</Button>
+      </form>
+      {device && <Button variant="ghost" onClick={unlink}>Desvincular este teléfono</Button>}
+    </div>
+  )
+}
+
+function ChangePassword() {
+  const { ok, err } = useUi()
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (pw.length < 10) return err('La contraseña debe tener al menos 10 caracteres')
+    setBusy(true)
+    const { error } = await supabase.auth.updateUser({ password: pw })
+    setBusy(false)
+    if (error) return err(errText(error))
+    setPw(''); ok('Contraseña actualizada')
+  }
+  return (
+    <form className="card stack" onSubmit={submit}>
+      <h2>Cambiar contraseña</h2>
+      <Field label="Nueva contraseña" hint="Mínimo 10 caracteres">
+        <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+      </Field>
+      <Button type="submit" busy={busy}>Guardar contraseña</Button>
+    </form>
+  )
+}
+
+export default function Account() {
+  const { profile, isOwner, business, branch, lock, signOut } = useAuth()
+  const [idle, setIdle] = useState(getIdleMinutes())
+  return (
+    <div className="stack-lg narrow">
+      <h1>Mi cuenta</h1>
+      <div className="card">
+        <p className="big">{profile?.full_name || 'Usuario'}</p>
+        <p className="muted">{isOwner ? 'Dueño' : 'Cajero'}{business ? ` · ${business.name}` : ''}{branch ? ` · ${branch.name}` : ''}</p>
+      </div>
+      {!isOwner && <QuickAccess />}
+      <div className="card stack">
+        <h2>Bloqueo automático</h2>
+        <Field label="Bloquear tras inactividad" hint="Al bloquear se cierra la sesión; tus ventas en curso se conservan.">
+          <select value={idle} onChange={(e) => { const n = Number(e.target.value); setIdle(n); setIdleMinutes(n) }}>
+            {IDLE_OPTIONS.map((m) => <option key={m} value={m}>{m} min</option>)}
+            {isOwner && <option value={0}>Nunca</option>}
+          </select>
+        </Field>
+        <div className="row">
+          <Button variant="ghost" onClick={() => void lock()}>Bloquear ahora</Button>
+          <Button variant="danger" onClick={() => void signOut()}>Cerrar sesión</Button>
+        </div>
+      </div>
+      <ChangePassword />
+    </div>
+  )
+}
