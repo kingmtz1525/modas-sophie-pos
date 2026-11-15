@@ -1,0 +1,156 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../lib/supabase'
+import { clearBranchData, clearUserData, readJson, userKey, writeJson } from '../lib/storage'
+import { clearDevice, getDevice } from '../lib/device'
+import type { Assignment, Branch, Business, Profile } from '../types'
+
+type Status = 'loading' | 'signedOut' | 'ready'
+interface Workspace { businessId: string | null; branchId: string | null }
+export interface PinResult { ok: boolean; code?: string; attemptsLeft?: number; retryAfter?: number; message?: string }
+
+interface AuthCtx {
+  status: Status
+  profile: Profile | null
+  isOwner: boolean
+  businesses: Business[]
+  branches: Branch[]
+  business: Business | null
+  branch: Branch | null
+  branchesOfBusiness: Branch[]
+  canDiscount: boolean
+  canCollectPayments: boolean
+  notice: string | null
+  signInPassword: (email: string, password: string) => Promise<void>
+  signInPin: (pin: string) => Promise<PinResult>
+  lock: () => Promise<void>
+  signOut: () => Promise<void>
+  selectWorkspace: (businessId: string, branchId?: string | null) => void
+}
+
+const Ctx = createContext<AuthCtx | null>(null)
+export const useAuth = () => { const c = useContext(Ctx); if (!c) throw new Error('useAuth fuera de AuthProvider'); return c }
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [status, setStatus] = useState<Status>('loading')
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [businesses, setBusinesses] = useState<Business[]>([])
+  const [branches, setBranches] = useState<Branch[]>([])
+  const [assignments, setAssignments] = useState<Assignment[]>([])
+  const [workspace, setWorkspace] = useState<Workspace>({ businessId: null, branchId: null })
+  const [notice, setNotice] = useState<string | null>(null)
+  const loadedFor = useRef<string | null>(null)
+
+  /** Vacía todo el contexto en memoria. Con keepData=true se conservan carritos/formularios (bloqueo); si no, se borran. */
+  const reset = useCallback((keepData: boolean) => {
+    if (!keepData) clearUserData()
+    loadedFor.current = null
+    setProfile(null); setBusinesses([]); setBranches([]); setAssignments([])
+    setWorkspace({ businessId: null, branchId: null })
+    setStatus('signedOut')
+  }, [])
+
+  const loadAccess = useCallback(async (uid: string) => {
+    const [p, b, br, a] = await Promise.all([
+      supabase.from('profiles').select('id,full_name,is_owner,is_active').eq('id', uid).maybeSingle(),
+      supabase.from('businesses').select('id,name,slug,accent_color,is_active,allow_exchanges').order('name'),
+      supabase.from('branches').select('id,business_id,name,address,is_active').order('name'),
+      supabase.from('assignments').select('id,user_id,business_id,branch_id,is_active,can_discount,can_collect_payments').eq('user_id', uid).eq('is_active', true),
+    ])
+    if (p.error || b.error || br.error || a.error) throw new Error('No se pudo cargar tu acceso. Revisa tu conexión.')
+    const prof = p.data as Profile | null
+    if (!prof || !prof.is_active) {
+      await supabase.auth.signOut({ scope: 'local' })
+      reset(false)
+      setNotice('Tu cuenta no está activa. Habla con el dueño.')
+      return
+    }
+    const bs = b.data as Business[]
+    const brs = br.data as Branch[]
+    const saved = readJson<Workspace>(userKey(uid, 'workspace'))
+    const bizId = saved?.businessId && bs.some((x) => x.id === saved.businessId) ? saved.businessId : bs[0]?.id ?? null
+    const ofBiz = brs.filter((x) => x.business_id === bizId)
+    const brId = saved?.branchId && ofBiz.some((x) => x.id === saved.branchId) ? saved.branchId : ofBiz[0]?.id ?? null
+    setProfile(prof); setBusinesses(bs); setBranches(brs); setAssignments(a.data as Assignment[])
+    setWorkspace({ businessId: bizId, branchId: brId })
+    setNotice(null)
+    setStatus('ready')
+  }, [reset])
+
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // No se llaman APIs de Supabase dentro del callback (evita bloqueos); se difiere.
+      setTimeout(() => {
+        if (!session) { reset(true); return }
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+          if (loadedFor.current === session.user.id) return
+          if (loadedFor.current && loadedFor.current !== session.user.id) clearUserData() // cambio de empleado
+          loadedFor.current = session.user.id
+          loadAccess(session.user.id).catch((e: unknown) => {
+            setNotice(e instanceof Error ? e.message : 'No se pudo cargar tu acceso')
+            loadedFor.current = null
+            setStatus('signedOut')
+          })
+        }
+      }, 0)
+    })
+    return () => data.subscription.unsubscribe()
+  }, [loadAccess, reset])
+
+  const signInPassword = useCallback(async (email: string, password: string) => {
+    setNotice(null)
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
+    if (error) throw error
+  }, [])
+
+  const signInPin = useCallback(async (pin: string): Promise<PinResult> => {
+    const dev = getDevice()
+    if (!dev) return { ok: false, code: 'invalid' }
+    setNotice(null)
+    let res: Response
+    try {
+      res = await fetch(`${SUPABASE_URL}/functions/v1/pin-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+        body: JSON.stringify({ device_id: dev.deviceId, device_secret: dev.secret, pin }),
+      })
+    } catch { return { ok: false, code: 'network' } }
+    const j = await res.json().catch(() => null)
+    if (res.ok && j?.ok && typeof j.token_hash === 'string') {
+      const { error } = await supabase.auth.verifyOtp({ token_hash: j.token_hash, type: 'magiclink' })
+      return error ? { ok: false, code: 'error' } : { ok: true }
+    }
+    if (j?.code === 'invalid') clearDevice()
+    return { ok: false, code: j?.code ?? 'error', attemptsLeft: j?.attempts_left, retryAfter: j?.retry_after, message: j?.message }
+  }, [])
+
+  /** Bloqueo: cierra la sesión local pero conserva carritos y formularios del empleado. */
+  const lock = useCallback(async () => { await supabase.auth.signOut({ scope: 'local' }); reset(true) }, [reset])
+  /** Cierre de sesión: además borra todos los datos temporales del equipo. */
+  const signOut = useCallback(async () => { clearUserData(); await supabase.auth.signOut({ scope: 'local' }); reset(false) }, [reset])
+
+  const selectWorkspace = useCallback((businessId: string, branchId?: string | null) => {
+    if (!profile) return
+    const ofBiz = branches.filter((b) => b.business_id === businessId)
+    const nextBranch = branchId && ofBiz.some((b) => b.id === branchId) ? branchId : ofBiz[0]?.id ?? null
+    if (workspace.branchId && workspace.branchId !== nextBranch) clearBranchData(profile.id, workspace.branchId)
+    const next = { businessId, branchId: nextBranch }
+    writeJson(userKey(profile.id, 'workspace'), next)
+    setWorkspace(next)
+  }, [profile, branches, workspace.branchId])
+
+  const value = useMemo<AuthCtx>(() => {
+    const isOwner = profile?.is_owner ?? false
+    const business = businesses.find((b) => b.id === workspace.businessId) ?? null
+    const branch = branches.find((b) => b.id === workspace.branchId) ?? null
+    const mine = assignments.find((a) => a.branch_id === workspace.branchId)
+    return {
+      status, profile, isOwner, businesses, branches, business, branch,
+      branchesOfBusiness: branches.filter((b) => b.business_id === workspace.businessId),
+      canDiscount: isOwner || !!mine?.can_discount,
+      canCollectPayments: isOwner || !!mine?.can_collect_payments,
+      notice, signInPassword, signInPin, lock, signOut, selectWorkspace,
+    }
+  }, [status, profile, businesses, branches, assignments, workspace, notice, signInPassword, signInPin, lock, signOut, selectWorkspace])
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}

@@ -1,0 +1,47 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import type { ReactNode } from 'react'
+import { AuthProvider, useAuth } from './auth/AuthProvider'
+import { UiProvider } from './ui/ui'
+import Shell from './layout/Shell'
+import Login from './pages/Login'
+import Home from './pages/Home'
+import Account from './pages/Account'
+import Employees from './pages/Employees'
+import Pos from './pos/Pos'
+import Caja from './pages/Caja'
+import Sales from './pages/Sales'
+
+function Gate() {
+  const { status } = useAuth()
+  if (status === 'loading') return <div className="splash">Cargando…</div>
+  if (status === 'signedOut') return <Login />
+  return <Shell />
+}
+
+// La interfaz solo oculta lo que el usuario no debe ver; la seguridad real la imponen el servidor y la base de datos.
+function OwnerOnly({ children }: { children: ReactNode }) {
+  const { isOwner } = useAuth()
+  return isOwner ? <>{children}</> : <Navigate to="/" replace />
+}
+
+export default function App() {
+  return (
+    <UiProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Gate />}>
+              <Route index element={<Home />} />
+              <Route path="venta" element={<Pos />} />
+              <Route path="caja" element={<Caja />} />
+              <Route path="ventas" element={<Sales />} />
+              <Route path="cuenta" element={<Account />} />
+              <Route path="empleados" element={<OwnerOnly><Employees /></OwnerOnly>} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </UiProvider>
+  )
+}

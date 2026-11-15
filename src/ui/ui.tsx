@@ -1,0 +1,105 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+
+const ICONS: Record<string, string> = {
+  home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  users: 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM3 21c0-4 4-6 9-6s9 2 9 6',
+  user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 21c0-4 3-6 7-6s7 2 7 6',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
+  logout: 'M9 4H5v16h4M16 8l4 4-4 4M20 12H9',
+  x: 'M6 6l12 12M18 6L6 18',
+  check: 'M5 12l5 5 9-10',
+  back: 'M10 6l-6 6 6 6M4 12h16',
+  cart: 'M3 4h2l2.4 10.4a1 1 0 0 0 1 .8h8.7a1 1 0 0 0 1-.8L20 8H6M9 20h.01M17 20h.01',
+  cash: 'M3 7h18v10H3zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 10h.01M18 14h.01',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01',
+}
+export function Icon({ name, size = 22 }: { name: keyof typeof ICONS | string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name] ?? ''} />
+    </svg>
+  )
+}
+
+export function Button({ variant = 'primary', busy, children, disabled, ...rest }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger'; busy?: boolean }) {
+  return (
+    <button className={`btn btn-${variant}`} disabled={disabled || busy} {...rest}>
+      {busy ? 'Procesando…' : children}
+    </button>
+  )
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  return (
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Cerrar"><Icon name="x" /></button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+interface Toast { id: number; kind: 'ok' | 'err'; text: string }
+interface ConfirmReq { text: string; confirmText: string; danger: boolean; resolve: (v: boolean) => void }
+interface UiCtx {
+  ok: (t: string) => void
+  err: (t: string) => void
+  confirm: (text: string, opts?: { confirmText?: string; danger?: boolean }) => Promise<boolean>
+}
+const Ctx = createContext<UiCtx | null>(null)
+export const useUi = () => { const c = useContext(Ctx); if (!c) throw new Error('useUi fuera de UiProvider'); return c }
+
+export function UiProvider({ children }: { children: ReactNode }) {
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [ask, setAsk] = useState<ConfirmReq | null>(null)
+  const push = useCallback((kind: Toast['kind'], text: string) => {
+    const id = Date.now() + Math.random()
+    setToasts((t) => [...t, { id, kind, text }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6000 : 3500)
+  }, [])
+  const ok = useCallback((t: string) => push('ok', t), [push])
+  const err = useCallback((t: string) => push('err', t), [push])
+  const confirm = useCallback<UiCtx['confirm']>((text, opts) =>
+    new Promise<boolean>((resolve) => setAsk({ text, confirmText: opts?.confirmText ?? 'Confirmar', danger: opts?.danger ?? false, resolve })), [])
+  const value = useMemo(() => ({ ok, err, confirm }), [ok, err, confirm])
+  const close = (v: boolean) => { ask?.resolve(v); setAsk(null) }
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>)}
+      </div>
+      {ask && (
+        <Modal title="Confirmar" onClose={() => close(false)}>
+          <p>{ask.text}</p>
+          <div className="row end">
+            <Button variant="ghost" onClick={() => close(false)}>Cancelar</Button>
+            <Button variant={ask.danger ? 'danger' : 'primary'} onClick={() => close(true)}>{ask.confirmText}</Button>
+          </div>
+        </Modal>
+      )}
+    </Ctx.Provider>
+  )
+}
