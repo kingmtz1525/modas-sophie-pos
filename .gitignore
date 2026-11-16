@@ -4,7 +4,6 @@ dev-dist/
 .env
 .env.*
 !.env.example
-public/pwa-*.png
 *.keystore
 *.jks
 android/app/build/
@@ -12,3 +11,4 @@ android/.gradle/
 android/local.properties
 .DS_Store
 *.log
+public/pwa-*.png
