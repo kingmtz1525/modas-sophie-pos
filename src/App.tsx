@@ -7,6 +7,8 @@ import Login from './pages/Login'
 import Home from './pages/Home'
 import Account from './pages/Account'
 import Employees from './pages/Employees'
+import Catalog from './pages/Catalog'
+import Inventory from './pages/Inventory'
 import Pos from './pos/Pos'
 import Caja from './pages/Caja'
 import Sales from './pages/Sales'
@@ -34,6 +36,8 @@ export default function App() {
               <Route index element={<Home />} />
               <Route path="venta" element={<Pos />} />
               <Route path="caja" element={<Caja />} />
+              <Route path="inventario" element={<Inventory />} />
+              <Route path="catalogo" element={<OwnerOnly><Catalog /></OwnerOnly>} />
               <Route path="ventas" element={<Sales />} />
               <Route path="cuenta" element={<Account />} />
               <Route path="empleados" element={<OwnerOnly><Employees /></OwnerOnly>} />
