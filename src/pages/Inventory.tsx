@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { fetchAll, norm } from '../lib/fetchAll'
+import { errText } from '../lib/errors'
+import { dateTime } from '../lib/money'
+import { Button, Field, Modal, useUi } from '../ui/ui'
+
+interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }
+interface P { id: string; name: string }
+interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; active: boolean }
+interface Mov { id: string; variant_id: string; movement_type: string; quantity_delta: number; quantity_after: number; note: string; created_by: string | null; created_at: string }
+
+const TYPES: Record<string, string> = {
+  initial: 'Inventario inicial', purchase_in: 'Entrada', adjustment: 'Ajuste', sale_out: 'Venta', sale_return_in: 'Devolución',
+  sale_cancel_in: 'Cancelación de venta', transfer_out: 'Traspaso (salida)', transfer_in: 'Traspaso (entrada)', exchange_in: 'Cambio (entra)', exchange_out: 'Cambio (sale)',
+}
+
+export default function Inventory() {
+  const { isOwner, business, branch } = useAuth()
+  const { err } = useUi()
+  const [rows, setRows] = useState<Row[]>([])
+  const [loading, setLoading] = useState(true)
+  const [q, setQ] = useState('')
+  const [lowOnly, setLowOnly] = useState(false)
+  const [tab, setTab] = useState<'stock' | 'moves'>('stock')
+  const [action, setAction] = useState<Row | null>(null)
+  const [moves, setMoves] = useState<Mov[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
+
+  const load = useCallback(async () => {
+    if (!business || !branch) return
+    try {
+      const [v, p, s] = await Promise.all([
+        fetchAll<V>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+        fetchAll<P>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
+        fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
+      ])
+      const pm = new Map(p.map((x) => [x.id, x.name]))
+      const sm = new Map(s.map((x) => [x.variant_id, x.quantity]))
+      setRows(v.map((x) => ({
+        id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku,
+        stock: sm.get(x.id) ?? 0, min: x.min_stock, active: x.is_active,
+      })))
+      if (isOwner) {
+        const [m, pr] = await Promise.all([
+          supabase.from('inventory_movements').select('id,variant_id,movement_type,quantity_delta,quantity_after,note,created_by,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).limit(100),
+          supabase.from('profiles').select('id,full_name'),
+        ])
+        if (m.error) throw m.error
+        setMoves(m.data as Mov[])
+        setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      }
+    } catch (e) { err(errText(e)) } finally { setLoading(false) }
+  }, [business, branch, isOwner, err])
+  useEffect(() => { void load() }, [load])
+
+  const shown = useMemo(() => {
+    const terms = norm(q).split(/\s+/).filter(Boolean)
+    return rows.filter((r) => (isOwner || r.active) && (!lowOnly || r.stock <= r.min)
+      && terms.every((t) => norm(`${r.name} ${r.detail} ${r.sku}`).includes(t)))
+  }, [rows, q, lowOnly, isOwner])
+  const labelOf = (id: string) => { const r = rows.find((x) => x.id === id); return r ? `${r.name}${r.detail ? ` · ${r.detail}` : ''}` : '—' }
+
+  if (!business || !branch) return null
+  return (
+    <div className="stack-lg">
+      <div className="row between">
+        <h1>Inventario · {branch.name}</h1>
+        {isOwner && (
+          <div className="tabs">
+            <button className={tab === 'stock' ? 'tab on' : 'tab'} onClick={() => setTab('stock')}>Existencias</button>
+            <button className={tab === 'moves' ? 'tab on' : 'tab'} onClick={() => setTab('moves')}>Movimientos</button>
+          </div>
+        )}
+      </div>
+
+      {tab === 'stock' ? (
+        <>
+          <div className="row">
+            <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
+            <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Solo existencias bajas</label>
+          </div>
+          {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+            <div className="card"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></div>
+          ) : (
+            <div className="grid">
+              {shown.map((r) => {
+                const level = r.stock <= 0 ? 'out' : r.stock <= r.min ? 'low' : 'ok'
+                const inner = (
+                  <>
+                    <div className="row between"><strong>{r.name}</strong>{!r.active && <span className="badge">Inactiva</span>}</div>
+                    <small className="muted">{r.detail || 'Única'} · {r.sku}</small>
+                    <div className="row between">
+                      <span className="big">{r.stock}</span>
+                      <span className={level === 'ok' ? 'chip on' : 'chip'} style={level === 'out' ? { background: '#fee2e2', color: 'var(--err)' } : level === 'low' ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>
+                        {level === 'out' ? 'Sin existencias' : level === 'low' ? `Bajo (mín. ${r.min})` : 'Disponible'}
+                      </span>
+                    </div>
+                  </>
+                )
+                return isOwner
+                  ? <button key={r.id} className="card card-btn" onClick={() => setAction(r)}>{inner}</button>
+                  : <div key={r.id} className="card">{inner}</div>
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="stack">
+          {moves.length === 0 && <div className="card"><p>Sin movimientos en esta sucursal.</p></div>}
+          {moves.map((m) => (
+            <div key={m.id} className="assign">
+              <div className="row between"><strong>{labelOf(m.variant_id)}</strong><strong style={{ color: m.quantity_delta > 0 ? 'var(--ok)' : 'var(--err)' }}>{m.quantity_delta > 0 ? '+' : ''}{m.quantity_delta}</strong></div>
+              <small className="muted">{TYPES[m.movement_type] ?? m.movement_type} · quedó en {m.quantity_after} · {dateTime(m.created_at)} · {m.created_by ? names[m.created_by] ?? '' : ''}</small>
+              {m.note && <small>{m.note}</small>}
+            </div>
+          ))}
+        </div>
+      )}
+      {action && <MoveModal row={action} onClose={() => setAction(null)} reload={load} />}
+    </div>
+  )
+}
+
+function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => void; reload: () => Promise<void> }) {
+  const { branch, branchesOfBusiness } = useAuth()
+  const { err, ok } = useUi()
+  const [mode, setMode] = useState<'in' | 'adjust' | 'transfer'>('in')
+  const [qty, setQty] = useState('')
+  const [kind, setKind] = useState<'purchase_in' | 'initial'>('purchase_in')
+  const [dest, setDest] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const key = useRef(crypto.randomUUID()) // si se reintenta tras un corte de internet, el servidor no repite el movimiento
+  const others = branchesOfBusiness.filter((b) => b.id !== branch?.id && b.is_active)
+
+  const submit = async () => {
+    if (!branch) return
+    const n = Number(qty)
+    if (qty.trim() === '' || !Number.isInteger(n) || n < 0) return err('Escribe una cantidad entera')
+    setBusy(true)
+    try {
+      if (mode === 'in') {
+        if (n < 1) throw new Error('La cantidad debe ser 1 o más')
+        const { error } = await supabase.rpc('adjust_stock', { p_branch: branch.id, p_variant: row.id, p_delta: n, p_type: kind, p_note: note.trim(), p_key: key.current })
+        if (error) throw error
+        ok(`Entrada registrada: +${n}`)
+      } else if (mode === 'adjust') {
+        const delta = n - row.stock
+        if (delta === 0) throw new Error('El conteo coincide con la existencia actual: no hay nada que ajustar')
+        if (note.trim().length < 3) throw new Error('Explica el motivo del ajuste')
+        const { data, error } = await supabase.rpc('adjust_stock', { p_branch: branch.id, p_variant: row.id, p_delta: delta, p_type: 'adjustment', p_note: note.trim(), p_key: key.current })
+        if (error) throw error
+        ok(data === n ? `Existencia ajustada a ${n}` : `Ajustado, pero la existencia cambió mientras contabas: quedó en ${String(data)}`)
+      } else {
+        if (!dest) throw new Error('Elige la sucursal de destino')
+        if (n < 1 || n > row.stock) throw new Error(`La cantidad debe estar entre 1 y ${row.stock}`)
+        const { error } = await supabase.rpc('transfer_stock', { p_from: branch.id, p_to: dest, p_variant: row.id, p_qty: n, p_note: note.trim(), p_key: key.current })
+        if (error) throw error
+        ok(`Traspaso registrado: ${n}`)
+      }
+      await reload(); onClose()
+    } catch (e) { err(errText(e)); setBusy(false) }
+  }
+
+  return (
+    <Modal title={`${row.name}${row.detail ? ` · ${row.detail}` : ''}`} onClose={onClose}>
+      <div className="stack">
+        <p>Existencia actual en esta sucursal: <strong>{row.stock}</strong></p>
+        <div className="tabs">
+          <button className={mode === 'in' ? 'tab on' : 'tab'} onClick={() => setMode('in')}>Entrada</button>
+          <button className={mode === 'adjust' ? 'tab on' : 'tab'} onClick={() => setMode('adjust')}>Ajuste por conteo</button>
+          {others.length > 0 && <button className={mode === 'transfer' ? 'tab on' : 'tab'} onClick={() => setMode('transfer')}>Traspaso</button>}
+        </div>
+        {mode === 'in' && (
+          <Field label="Tipo">
+            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+              <option value="purchase_in">Entrada de mercancía</option>
+              <option value="initial">Inventario inicial</option>
+            </select>
+          </Field>
+        )}
+        {mode === 'transfer' && (
+          <Field label="Enviar a">
+            <select value={dest} onChange={(e) => setDest(e.target.value)}>
+              <option value="">Elige sucursal…</option>
+              {others.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label={mode === 'in' ? 'Cantidad que entra' : mode === 'adjust' ? 'Cantidad contada (total real)' : 'Cantidad a enviar'}>
+          <input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+        </Field>
+        <Field label={mode === 'adjust' ? 'Motivo (obligatorio)' : 'Nota (opcional)'}><input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        <Button onClick={submit} busy={busy}>{mode === 'in' ? 'Registrar entrada' : mode === 'adjust' ? 'Aplicar ajuste' : 'Registrar traspaso'}</Button>
+        <p className="muted">El servidor registra quién lo hizo y no permite existencias negativas.</p>
+      </div>
+    </Modal>
+  )
+}
