@@ -1,0 +1,116 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { errText } from '../lib/errors'
+import { dateTime, money } from '../lib/money'
+import { Button, Field, Modal, useUi } from '../ui/ui'
+
+interface Item { id: string; description: string; quantity: number; line_total: number }
+interface Method { id: string; name: string; kind: string }
+interface Sess { id: string; cashier_id: string; opened_at: string }
+
+/** Devolución parcial o cancelación de una venta (solo dueño). El servidor calcula el reembolso y nunca modifica la venta original. */
+export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { saleId: string; ticketNo: number; onClose: () => void; onDone: () => void }) {
+  const { business, branch } = useAuth()
+  const { err, ok } = useUi()
+  const [items, setItems] = useState<Item[]>([])
+  const [used, setUsed] = useState<Record<string, number>>({}) // unidades ya devueltas o cambiadas por línea
+  const [qty, setQty] = useState<Record<string, number>>({})
+  const [methods, setMethods] = useState<Method[]>([])
+  const [methodId, setMethodId] = useState('')
+  const [sessions, setSessions] = useState<Sess[]>([])
+  const [sessionId, setSessionId] = useState('')
+  const [reason, setReason] = useState('')
+  const [full, setFull] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const key = useRef(crypto.randomUUID()) // un reintento tras un corte de internet no repite la devolución
+
+  useEffect(() => {
+    if (!business || !branch) return
+    void (async () => {
+      try {
+        const [i, m, s] = await Promise.all([
+          supabase.from('sale_items').select('id,description,quantity,line_total').eq('sale_id', saleId).order('id'),
+          supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
+          supabase.from('cash_sessions').select('id,cashier_id,opened_at').eq('branch_id', branch.id).eq('status', 'open'),
+        ])
+        for (const r of [i, m, s]) if (r.error) throw r.error
+        const its = i.data as Item[]
+        const ids = its.map((x) => x.id)
+        const [ri, ex] = await Promise.all([
+          supabase.from('sale_return_items').select('sale_item_id,quantity').in('sale_item_id', ids),
+          supabase.from('sale_exchanges').select('sale_item_id').in('sale_item_id', ids),
+        ])
+        if (ri.error) throw ri.error
+        if (ex.error) throw ex.error
+        const u: Record<string, number> = {}
+        for (const r of ri.data as { sale_item_id: string; quantity: number }[]) u[r.sale_item_id] = (u[r.sale_item_id] ?? 0) + r.quantity
+        for (const r of ex.data as { sale_item_id: string }[]) u[r.sale_item_id] = (u[r.sale_item_id] ?? 0) + 1
+        setItems(its); setUsed(u)
+        const ms = m.data as Method[]
+        setMethods(ms); setMethodId((ms.find((x) => x.kind === 'cash') ?? ms[0])?.id ?? '')
+        const ss = s.data as Sess[]
+        setSessions(ss); setSessionId(ss[0]?.id ?? '')
+      } catch (e) { err(errText(e)) } finally { setLoading(false) }
+    })()
+  }, [saleId, business, branch, err])
+
+  const left = (it: Item) => Math.max(0, it.quantity - (used[it.id] ?? 0))
+  const chosen = useMemo(() => items.filter((it) => (full ? left(it) : qty[it.id] ?? 0) > 0), [items, qty, full, used]) // eslint-disable-line react-hooks/exhaustive-deps
+  const anyLeft = items.some((it) => left(it) > 0)
+
+  const submit = async () => {
+    if (reason.trim().length < 3) return err('Escribe el motivo (mínimo 3 letras)')
+    if (chosen.length === 0) return err('Elige al menos un artículo')
+    setBusy(true)
+    try {
+      const common = { p_sale: saleId, p_reason: reason.trim(), p_refund_method: methodId || null, p_session: sessionId || null, p_key: key.current }
+      const { data, error } = full
+        ? await supabase.rpc('cancel_sale', common)
+        : await supabase.rpc('return_sale', { ...common, p_items: chosen.map((it) => ({ sale_item_id: it.id, quantity: qty[it.id] })) })
+      if (error) throw error
+      const r = await supabase.from('sale_returns').select('total_value,credit_reduction,refund_amount').eq('id', data as string).single()
+      const d = r.data as { total_value: number; credit_reduction: number; refund_amount: number } | null
+      ok(d ? `Registrado: valor ${money(d.total_value)} · reduce deuda ${money(d.credit_reduction)} · reembolso ${money(d.refund_amount)}` : 'Registrado')
+      onDone(); onClose()
+    } catch (e) { err(errText(e)); setBusy(false) }
+  }
+
+  return (
+    <Modal title={`Devolución · Ticket #${ticketNo}`} onClose={onClose}>
+      {loading ? <p className="muted">Cargando…</p> : !anyLeft ? <p>Esta venta ya no tiene artículos disponibles para devolver (ya se devolvieron o cambiaron).</p> : (
+        <div className="stack">
+          <label className="check"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> Cancelar la venta completa (todo lo que quede disponible)</label>
+          {items.map((it) => {
+            const l = left(it)
+            return (
+              <div key={it.id} className="assign row between">
+                <span><strong>{it.description}</strong><br /><small className="muted">Vendidas {it.quantity} · disponibles {l} · {money(it.line_total)}</small></span>
+                {l > 0 && !full && (
+                  <div className="stepper">
+                    <button onClick={() => setQty({ ...qty, [it.id]: Math.max(0, (qty[it.id] ?? 0) - 1) })} aria-label="Menos">−</button>
+                    <input readOnly value={qty[it.id] ?? 0} aria-label="Cantidad a devolver" />
+                    <button onClick={() => setQty({ ...qty, [it.id]: Math.min(l, (qty[it.id] ?? 0) + 1) })} aria-label="Más">+</button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          <Field label="Motivo (obligatorio)"><input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <div className="row">
+            <Field label="Reembolso por"><select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
+            <Field label="Caja de donde sale">
+              <select value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+                {sessions.length === 0 && <option value="">Sin caja abierta</option>}
+                {sessions.map((s) => <option key={s.id} value={s.id}>Caja abierta {dateTime(s.opened_at)}</option>)}
+              </select>
+            </Field>
+          </div>
+          <p className="muted">Primero se descuenta del saldo de crédito pendiente del cliente; el resto se devuelve con el método elegido. Las existencias se reintegran. La venta original no se modifica.</p>
+          <Button variant="danger" onClick={submit} busy={busy}>{full ? 'Cancelar venta' : 'Registrar devolución'}</Button>
+        </div>
+      )}
+    </Modal>
+  )
+}
