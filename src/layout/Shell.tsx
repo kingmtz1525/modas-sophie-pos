@@ -4,13 +4,14 @@ import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { Icon } from '../ui/ui'
 
-interface NavItem { to: string; label: string; icon: string; ownerOnly?: boolean; needsBranch?: boolean }
+interface NavItem { to: string; label: string; icon: string; ownerOnly?: boolean; needsBranch?: boolean; needsExchanges?: boolean }
 // Se agregan módulos aquí a medida que existen; cada módulo valida sus permisos también en el servidor.
 const NAV: NavItem[] = [
   { to: '/', label: 'Inicio', icon: 'home' },
   { to: '/venta', label: 'Punto de venta', icon: 'cart', needsBranch: true },
   { to: '/caja', label: 'Caja', icon: 'cash', needsBranch: true },
   { to: '/ventas', label: 'Ventas', icon: 'receipt', needsBranch: true },
+  { to: '/cambios', label: 'Cambios', icon: 'receipt', needsBranch: true, needsExchanges: true },
   { to: '/inventario', label: 'Inventario', icon: 'box', needsBranch: true },
   { to: '/clientes', label: 'Clientes', icon: 'users', needsBranch: true },
   { to: '/creditos', label: 'Créditos', icon: 'receipt', needsBranch: true },
@@ -50,7 +51,7 @@ export default function Shell() {
   const doLock = useCallback(() => { void lock() }, [lock])
   useIdleLock(doLock)
 
-  const items = NAV.filter((n) => (!n.ownerOnly || isOwner) && (!n.needsBranch || !!branch))
+  const items = NAV.filter((n) => (!n.ownerOnly || isOwner) && (!n.needsBranch || !!branch) && (!n.needsExchanges || !!business?.allow_exchanges))
   const accent = business?.accent_color ?? '#9d174d'
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
 
