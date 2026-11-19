@@ -5,6 +5,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { useUi } from '../ui/ui'
 import Ticket from '../pos/Ticket'
+import ReturnModal from '../returns/ReturnModal'
 
 interface Row { id: string; ticket_no: number; kind: string; total: number; credit_amount: number; created_at: string; customer_id: string | null }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
@@ -16,6 +17,8 @@ export default function Sales() {
   const [rows, setRows] = useState<Row[] | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [open, setOpen] = useState<Row | null>(null)
+  const [returning, setReturning] = useState<Row | null>(null)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     if (!branch) return
@@ -32,7 +35,7 @@ export default function Sales() {
       setRows(s.data as Row[])
       setNames(Object.fromEntries(((c.data ?? []) as { id: string; name: string }[]).map((x) => [x.id, x.name])))
     })()
-  }, [branch, day, err])
+  }, [branch, day, err, version])
 
   const total = (rows ?? []).reduce((s, r) => s + r.total, 0)
   return (
@@ -46,14 +49,18 @@ export default function Sales() {
           <div className="total-box"><span>{rows.length} venta(s)</span><strong>{money(total)}</strong></div>
           <div className="stack">
             {rows.map((r) => (
-              <button key={r.id} className="card card-btn row between" onClick={() => setOpen(r)}>
-                <span><strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}<br /><small className="muted">{dateTime(r.created_at)}{r.customer_id && names[r.customer_id] ? ` · ${names[r.customer_id]}` : ''}</small></span>
-                <span className="right"><strong>{money(r.total)}</strong>{r.credit_amount > 0 && <><br /><small className="warn">Crédito {money(r.credit_amount)}</small></>}</span>
-              </button>
+              <div key={r.id} className="card">
+                <button className="card-btn row between" style={{ border: 0, background: 'none', padding: 0, font: 'inherit', width: '100%' }} onClick={() => setOpen(r)}>
+                  <span><strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}<br /><small className="muted">{dateTime(r.created_at)}{r.customer_id && names[r.customer_id] ? ` · ${names[r.customer_id]}` : ''}</small></span>
+                  <span className="right"><strong>{money(r.total)}</strong>{r.credit_amount > 0 && <><br /><small className="warn">Crédito {money(r.credit_amount)}</small></>}</span>
+                </button>
+                {isOwner && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setReturning(r)}>Devolución o cancelación</button>}
+              </div>
             ))}
           </div>
         </>
       )}
+      {returning && <ReturnModal saleId={returning.id} ticketNo={returning.ticket_no} onClose={() => setReturning(null)} onDone={() => setVersion((v) => v + 1)} />}
       {open && <Ticket saleId={open.id} customerName={open.customer_id ? names[open.customer_id] ?? null : null} onClose={() => setOpen(null)} />}
     </div>
   )
