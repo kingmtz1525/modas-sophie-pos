@@ -1,0 +1,97 @@
+import { useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { errText } from '../lib/errors'
+import { money, round2 } from '../lib/money'
+import { usePosData, type VariantRow } from '../pos/data'
+import { Button, Field, useUi } from '../ui/ui'
+
+function Pick({ label, rows, stock, value, onPick, showPrice }: {
+  label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; showPrice?: boolean
+}) {
+  const [q, setQ] = useState('')
+  const hits = useMemo(() => {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean)
+    return terms.length ? rows.filter((r) => terms.every((t) => r.haystack.includes(t))).slice(0, 8) : []
+  }, [q, rows])
+  if (value) return (
+    <div className="stack"><strong>{label}</strong>
+      <div className="assign row between"><span>{value.label}<br /><small className="muted">{value.sku}{showPrice ? ` · ${money(value.sale_price)} · ${stock[value.id] ?? 0} disp.` : ''}</small></span>
+        <button className="link" onClick={() => { onPick(null); setQ('') }}>Cambiar</button></div></div>
+  )
+  return (
+    <div className="stack"><strong>{label}</strong>
+      <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
+      {hits.map((r) => (
+        <button key={r.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => onPick(r)}>
+          {r.label}<br /><small className="muted">{r.sku}{showPrice ? ` · ${money(r.sale_price)} · ${stock[r.id] ?? 0} disp.` : ''}</small>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Cambio de prenda por otra talla, color o modelo (solo negocios con cambios habilitados). Una unidad por cambio. */
+export default function Exchange() {
+  const { business, branch } = useAuth()
+  const { ok, err } = useUi()
+  const { loading, error, rows, stock, methods, session, reload } = usePosData()
+  const [ticket, setTicket] = useState('')
+  const [orig, setOrig] = useState<VariantRow | null>(null)
+  const [next, setNext] = useState<VariantRow | null>(null)
+  const [due, setDue] = useState<number | null>(null)
+  const [methodId, setMethodId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<string | null>(null)
+  const key = useRef(crypto.randomUUID()) // el reintento tras un corte de internet no repite el cambio
+
+  if (!business || !branch) return null
+  if (!business.allow_exchanges) return <div className="card"><p>Los cambios de prendas no están habilitados para este negocio.</p></div>
+  if (loading) return <p className="muted">Cargando…</p>
+  if (error) return <div className="alert alert-err">{error}</div>
+  if (!session) return <div className="alert alert-warn">Para registrar un cambio necesitas una caja abierta. <Link className="link" to="/caja">Ir a Caja</Link></div>
+
+  const cashMethod = methods.find((m) => m.kind === 'cash') ?? methods[0]
+  const send = async (payments: { method_id: string; amount: number }[]) => {
+    const t = Number(ticket)
+    if (!Number.isInteger(t) || t < 1) return err('Escribe el número de ticket de la venta original')
+    if (!orig || !next) return err('Elige la prenda que devuelve el cliente y la prenda nueva')
+    setBusy(true)
+    try {
+      const { data, error: e } = await supabase.rpc('create_exchange', {
+        p_branch: branch.id, p_session: session.id, p_ticket: t, p_original_variant: orig.id, p_new_variant: next.id, p_payments: payments, p_key: key.current,
+      })
+      if (e) throw e
+      setResult((data as { message: string }).message); ok('Cambio registrado')
+      setTicket(''); setOrig(null); setNext(null); setDue(null); key.current = crypto.randomUUID(); void reload()
+    } catch (e) {
+      const m = /debe pagar \$([0-9.,]+)/.exec(String((e as { message?: unknown } | null)?.message ?? ''))
+      if (m) { setDue(round2(Number(m[1].replace(/,/g, '')))); setMethodId((c) => c || cashMethod?.id || ''); setResult(null) } else err(errText(e))
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="stack-lg narrow">
+      <h1>Cambio de prenda</h1>
+      {result && <div className="alert alert-ok" role="status">{result}</div>}
+      <div className="card stack">
+        <Field label="Número de ticket de la venta original"><input inputMode="numeric" value={ticket} onChange={(e) => { setTicket(e.target.value); setDue(null) }} /></Field>
+        <Pick label="Prenda que devuelve el cliente" rows={rows} stock={stock} value={orig} onPick={(v) => { setOrig(v); setDue(null) }} />
+        <Pick label="Prenda nueva que se lleva" rows={rows} stock={stock} value={next} onPick={(v) => { setNext(v); setDue(null) }} showPrice />
+        {due === null ? (
+          <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine}>Registrar cambio</Button>
+        ) : (
+          <div className="stack">
+            <div className="alert alert-warn">La nueva prenda tiene un costo mayor. El cliente debe pagar <strong>{money(due)}</strong> de diferencia.</div>
+            <Field label="Método de pago">
+              <select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
+            </Field>
+            <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: due }])} busy={busy} disabled={!navigator.onLine}>Cobrar {money(due)} y registrar cambio</Button>
+          </div>
+        )}
+        <p className="muted">Mismo precio: sin cobro. Más cara: se cobra solo la diferencia. Más barata: no se devuelve dinero por la diferencia. Se descuenta la prenda nueva y se reintegra la original.</p>
+      </div>
+    </div>
+  )
+}
