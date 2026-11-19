@@ -9,6 +9,8 @@ import Account from './pages/Account'
 import Employees from './pages/Employees'
 import Catalog from './pages/Catalog'
 import Inventory from './pages/Inventory'
+import Customers from './pages/Customers'
+import Credits from './pages/Credits'
 import Pos from './pos/Pos'
 import Caja from './pages/Caja'
 import Sales from './pages/Sales'
@@ -37,6 +39,8 @@ export default function App() {
               <Route path="venta" element={<Pos />} />
               <Route path="caja" element={<Caja />} />
               <Route path="inventario" element={<Inventory />} />
+              <Route path="clientes" element={<Customers />} />
+              <Route path="creditos" element={<Credits />} />
               <Route path="catalogo" element={<OwnerOnly><Catalog /></OwnerOnly>} />
               <Route path="ventas" element={<Sales />} />
               <Route path="cuenta" element={<Account />} />
