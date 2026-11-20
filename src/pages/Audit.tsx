@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { errText } from '../lib/errors'
+import { dateTime } from '../lib/money'
+import { Button, Field, useUi } from '../ui/ui'
+
+interface Log { id: number; at: string; user_id: string | null; business_id: string | null; branch_id: string | null; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
+
+const ACTIONS: Record<string, string> = {
+  insert: 'Creó', update: 'Modificó', return: 'Devolución', cancel: 'Cancelación', exchange: 'Cambio de prenda', purchase: 'Compra', expense: 'Gasto',
+  set_pin: 'Asignó PIN', reset_pin_lock: 'Desbloqueó PIN', clear_pin: 'Quitó PIN', pin_locked: 'PIN bloqueado (intentos)', pin_disabled: 'PIN desactivado (intentos)',
+}
+const ENTITIES: Record<string, string> = {
+  profiles: 'Empleado', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
+  payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
+}
+const PAGE = 100
+
+function summary(l: Log): string {
+  const d = l.detail
+  if (l.action === 'update') return Object.entries(d).map(([k, v]) => { const x = v as { old: unknown; new: unknown }; return `${k}: ${String(x?.old)} → ${String(x?.new)}` }).join(' · ')
+  const keep = ['reason', 'total_value', 'refund', 'credit_reduction', 'ticket', 'difference', 'status', 'total', 'concept', 'amount', 'ref', 'failed_attempts', 'by', 'name', 'sku', 'sale_price', 'cost_price', 'full_name', 'is_active']
+  return Object.entries(d).filter(([k]) => keep.includes(k)).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
+}
+
+export default function Audit() {
+  const { businesses, branches } = useAuth()
+  const { err } = useUi()
+  const [rows, setRows] = useState<Log[]>([])
+  const [names, setNames] = useState<Record<string, string>>({})
+  const [loading, setLoading] = useState(true)
+  const [more, setMore] = useState(false)
+  const [action, setAction] = useState('')
+  const [entity, setEntity] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+
+  const build = useCallback((offset: number) => {
+    let q = supabase.from('audit_log').select('id,at,user_id,business_id,branch_id,action,entity,entity_id,detail').order('id', { ascending: false }).range(offset, offset + PAGE - 1)
+    if (action) q = q.eq('action', action)
+    if (entity) q = q.eq('entity', entity)
+    if (from) q = q.gte('at', new Date(`${from}T00:00:00`).toISOString())
+    if (to) q = q.lt('at', new Date(new Date(`${to}T00:00:00`).getTime() + 86_400_000).toISOString())
+    return q
+  }, [action, entity, from, to])
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const [r, p] = await Promise.all([build(0), supabase.from('profiles').select('id,full_name')])
+      if (r.error) throw r.error
+      setRows(r.data as Log[]); setMore((r.data as Log[]).length === PAGE)
+      setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+    } catch (e) { err(errText(e)) } finally { setLoading(false) }
+  }, [build, err])
+  useEffect(() => { void load() }, [load])
+
+  const loadMore = async () => {
+    const r = await build(rows.length)
+    if (r.error) return err(errText(r.error))
+    setRows([...rows, ...(r.data as Log[])]); setMore((r.data as Log[]).length === PAGE)
+  }
+  const place = useMemo(() => (l: Log) => [businesses.find((b) => b.id === l.business_id)?.name, branches.find((b) => b.id === l.branch_id)?.name].filter(Boolean).join(' · '), [businesses, branches])
+
+  return (
+    <div className="stack-lg">
+      <h1>Auditoría</h1>
+      <p className="muted">Registro de operaciones importantes. Nadie puede modificarlo ni borrarlo, ni siquiera el dueño.</p>
+      <div className="card stack">
+        <div className="row">
+          <Field label="Acción"><select value={action} onChange={(e) => setAction(e.target.value)}><option value="">Todas</option>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <Field label="Sobre"><select value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">Todo</option>{Object.entries(ENTITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+        </div>
+        <div className="row">
+          <Field label="Desde"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+          <Field label="Hasta"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        </div>
+      </div>
+      {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
+        <div className="stack">
+          {rows.map((l) => (
+            <details key={l.id} className="assign">
+              <summary>
+                <strong>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity}
+                <br /><small className="muted">{dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
+              </summary>
+              {summary(l) && <p>{summary(l)}</p>}
+              <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: 0 }}>{JSON.stringify(l.detail, null, 1)}</pre>
+            </details>
+          ))}
+          {more && <Button variant="ghost" onClick={loadMore}>Cargar más</Button>}
+        </div>
+      )}
+    </div>
+  )
+}
