@@ -16,6 +16,8 @@ const NAV: NavItem[] = [
   { to: '/clientes', label: 'Clientes', icon: 'users', needsBranch: true },
   { to: '/creditos', label: 'Créditos', icon: 'receipt', needsBranch: true },
   { to: '/catalogo', label: 'Catálogo', icon: 'tag', ownerOnly: true },
+  { to: '/compras', label: 'Compras', icon: 'box', ownerOnly: true, needsBranch: true },
+  { to: '/gastos', label: 'Gastos', icon: 'cash', ownerOnly: true, needsBranch: true },
   { to: '/empleados', label: 'Empleados', icon: 'users', ownerOnly: true },
   { to: '/cuenta', label: 'Mi cuenta', icon: 'user' },
 ]
