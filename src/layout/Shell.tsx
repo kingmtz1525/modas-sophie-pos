@@ -18,6 +18,8 @@ const NAV: NavItem[] = [
   { to: '/catalogo', label: 'Catálogo', icon: 'tag', ownerOnly: true },
   { to: '/compras', label: 'Compras', icon: 'box', ownerOnly: true, needsBranch: true },
   { to: '/gastos', label: 'Gastos', icon: 'cash', ownerOnly: true, needsBranch: true },
+  { to: '/reportes', label: 'Reportes', icon: 'receipt', ownerOnly: true },
+  { to: '/auditoria', label: 'Auditoría', icon: 'lock', ownerOnly: true },
   { to: '/empleados', label: 'Empleados', icon: 'users', ownerOnly: true },
   { to: '/cuenta', label: 'Mi cuenta', icon: 'user' },
 ]
