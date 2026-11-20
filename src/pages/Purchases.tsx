@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from '../auth/AuthProvider'
+import { supabase } from '../lib/supabase'
+import { fetchAll, norm } from '../lib/fetchAll'
+import { errText } from '../lib/errors'
+import { dateTime, money, parseMoney, round2 } from '../lib/money'
+import { Button, Field, Modal, useUi } from '../ui/ui'
+
+interface Supplier { id: string; name: string; phone: string; notes: string; is_active: boolean }
+interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; created_at: string }
+interface Item { id: string; variant_id: string; quantity: number; unit_cost: number; line_total: number }
+interface Opt { id: string; label: string; sku: string; cost: number | null }
+
+export default function Purchases() {
+  const { business, branch } = useAuth()
+  const { err } = useUi()
+  const [tab, setTab] = useState<'purchases' | 'suppliers'>('purchases')
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [options, setOptions] = useState<Opt[]>([])
+  const [loading, setLoading] = useState(true)
+  const [newPurchase, setNewPurchase] = useState(false)
+  const [detail, setDetail] = useState<Purchase | null>(null)
+  const [editSupplier, setEditSupplier] = useState<string | 'new' | null>(null)
+
+  const load = useCallback(async () => {
+    if (!business || !branch) return
+    try {
+      const [s, p, v, pr, k] = await Promise.all([
+        fetchAll<Supplier>((a, b) => supabase.from('suppliers').select('id,name,phone,notes,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
+        supabase.from('purchases').select('id,supplier_id,invoice_ref,purchase_date,total,note,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).limit(100),
+        fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+        fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
+        fetchAll<{ variant_id: string; cost_price: number }>((a, b) => supabase.from('variant_costs').select('variant_id,cost_price').eq('business_id', business.id).order('variant_id').range(a, b)),
+      ])
+      if (p.error) throw p.error
+      const names = new Map(pr.map((x) => [x.id, x.name]))
+      const costs = new Map(k.map((x) => [x.variant_id, Number(x.cost_price)]))
+      setSuppliers(s)
+      setPurchases((p.data as Purchase[]).map((x) => ({ ...x, total: Number(x.total) })))
+      setOptions(v.filter((x) => x.is_active).map((x) => ({
+        id: x.id, sku: x.sku, cost: costs.get(x.id) ?? null,
+        label: `${names.get(x.product_id) ?? ''}${[x.size, x.color].filter(Boolean).length ? ` · ${[x.size, x.color].filter(Boolean).join(' · ')}` : ''}`,
+      })))
+    } catch (e) { err(errText(e)) } finally { setLoading(false) }
+  }, [business, branch, err])
+  useEffect(() => { void load() }, [load])
+
+  const supplierName = (id: string | null) => suppliers.find((s) => s.id === id)?.name ?? 'Sin proveedor'
+  if (!business || !branch) return null
+  return (
+    <div className="stack-lg">
+      <div className="row between">
+        <h1>Compras · {branch.name}</h1>
+        {tab === 'purchases' ? <Button onClick={() => setNewPurchase(true)}>Nueva compra</Button> : <Button onClick={() => setEditSupplier('new')}>Nuevo proveedor</Button>}
+      </div>
+      <div className="tabs">
+        <button className={tab === 'purchases' ? 'tab on' : 'tab'} onClick={() => setTab('purchases')}>Compras</button>
+        <button className={tab === 'suppliers' ? 'tab on' : 'tab'} onClick={() => setTab('suppliers')}>Proveedores</button>
+      </div>
+
+      {loading ? <p className="muted">Cargando…</p> : tab === 'purchases' ? (
+        purchases.length === 0 ? <div className="card"><p>Todavía no hay compras en esta sucursal. Cada compra suma existencias y puede actualizar el costo de los productos.</p></div> : (
+          <div className="stack">
+            {purchases.map((p) => (
+              <button key={p.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => setDetail(p)}>
+                <div className="row between"><strong>{supplierName(p.supplier_id)}</strong><strong>{money(p.total)}</strong></div>
+                <small className="muted">{p.purchase_date}{p.invoice_ref ? ` · Factura ${p.invoice_ref}` : ''} · registrada {dateTime(p.created_at)}</small>
+              </button>
+            ))}
+          </div>
+        )
+      ) : suppliers.length === 0 ? <div className="card"><p>Aún no hay proveedores. Agrégalos para llevar el historial de tus compras.</p></div> : (
+        <div className="grid">
+          {suppliers.map((s) => (
+            <button key={s.id} className="card card-btn" onClick={() => setEditSupplier(s.id)}>
+              <div className="row between"><strong>{s.name}</strong>{!s.is_active && <span className="badge">Inactivo</span>}</div>
+              <small className="muted">{s.phone || 'Sin teléfono'}</small>
+              <small>{purchases.filter((p) => p.supplier_id === s.id).length} compra(s) recientes</small>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {newPurchase && <NewPurchase branchId={branch.id} suppliers={suppliers.filter((s) => s.is_active)} options={options} onClose={() => setNewPurchase(false)} onDone={() => { setNewPurchase(false); void load() }} />}
+      {detail && <PurchaseDetail purchase={detail} supplier={supplierName(detail.supplier_id)} options={options} onClose={() => setDetail(null)} />}
+      {editSupplier && <SupplierModal supplier={suppliers.find((s) => s.id === editSupplier) ?? null} businessId={business.id} onClose={() => setEditSupplier(null)} reload={load} />}
+    </div>
+  )
+}
+
+function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Supplier | null; businessId: string; onClose: () => void; reload: () => Promise<void> }) {
+  const { err, ok } = useUi()
+  const [name, setName] = useState(supplier?.name ?? '')
+  const [phone, setPhone] = useState(supplier?.phone ?? '')
+  const [notes, setNotes] = useState(supplier?.notes ?? '')
+  const [active, setActive] = useState(supplier?.is_active ?? true)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    if (!name.trim()) return err('Escribe el nombre del proveedor')
+    setBusy(true)
+    const row = { name: name.trim(), phone: phone.trim(), notes: notes.trim(), is_active: active }
+    const { error } = supplier
+      ? await supabase.from('suppliers').update(row).eq('id', supplier.id)
+      : await supabase.from('suppliers').insert({ business_id: businessId, ...row })
+    setBusy(false)
+    if (error) return err(/duplicate/i.test(error.message) ? 'Ya existe un proveedor con ese nombre' : errText(error))
+    ok('Proveedor guardado'); await reload(); onClose()
+  }
+  return (
+    <Modal title={supplier ? 'Proveedor' : 'Nuevo proveedor'} onClose={onClose}>
+      <div className="stack">
+        <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+        <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <Field label="Notas"><input maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        {supplier && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proveedor activo</label>}
+        <Button onClick={save} busy={busy}>Guardar proveedor</Button>
+      </div>
+    </Modal>
+  )
+}
+
+function PurchaseDetail({ purchase, supplier, options, onClose }: { purchase: Purchase; supplier: string; options: Opt[]; onClose: () => void }) {
+  const { err } = useUi()
+  const [items, setItems] = useState<Item[] | null>(null)
+  useEffect(() => {
+    supabase.from('purchase_items').select('id,variant_id,quantity,unit_cost,line_total').eq('purchase_id', purchase.id).order('id')
+      .then(({ data, error }) => { if (error) err(errText(error)); else setItems(data as Item[]) })
+  }, [purchase.id, err])
+  return (
+    <Modal title="Detalle de compra" onClose={onClose}>
+      <div className="stack">
+        <p><strong>{supplier}</strong> · {purchase.purchase_date}{purchase.invoice_ref ? ` · Factura ${purchase.invoice_ref}` : ''}</p>
+        {purchase.note && <p className="muted">{purchase.note}</p>}
+        {!items ? <p className="muted">Cargando…</p> : items.map((i) => (
+          <div key={i.id} className="assign">
+            <div className="row between"><span>{options.find((o) => o.id === i.variant_id)?.label ?? 'Producto'}</span><strong>{money(Number(i.line_total))}</strong></div>
+            <small className="muted">{i.quantity} × {money(Number(i.unit_cost))}</small>
+          </div>
+        ))}
+        <div className="trow total"><span>Total</span><span>{money(purchase.total)}</span></div>
+      </div>
+    </Modal>
+  )
+}
+
+interface Line { variantId: string; label: string; qty: string; cost: string }
+
+function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
+  branchId: string; suppliers: Supplier[]; options: Opt[]; onClose: () => void; onDone: () => void
+}) {
+  const { err, ok } = useUi()
+  const [supplier, setSupplier] = useState('')
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [ref, setRef] = useState('')
+  const [note, setNote] = useState('')
+  const [updateCosts, setUpdateCosts] = useState(true)
+  const [lines, setLines] = useState<Line[]>([])
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const key = useRef(crypto.randomUUID()) // un reintento tras un corte de internet no duplica la compra
+
+  const found = useMemo(() => {
+    const terms = norm(q).split(/\s+/).filter(Boolean)
+    if (terms.length === 0) return []
+    return options.filter((o) => terms.every((t) => norm(`${o.label} ${o.sku}`).includes(t))).slice(0, 8)
+  }, [q, options])
+
+  const parsed = lines.map((l) => ({ ...l, n: Number(l.qty), c: parseMoney(l.cost) }))
+  const total = round2(parsed.reduce((s, l) => s + (Number.isInteger(l.n) && l.n > 0 && !Number.isNaN(l.c) ? l.n * l.c : 0), 0))
+  const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)))
+
+  const submit = async () => {
+    if (lines.length === 0) return err('Agrega al menos un producto')
+    if (parsed.some((l) => !Number.isInteger(l.n) || l.n < 1 || Number.isNaN(l.c))) return err('Revisa cantidades (enteras, 1 o más) y costos de cada línea')
+    setBusy(true)
+    const { error } = await supabase.rpc('create_purchase', {
+      p_branch: branchId, p_supplier: supplier || null, p_date: date, p_ref: ref.trim(), p_note: note.trim(), p_update_costs: updateCosts, p_key: key.current,
+      p_items: parsed.map((l) => ({ variant_id: l.variantId, quantity: l.n, unit_cost: l.c })),
+    })
+    setBusy(false)
+    if (error) return err(errText(error))
+    ok('Compra registrada: las existencias ya se actualizaron'); onDone()
+  }
+
+  return (
+    <Modal title="Nueva compra" onClose={onClose}>
+      <div className="stack">
+        <div className="row">
+          <Field label="Proveedor">
+            <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
+              <option value="">Sin proveedor</option>
+              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Fecha"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} /></Field>
+        </div>
+        <div className="row">
+          <Field label="Factura o referencia"><input maxLength={60} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
+          <Field label="Nota"><input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        </div>
+
+        <h3>Productos comprados</h3>
+        <input className="search" placeholder="Buscar producto, SKU, talla o color para agregar" value={q} onChange={(e) => setQ(e.target.value)} />
+        {found.map((o) => (
+          <button key={o.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => {
+            if (!lines.some((l) => l.variantId === o.id)) setLines([...lines, { variantId: o.id, label: o.label, qty: '1', cost: o.cost === null ? '' : String(o.cost) }])
+            setQ('')
+          }}>
+            <strong>{o.label}</strong><small className="muted">SKU {o.sku}{o.cost !== null ? ` · costo actual ${money(o.cost)}` : ''}</small>
+          </button>
+        ))}
+        {options.length === 0 && <p className="muted">Primero crea productos en el Catálogo.</p>}
+        {lines.map((l, i) => (
+          <div key={l.variantId} className="assign">
+            <div className="row between"><strong>{l.label}</strong><button className="icon-btn" aria-label="Quitar" onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></div>
+            <div className="row">
+              <Field label="Cantidad"><input inputMode="numeric" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></Field>
+              <Field label="Costo unitario"><input inputMode="decimal" value={l.cost} onChange={(e) => setLine(i, { cost: e.target.value })} /></Field>
+            </div>
+          </div>
+        ))}
+        <label className="check"><input type="checkbox" checked={updateCosts} onChange={(e) => setUpdateCosts(e.target.checked)} /> Actualizar el costo de estos productos (afecta ventas futuras, no las ya hechas)</label>
+        <div className="trow total"><span>Total de la compra</span><span>{money(total)}</span></div>
+        <Button onClick={submit} busy={busy}>Registrar compra</Button>
+      </div>
+    </Modal>
+  )
+}
