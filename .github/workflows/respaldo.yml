@@ -1,0 +1,73 @@
+name: Respaldo nocturno de la base de datos
+
+on:
+  schedule:
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar que existen los secretos
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "Faltan los secretos SUPABASE_DB_URL y/o BACKUP_PASSPHRASE"
+            exit 1
+          fi
+
+      - name: Instalar cliente de PostgreSQL 17
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Copia completa, verificada y cifrada
+        run: |
+          set -euo pipefail
+          PG=/usr/lib/postgresql/17/bin
+          stamp=$(date -u +%Y%m%d-%H%M)
+          $PG/pg_dump "$SUPABASE_DB_URL" --no-owner --no-privileges -n public -n private -n auth -Fc -f "respaldo-$stamp.dump"
+          $PG/pg_restore -l "respaldo-$stamp.dump" > /dev/null
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$BACKUP_PASSPHRASE" \
+              --symmetric --cipher-algo AES256 -o "respaldo-$stamp.dump.gpg" "respaldo-$stamp.dump"
+          rm "respaldo-$stamp.dump"
+          ls -l respaldo-*.gpg
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: respaldo-${{ env.STAMP }}
+          path: respaldo-*.dump.gpg
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Guardar esquema y migraciones (sin datos del negocio)
+        run: |
+          set -euo pipefail
+          PG=/usr/lib/postgresql/17/bin
+          mkdir -p supabase
+          $PG/pg_dump "$SUPABASE_DB_URL" --schema-only --no-owner --no-privileges -n public -n private -f supabase/schema.sql
+          $PG/pg_dump "$SUPABASE_DB_URL" --data-only --no-owner -t supabase_migrations.schema_migrations -f supabase/migrations_history.sql
+          sed -E -i '/^\\(un)?restrict /d' supabase/schema.sql supabase/migrations_history.sql
+          git config user.name "respaldo-automatico"
+          git config user.email "actions@users.noreply.github.com"
+          git add supabase/schema.sql supabase/migrations_history.sql
+          if ! git diff --cached --quiet; then
+            git commit -m "Actualizar esquema y migraciones de la base de datos"
+            git push
+          fi
