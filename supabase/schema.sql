@@ -1,0 +1,4612 @@
+--
+-- PostgreSQL database dump
+--
+
+
+-- Dumped from database version 17.11
+-- Dumped by pg_dump version 17.12 (Ubuntu 17.12-1.pgdg26.04+1)
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: private; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA private;
+
+
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA public;
+
+
+--
+-- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON SCHEMA public IS 'standard public schema';
+
+
+--
+-- Name: apply_stock_movement(uuid, uuid, integer, text, text, uuid, uuid, uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.apply_stock_movement(p_branch uuid, p_variant uuid, p_delta integer, p_type text, p_note text, p_key uuid, p_user uuid, p_transfer uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_business uuid; v_allow boolean; v_qty integer; v_new integer;
+begin
+  if p_delta = 0 then raise exception 'La cantidad no puede ser cero'; end if;
+  select b.business_id, b.allow_negative_stock into v_business, v_allow
+    from public.branches b where b.id = p_branch and b.is_active;
+  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if not exists (select 1 from public.product_variants v
+                 where v.id = p_variant and v.business_id = v_business and v.is_active) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  insert into public.stock_levels (branch_id, variant_id, business_id, quantity)
+    values (p_branch, p_variant, v_business, 0)
+    on conflict (branch_id, variant_id) do nothing;
+  select s.quantity into v_qty from public.stock_levels s
+    where s.branch_id = p_branch and s.variant_id = p_variant for update;
+  v_new := v_qty + p_delta;
+  if v_new < 0 and not v_allow then
+    raise exception 'Existencias insuficientes' using errcode = '23514';
+  end if;
+  update public.stock_levels set quantity = v_new, updated_at = now()
+    where branch_id = p_branch and variant_id = p_variant;
+  insert into public.inventory_movements
+    (business_id, branch_id, variant_id, movement_type, quantity_delta, quantity_after, note, transfer_id, idempotency_key, created_by)
+  values (v_business, p_branch, p_variant, p_type, p_delta, v_new, coalesce(p_note, ''), p_transfer, p_key, p_user);
+  return v_new;
+end;
+$$;
+
+
+--
+-- Name: audit(text, text, uuid, uuid, uuid, jsonb); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.audit(p_action text, p_entity text, p_id uuid, p_biz uuid, p_branch uuid, p_detail jsonb) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  insert into public.audit_log (user_id, business_id, branch_id, action, entity, entity_id, detail)
+  values ((select auth.uid()), p_biz, p_branch, p_action, p_entity, p_id, coalesce(p_detail, '{}'::jsonb));
+$$;
+
+
+--
+-- Name: audit_immutable(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.audit_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO ''
+    AS $$
+begin
+  raise exception 'Los registros de auditoría no se pueden modificar ni borrar';
+end;
+$$;
+
+
+--
+-- Name: audit_row_change(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.audit_row_change() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare j jsonb := to_jsonb(new); o jsonb; d jsonb; v_biz uuid; v_br uuid;
+begin
+  if tg_op = 'UPDATE' then
+    o := to_jsonb(old);
+    select coalesce(jsonb_object_agg(n.key, jsonb_build_object('old', o->n.key, 'new', n.value)), '{}'::jsonb)
+      into d from jsonb_each(j) n where (o->n.key) is distinct from n.value;
+    if d = '{}'::jsonb then return null; end if;
+  else
+    d := j;
+  end if;
+  v_biz := coalesce(nullif(j->>'business_id', '')::uuid, case when tg_table_name = 'businesses' then (j->>'id')::uuid end);
+  v_br := coalesce(nullif(j->>'branch_id', '')::uuid, case when tg_table_name = 'branches' then (j->>'id')::uuid end);
+  insert into public.audit_log (user_id, business_id, branch_id, action, entity, entity_id, detail)
+  values ((select auth.uid()), v_biz, v_br, lower(tg_op), tg_table_name,
+          nullif(coalesce(j->>'id', j->>'variant_id'), '')::uuid, d);
+  return null;
+end;
+$$;
+
+
+--
+-- Name: cash_totals(uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.cash_totals(p_session uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  s public.cash_sessions%rowtype;
+  v_cnt integer; v_tot numeric; v_cred numeric;
+  v_cash_sales numeric; v_cash_col numeric; v_cash_exch numeric; v_cash_ref numeric;
+  v_inc numeric; v_exp numeric; v_wd numeric; v_expected numeric; v_by jsonb;
+begin
+  select * into s from public.cash_sessions where id = p_session;
+  if not found then return null; end if;
+  select count(*), coalesce(sum(total), 0), coalesce(sum(credit_amount), 0)
+    into v_cnt, v_tot, v_cred from public.sales where session_id = p_session and status = 'completed';
+  select coalesce(sum(sp.amount), 0) into v_cash_sales
+    from public.sale_payments sp join public.sales sa on sa.id = sp.sale_id
+    join public.payment_methods pm on pm.id = sp.payment_method_id
+    where sa.session_id = p_session and sa.status = 'completed' and pm.kind = 'cash';
+  select coalesce(sum(cp.amount), 0) into v_cash_col
+    from public.credit_payments cp join public.payment_methods pm on pm.id = cp.payment_method_id
+    where cp.session_id = p_session and pm.kind = 'cash';
+  select coalesce(sum(p.amount), 0) into v_cash_exch
+    from public.sale_exchange_payments p join public.sale_exchanges e on e.id = p.exchange_id
+    join public.payment_methods pm on pm.id = p.payment_method_id
+    where e.session_id = p_session and pm.kind = 'cash';
+  select coalesce(sum(r.refund_amount), 0) into v_cash_ref
+    from public.sale_returns r join public.payment_methods pm on pm.id = r.refund_method_id
+    where r.session_id = p_session and pm.kind = 'cash';
+  select coalesce(sum(amount) filter (where movement_type = 'income'), 0),
+         coalesce(sum(amount) filter (where movement_type = 'expense'), 0),
+         coalesce(sum(amount) filter (where movement_type = 'withdrawal'), 0)
+    into v_inc, v_exp, v_wd from public.cash_movements where session_id = p_session;
+  v_expected := s.opening_amount + v_cash_sales + v_cash_col + v_cash_exch + v_inc - v_exp - v_wd - v_cash_ref;
+  select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'kind', t.kind, 'amount', t.amt) order by t.name), '[]'::jsonb)
+    into v_by from (
+      select pm.name, pm.kind, sum(x.amount) as amt from (
+        select sp.payment_method_id, sp.amount from public.sale_payments sp
+          join public.sales sa on sa.id = sp.sale_id where sa.session_id = p_session and sa.status = 'completed'
+        union all select cp.payment_method_id, cp.amount from public.credit_payments cp where cp.session_id = p_session
+        union all select p.payment_method_id, p.amount from public.sale_exchange_payments p
+          join public.sale_exchanges e on e.id = p.exchange_id where e.session_id = p_session
+        union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
+          where r.session_id = p_session and r.refund_amount > 0
+      ) x join public.payment_methods pm on pm.id = x.payment_method_id
+      group by pm.name, pm.kind) t;
+  return jsonb_build_object(
+    'session_id', p_session, 'status', s.status, 'opening', s.opening_amount,
+    'sales_count', v_cnt, 'sales_total', v_tot, 'credit_given', v_cred,
+    'cash_sales', v_cash_sales, 'cash_collections', v_cash_col,
+    'cash_exchanges', v_cash_exch, 'cash_refunds', v_cash_ref,
+    'income', v_inc, 'expense', v_exp, 'withdrawal', v_wd,
+    'expected', v_expected, 'by_method', v_by);
+end;
+$$;
+
+
+--
+-- Name: handle_new_user(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.handle_new_user() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  insert into public.profiles (id, full_name)
+  values (new.id, coalesce(new.raw_user_meta_data->>'full_name', ''));
+  return new;
+end;
+$$;
+
+
+--
+-- Name: has_branch_access(uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.has_branch_access(p_branch uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select private.is_owner() or exists (
+    select 1
+    from public.assignments a
+    join public.profiles p on p.id = a.user_id and p.is_active
+    join public.branches b on b.id = a.branch_id and b.is_active
+    join public.businesses biz on biz.id = a.business_id and biz.is_active
+    where a.user_id = (select auth.uid()) and a.is_active and a.branch_id = p_branch
+  );
+$$;
+
+
+--
+-- Name: has_business_access(uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.has_business_access(p_business uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select private.is_owner() or exists (
+    select 1
+    from public.assignments a
+    join public.profiles p on p.id = a.user_id and p.is_active
+    join public.branches b on b.id = a.branch_id and b.is_active
+    join public.businesses biz on biz.id = a.business_id and biz.is_active
+    where a.user_id = (select auth.uid()) and a.is_active and a.business_id = p_business
+  );
+$$;
+
+
+--
+-- Name: has_password_session(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.has_password_session() RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+  select exists (
+    select 1 from jsonb_array_elements(coalesce((select auth.jwt()) -> 'amr', '[]'::jsonb)) a
+    where a ->> 'method' = 'password');
+$$;
+
+
+--
+-- Name: is_owner(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.is_owner() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = (select auth.uid()) and p.is_owner and p.is_active
+  );
+$$;
+
+
+--
+-- Name: item_state(uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.item_state(p_item uuid) RETURNS TABLE(qty_left integer, value_done numeric)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select i.quantity
+           - (coalesce((select sum(ri.quantity) from public.sale_return_items ri where ri.sale_item_id = i.id), 0)
+              + coalesce((select count(*) from public.sale_exchanges e where e.sale_item_id = i.id), 0))::integer,
+         coalesce((select sum(ri.amount) from public.sale_return_items ri where ri.sale_item_id = i.id), 0)
+           + coalesce((select sum(e.original_value) from public.sale_exchanges e where e.sale_item_id = i.id), 0)
+  from public.sale_items i where i.id = p_item;
+$$;
+
+
+--
+-- Name: process_return(uuid, jsonb, text, text, uuid, uuid, uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.process_return(p_sale uuid, p_lines jsonb, p_kind text, p_reason text, p_method uuid, p_session uuid, p_key uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_uid uuid := (select auth.uid());
+  sl public.sales%rowtype; cr public.credits%rowtype; ss public.cash_sessions%rowtype; si public.sale_items%rowtype;
+  v_id uuid; v_f numeric; v_sumlt numeric; v_items jsonb := '[]'::jsonb; v_calc jsonb := '[]'::jsonb; v_it jsonb; r record;
+  v_qty integer; v_left integer; v_done numeric; v_item_total numeric; v_rem_val numeric; v_amt numeric;
+  v_total numeric := 0; v_red numeric := 0; v_refund numeric := 0; v_cap numeric; v_has_credit boolean;
+begin
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.sale_returns where created_by = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  select * into sl from public.sales where id = p_sale for update;
+  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_reason is null or length(trim(p_reason)) < 3 or length(p_reason) > 300 then
+    raise exception 'Indica el motivo (mínimo 3 caracteres)';
+  end if;
+  select sum(line_total) into v_sumlt from public.sale_items where sale_id = p_sale;
+  v_f := sl.total / v_sumlt;
+
+  if p_lines is null then
+    for r in select i.id from public.sale_items i where i.sale_id = p_sale order by i.id loop
+      select qty_left into v_left from private.item_state(r.id);
+      if v_left > 0 then v_items := v_items || jsonb_build_object('item', r.id, 'qty', v_left); end if;
+    end loop;
+  else
+    if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
+      raise exception 'Artículos no válidos';
+    end if;
+    for v_it in select * from jsonb_array_elements(p_lines) loop
+      v_items := v_items || jsonb_build_object('item', (v_it->>'sale_item_id')::uuid, 'qty', (v_it->>'quantity')::integer);
+    end loop;
+  end if;
+  if jsonb_array_length(v_items) = 0 then raise exception 'No hay artículos por devolver'; end if;
+  if (select count(distinct e->>'item') from jsonb_array_elements(v_items) e) <> jsonb_array_length(v_items) then
+    raise exception 'Artículo repetido en la devolución';
+  end if;
+
+  for v_it in select * from jsonb_array_elements(v_items) loop
+    select * into si from public.sale_items i where i.id = (v_it->>'item')::uuid and i.sale_id = p_sale;
+    if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+    v_qty := (v_it->>'qty')::integer;
+    select qty_left, value_done into v_left, v_done from private.item_state(si.id);
+    if v_qty is null or v_qty < 1 or v_qty > v_left then raise exception 'Cantidad a devolver no válida'; end if;
+    v_item_total := round(si.line_total * v_f, 2);
+    v_rem_val := greatest(v_item_total - v_done, 0);
+    if v_qty = v_left then v_amt := v_rem_val;
+    else v_amt := least(round(v_qty * si.line_total * v_f / si.quantity, 2), v_rem_val); end if;
+    v_total := v_total + v_amt;
+    v_calc := v_calc || jsonb_build_object('item', si.id, 'qty', v_qty, 'amount', v_amt, 'variant', si.variant_id);
+  end loop;
+
+  select * into cr from public.credits where sale_id = p_sale for update;
+  v_has_credit := found;
+  if v_has_credit then v_red := least(v_total, cr.balance); end if;
+  v_refund := v_total - v_red;
+
+  if v_refund > 0 then
+    if p_method is null or not exists (select 1 from public.payment_methods m
+         where m.id = p_method and m.business_id = sl.business_id and m.is_active) then
+      raise exception 'Indica un método de reembolso válido';
+    end if;
+    select * into ss from public.cash_sessions where id = p_session for update;
+    if not found or ss.branch_id <> sl.branch_id or ss.status <> 'open' then
+      raise exception 'Se necesita una caja abierta de la sucursal para el reembolso';
+    end if;
+    v_cap := sl.paid_amount
+           + coalesce((select sum(cp.amount) from public.credit_payments cp where cp.sale_id = p_sale), 0)
+           - coalesce((select sum(rr.refund_amount) from public.sale_returns rr where rr.sale_id = p_sale), 0);
+    if v_refund > v_cap then raise exception 'El reembolso excede lo cobrado'; end if;
+  end if;
+
+  insert into public.sale_returns (business_id, branch_id, sale_id, kind, reason, total_value, credit_reduction,
+                                   refund_amount, refund_method_id, session_id, idempotency_key, created_by)
+    values (sl.business_id, sl.branch_id, sl.id, p_kind, trim(p_reason), v_total, v_red, v_refund,
+            case when v_refund > 0 then p_method end, case when v_refund > 0 then p_session end, p_key, v_uid)
+    returning id into v_id;
+
+  for v_it in select * from jsonb_array_elements(v_calc) loop
+    insert into public.sale_return_items (return_id, sale_item_id, business_id, branch_id, quantity, amount)
+      values (v_id, (v_it->>'item')::uuid, sl.business_id, sl.branch_id, (v_it->>'qty')::integer, (v_it->>'amount')::numeric);
+    if nullif(v_it->>'variant', '') is not null then
+      perform private.apply_stock_movement(sl.branch_id, (v_it->>'variant')::uuid, (v_it->>'qty')::integer,
+        case when p_kind = 'cancel' then 'sale_cancel_in' else 'sale_return_in' end,
+        left('Devolución venta #' || sl.ticket_no || ': ' || trim(p_reason), 300), null, v_uid, null);
+    end if;
+  end loop;
+
+  if v_has_credit and v_red > 0 then
+    update public.credits set balance = balance - v_red,
+      status = case when balance - v_red = 0 then 'paid' else 'open' end where id = cr.id;
+  end if;
+
+  perform private.audit(p_kind, 'sale_returns', v_id, sl.business_id, sl.branch_id,
+    jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'total_value', v_total,
+                       'credit_reduction', v_red, 'refund', v_refund, 'reason', trim(p_reason)));
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: seed_payment_methods(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.seed_payment_methods() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  insert into public.payment_methods (business_id, name, kind) values
+    (new.id, 'Efectivo', 'cash'), (new.id, 'Tarjeta', 'card'), (new.id, 'Transferencia', 'transfer');
+  return new;
+end;
+$$;
+
+
+--
+-- Name: store_pin(uuid, text, uuid); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.store_pin(p_user uuid, p_pin text, p_by uuid) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  insert into public.employee_pins (user_id, pin_hash, updated_by)
+  values (p_user, extensions.crypt(p_pin, extensions.gen_salt('bf', 10)), p_by)
+  on conflict (user_id) do update
+    set pin_hash = excluded.pin_hash, failed_attempts = 0, locked_until = null, disabled = false,
+        updated_at = now(), updated_by = excluded.updated_by;
+$$;
+
+
+--
+-- Name: valid_pin(text); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.valid_pin(p text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $_$
+  select p ~ '^[0-9]{4,6}$' and p !~ '^(.)\1+$'
+     and p not in ('1234','4321','0123','1212','2580','12345','54321','01234','123456','654321','012345','112233');
+$_$;
+
+
+--
+-- Name: adjust_stock(uuid, uuid, integer, text, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.adjust_stock(p_branch uuid, p_variant uuid, p_delta integer, p_type text, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); v_existing integer;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_type not in ('initial', 'purchase_in', 'adjustment') then
+    raise exception 'Tipo de movimiento no válido';
+  end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select m.quantity_after into v_existing from public.inventory_movements m
+      where m.created_by = v_uid and m.idempotency_key = p_key;
+    if found then return v_existing; end if;
+  end if;
+  return private.apply_stock_movement(p_branch, p_variant, p_delta, p_type, p_note, p_key, v_uid, null);
+end;
+$$;
+
+
+--
+-- Name: cancel_sale(uuid, text, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cancel_sale(p_sale uuid, p_reason text, p_refund_method uuid DEFAULT NULL::uuid, p_session uuid DEFAULT NULL::uuid, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  return private.process_return(p_sale, null, 'cancel', p_reason, p_refund_method, p_session, p_key);
+end;
+$$;
+
+
+--
+-- Name: cash_session_summary(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.cash_session_summary(p_session uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); s public.cash_sessions%rowtype; t jsonb;
+begin
+  select * into s from public.cash_sessions where id = p_session;
+  if not found or v_uid is null or not private.has_branch_access(s.branch_id)
+     or (s.cashier_id <> v_uid and not private.is_owner()) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  t := private.cash_totals(p_session);
+  return t || jsonb_build_object('counted', s.counted_amount, 'difference', s.difference);
+end;
+$$;
+
+
+--
+-- Name: clear_employee_pin(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.clear_employee_pin(p_user uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  delete from public.employee_pins where user_id = p_user;
+  update public.employee_devices set revoked_at = coalesce(revoked_at, now()) where user_id = p_user;
+  perform private.audit('clear_pin', 'employee_pins', p_user, null, null, '{}'::jsonb);
+end;
+$$;
+
+
+--
+-- Name: close_cash_session(uuid, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.close_cash_session(p_session uuid, p_counted numeric) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); s public.cash_sessions%rowtype; t jsonb; v_expected numeric;
+begin
+  if p_counted is null or p_counted < 0 or p_counted > 1000000000 then raise exception 'Importe contado no válido'; end if;
+  select * into s from public.cash_sessions where id = p_session for update;
+  if not found or v_uid is null or s.status <> 'open' or not private.has_branch_access(s.branch_id)
+     or (s.cashier_id <> v_uid and not private.is_owner()) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  t := private.cash_totals(p_session);
+  v_expected := (t->>'expected')::numeric;
+  update public.cash_sessions
+    set status = 'closed', closed_at = now(), closed_by = v_uid,
+        expected_amount = v_expected, counted_amount = round(p_counted, 2),
+        difference = round(p_counted, 2) - v_expected
+    where id = p_session;
+  return t || jsonb_build_object('status', 'closed', 'counted', round(p_counted, 2),
+                                 'difference', round(p_counted, 2) - v_expected);
+end;
+$$;
+
+
+--
+-- Name: create_exchange(uuid, uuid, integer, uuid, uuid, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.create_exchange(p_branch uuid, p_session uuid, p_ticket integer, p_original_variant uuid, p_new_variant uuid, p_payments jsonb DEFAULT '[]'::jsonb, p_key uuid DEFAULT NULL::uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  v_uid uuid := (select auth.uid()); v_biz uuid; v_allow boolean;
+  ss public.cash_sessions%rowtype; sl public.sales%rowtype; si public.sale_items%rowtype; ex public.sale_exchanges%rowtype;
+  v_f numeric; v_sumlt numeric; v_left integer := 0; v_orig numeric; v_new numeric; v_diff numeric;
+  v_ocost numeric := 0; v_ncost numeric := 0; v_okn boolean := true; v_nkn boolean := true;
+  v_pay jsonb; v_amt numeric; v_paid numeric := 0; v_msg text; v_status text; v_id uuid; v_found boolean := false;
+begin
+  if v_uid is null or not private.has_branch_access(p_branch) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  select b.business_id, bz.allow_exchanges into v_biz, v_allow
+    from public.branches b join public.businesses bz on bz.id = b.business_id
+    where b.id = p_branch and b.is_active;
+  if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if not v_allow then raise exception 'Los cambios de prendas no están habilitados para este negocio'; end if;
+
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select * into ex from public.sale_exchanges where cashier_id = v_uid and idempotency_key = p_key;
+    if found then
+      return jsonb_build_object('exchange_id', ex.id, 'status', ex.status, 'difference', ex.difference,
+                                'amount_due', ex.amount_due, 'message', ex.message);
+    end if;
+  end if;
+
+  select * into ss from public.cash_sessions where id = p_session for update;
+  if not found or ss.branch_id <> p_branch or ss.cashier_id <> v_uid or ss.status <> 'open' then
+    raise exception 'Caja no disponible';
+  end if;
+  if p_new_variant is null or p_original_variant is null or p_new_variant = p_original_variant then
+    raise exception 'Elige una prenda distinta a la original';
+  end if;
+
+  select * into sl from public.sales where branch_id = p_branch and ticket_no = p_ticket for update;
+  if not found then raise exception 'No se encontró la venta indicada'; end if;
+
+  for si in select * from public.sale_items i where i.sale_id = sl.id and i.variant_id = p_original_variant order by i.id loop
+    select qty_left into v_left from private.item_state(si.id);
+    if v_left > 0 then v_found := true; exit; end if;
+  end loop;
+  if not v_found then raise exception 'La prenda no tiene unidades disponibles para cambio en esa venta'; end if;
+
+  select sum(line_total) into v_sumlt from public.sale_items where sale_id = sl.id;
+  v_f := sl.total / v_sumlt;
+  v_orig := round(si.line_total * v_f / si.quantity, 2);
+
+  select v.sale_price into v_new from public.product_variants v join public.products p on p.id = v.product_id
+    where v.id = p_new_variant and v.business_id = v_biz and v.is_active and p.is_active;
+  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  v_diff := v_new - v_orig;
+
+  select c.unit_cost, c.cost_known into v_ocost, v_okn from public.sale_item_costs c where c.sale_item_id = si.id;
+  select c.cost_price into v_ncost from public.variant_costs c where c.variant_id = p_new_variant and c.business_id = v_biz;
+  if not found then v_ncost := 0; v_nkn := false; end if;
+
+  if p_payments is null then p_payments := '[]'::jsonb; end if;
+  if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
+
+  if v_diff > 0 then
+    v_status := 'more';
+    for v_pay in select * from jsonb_array_elements(p_payments) loop
+      v_amt := (v_pay->>'amount')::numeric;
+      if v_amt is null or v_amt <= 0 or v_amt > 1000000000 then raise exception 'Importe de pago no válido'; end if;
+      if not exists (select 1 from public.payment_methods m
+                     where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then
+        raise exception 'Método de pago no válido';
+      end if;
+      v_paid := v_paid + round(v_amt, 2);
+    end loop;
+    if v_paid < v_diff then
+      raise exception 'La nueva prenda tiene un costo mayor. El cliente debe pagar $% de diferencia.', to_char(v_diff, 'FM999999990.00');
+    end if;
+    if v_paid > v_diff then raise exception 'El pago excede la diferencia de $%', to_char(v_diff, 'FM999999990.00'); end if;
+    v_msg := 'Cambio realizado correctamente. Se cobró la diferencia de $' || to_char(v_diff, 'FM999999990.00') || '.';
+  elsif v_diff = 0 then
+    v_status := 'same';
+    v_msg := 'Cambio realizado correctamente. No hay diferencia por pagar.';
+  else
+    v_status := 'less';
+    v_msg := 'Cambio realizado correctamente. No se devuelve dinero por la diferencia de precio.';
+  end if;
+
+  insert into public.sale_exchanges (business_id, branch_id, sale_id, sale_item_id, original_variant_id, new_variant_id,
+      session_id, cashier_id, original_value, new_price, difference, amount_due, status, message, idempotency_key)
+    values (v_biz, p_branch, sl.id, si.id, p_original_variant, p_new_variant, p_session, v_uid,
+            v_orig, v_new, v_diff, greatest(v_diff, 0), v_status, v_msg, p_key)
+    returning id into v_id;
+  insert into public.exchange_costs (exchange_id, business_id, original_unit_cost, new_unit_cost, cost_known)
+    values (v_id, v_biz, v_ocost, v_ncost, v_okn and v_nkn);
+
+  if v_status = 'more' then
+    for v_pay in select * from jsonb_array_elements(p_payments) loop
+      insert into public.sale_exchange_payments (exchange_id, business_id, branch_id, payment_method_id, amount)
+        values (v_id, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
+    end loop;
+  end if;
+
+  -- Orden fijo por variante para evitar bloqueos cruzados
+  if p_new_variant < p_original_variant then
+    perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+    perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+  else
+    perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+    perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+  end if;
+
+  perform private.audit('exchange', 'sale_exchanges', v_id, v_biz, p_branch,
+    jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'original_variant', p_original_variant,
+                       'new_variant', p_new_variant, 'difference', v_diff, 'status', v_status));
+  return jsonb_build_object('exchange_id', v_id, 'status', v_status, 'difference', v_diff,
+                            'amount_due', greatest(v_diff, 0), 'message', v_msg);
+end;
+$_$;
+
+
+--
+-- Name: create_purchase(uuid, uuid, date, jsonb, text, text, boolean, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.create_purchase(p_branch uuid, p_supplier uuid, p_date date, p_items jsonb, p_ref text DEFAULT ''::text, p_note text DEFAULT ''::text, p_update_costs boolean DEFAULT true, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_uid uuid := (select auth.uid()); v_biz uuid; v_id uuid; v_it jsonb; v_qty integer; v_cost numeric;
+  v_total numeric := 0;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  select business_id into v_biz from public.branches where id = p_branch and is_active;
+  if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_supplier is not null and not exists (select 1 from public.suppliers s where s.id = p_supplier and s.business_id = v_biz and s.is_active) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 200 then
+    raise exception 'Artículos no válidos';
+  end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.purchases where created_by = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  for v_it in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_it->>'quantity')::integer; v_cost := (v_it->>'unit_cost')::numeric;
+    if v_qty is null or v_qty < 1 or v_qty > 100000 or v_cost is null or v_cost < 0 or v_cost > 1000000000 then
+      raise exception 'Artículo de compra no válido';
+    end if;
+    v_total := v_total + round(v_qty * v_cost, 2);
+  end loop;
+  insert into public.purchases (business_id, branch_id, supplier_id, invoice_ref, purchase_date, total, note, idempotency_key, created_by)
+    values (v_biz, p_branch, p_supplier, coalesce(p_ref, ''), coalesce(p_date, current_date), v_total, coalesce(p_note, ''), p_key, v_uid)
+    returning id into v_id;
+  for v_it in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_it->>'quantity')::integer; v_cost := round((v_it->>'unit_cost')::numeric, 2);
+    insert into public.purchase_items (purchase_id, business_id, branch_id, variant_id, quantity, unit_cost, line_total)
+      values (v_id, v_biz, p_branch, (v_it->>'variant_id')::uuid, v_qty, v_cost, round(v_qty * v_cost, 2));
+    perform private.apply_stock_movement(p_branch, (v_it->>'variant_id')::uuid, v_qty, 'purchase_in',
+      left('Compra ' || coalesce(p_ref, ''), 300), null, v_uid, null);
+    if p_update_costs then
+      insert into public.variant_costs (variant_id, business_id, cost_price, updated_by)
+        values ((v_it->>'variant_id')::uuid, v_biz, v_cost, v_uid)
+        on conflict (variant_id) do update set cost_price = excluded.cost_price, updated_at = now(), updated_by = excluded.updated_by;
+    end if;
+  end loop;
+  perform private.audit('purchase', 'purchases', v_id, v_biz, p_branch,
+    jsonb_build_object('total', v_total, 'supplier_id', p_supplier, 'ref', coalesce(p_ref, ''), 'update_costs', p_update_costs));
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: create_sale(uuid, uuid, jsonb, jsonb, uuid, numeric, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb, p_payments jsonb, p_customer uuid DEFAULT NULL::uuid, p_discount numeric DEFAULT 0, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_biz uuid; s public.cash_sessions%rowtype; v_sale uuid; v_existing uuid;
+  v_item jsonb; v_pay jsonb; v_lines jsonb := '[]'::jsonb; v_line jsonb;
+  v_variant uuid; v_qty integer; v_price numeric; v_idisc numeric; v_desc text; v_cost numeric; v_known boolean;
+  v_gross numeric := 0; v_item_disc numeric := 0; v_lt numeric; v_discount numeric; v_total numeric;
+  v_paid numeric := 0; v_credit numeric; v_quick integer := 0; v_cnt integer;
+  v_ticket integer; v_item_id uuid; v_can_discount boolean; v_method uuid; v_amt numeric;
+  v_global numeric := coalesce(p_discount, 0);
+begin
+  if v_uid is null or not private.has_branch_access(p_branch) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  select business_id into v_biz from public.branches where id = p_branch and is_active;
+  if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_existing from public.sales where cashier_id = v_uid and idempotency_key = p_key;
+    if found then return v_existing; end if;
+  end if;
+
+  select * into s from public.cash_sessions where id = p_session for update;
+  if not found or s.branch_id <> p_branch or s.cashier_id <> v_uid or s.status <> 'open' then
+    raise exception 'Caja no disponible';
+  end if;
+
+  if p_items is null or jsonb_typeof(p_items) <> 'array' then raise exception 'Artículos no válidos'; end if;
+  v_cnt := jsonb_array_length(p_items);
+  if v_cnt < 1 or v_cnt > 100 then raise exception 'La venta debe tener entre 1 y 100 artículos'; end if;
+  if p_payments is null then p_payments := '[]'::jsonb; end if;
+  if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
+  if v_global < 0 then raise exception 'Descuento no válido'; end if;
+
+  v_can_discount := private.is_owner() or exists (
+    select 1 from public.assignments a
+    where a.user_id = v_uid and a.branch_id = p_branch and a.is_active and a.can_discount);
+
+  -- Pasada 1: validar y calcular (el precio de catálogo siempre viene de la base de datos)
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    v_qty := (v_item->>'quantity')::integer;
+    if v_qty is null or v_qty < 1 or v_qty > 100000 then raise exception 'Cantidad no válida'; end if;
+    v_idisc := coalesce((v_item->>'discount')::numeric, 0);
+    if v_idisc < 0 then raise exception 'Descuento no válido'; end if;
+    if v_idisc > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
+    v_variant := nullif(v_item->>'variant_id', '')::uuid;
+    if v_variant is not null then
+      select v.sale_price,
+             left(p.name || case when v.size <> '' then ' ' || v.size else '' end
+                         || case when v.color <> '' then ' ' || v.color else '' end, 200)
+        into v_price, v_desc
+        from public.product_variants v join public.products p on p.id = v.product_id
+        where v.id = v_variant and v.business_id = v_biz and v.is_active and p.is_active;
+      if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+      select c.cost_price, true into v_cost, v_known
+        from public.variant_costs c where c.variant_id = v_variant and c.business_id = v_biz;
+      if not found then v_cost := 0; v_known := false; end if;
+    else
+      v_price := (v_item->>'unit_price')::numeric;
+      if v_price is null or v_price < 0 or v_price > 1000000000 then raise exception 'Precio no válido'; end if;
+      v_desc := left(coalesce(nullif(trim(v_item->>'description'), ''), 'Venta rápida'), 200);
+      v_cost := 0; v_known := false; v_quick := v_quick + 1;
+    end if;
+    v_lt := round(v_qty * v_price - v_idisc, 2);
+    if v_lt < 0 then raise exception 'Descuento mayor al importe'; end if;
+    v_gross := v_gross + round(v_qty * v_price, 2);
+    v_item_disc := v_item_disc + v_idisc;
+    v_lines := v_lines || jsonb_build_object('variant_id', v_variant, 'description', v_desc,
+      'quantity', v_qty, 'unit_price', v_price, 'discount', v_idisc, 'line_total', v_lt,
+      'unit_cost', v_cost, 'cost_known', v_known);
+  end loop;
+
+  if v_global > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
+  if v_global > v_gross - v_item_disc then raise exception 'Descuento mayor al importe'; end if;
+  v_discount := v_item_disc + v_global;
+  v_total := v_gross - v_discount;
+  if v_total <= 0 then raise exception 'El total debe ser mayor a cero'; end if;
+
+  for v_pay in select * from jsonb_array_elements(p_payments) loop
+    v_amt := (v_pay->>'amount')::numeric;
+    if v_amt is null or v_amt <= 0 or v_amt > 1000000000 then raise exception 'Importe de pago no válido'; end if;
+    if not exists (select 1 from public.payment_methods m
+                   where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then
+      raise exception 'Método de pago no válido';
+    end if;
+    v_paid := v_paid + round(v_amt, 2);
+  end loop;
+  if v_paid > v_total then raise exception 'El pago excede el total'; end if;
+  v_credit := v_total - v_paid;
+
+  if p_customer is not null or v_credit > 0 then
+    if p_customer is null or not exists (select 1 from public.customers c
+         where c.id = p_customer and c.branch_id = p_branch and c.is_active) then
+      raise exception 'Cliente no válido para esta venta';
+    end if;
+  end if;
+
+  -- Pasada 2: registrar
+  insert into public.branch_counters (branch_id, last_ticket) values (p_branch, 1)
+    on conflict (branch_id) do update set last_ticket = public.branch_counters.last_ticket + 1
+    returning last_ticket into v_ticket;
+
+  insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind,
+                            subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key)
+    values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket,
+            case when v_quick = v_cnt then 'quick' else 'normal' end,
+            v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key)
+    returning id into v_sale;
+
+  for v_line in select * from jsonb_array_elements(v_lines) loop
+    insert into public.sale_items (sale_id, business_id, branch_id, variant_id, description, quantity, unit_price, discount, line_total)
+      values (v_sale, v_biz, p_branch, nullif(v_line->>'variant_id', '')::uuid, v_line->>'description',
+              (v_line->>'quantity')::integer, (v_line->>'unit_price')::numeric,
+              (v_line->>'discount')::numeric, (v_line->>'line_total')::numeric)
+      returning id into v_item_id;
+    insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known)
+      values (v_item_id, v_biz, (v_line->>'unit_cost')::numeric, (v_line->>'cost_known')::boolean);
+    if nullif(v_line->>'variant_id', '') is not null then
+      perform private.apply_stock_movement(p_branch, (v_line->>'variant_id')::uuid,
+        -((v_line->>'quantity')::integer), 'sale_out', 'Venta #' || v_ticket, null, v_uid, null);
+    end if;
+  end loop;
+
+  for v_pay in select * from jsonb_array_elements(p_payments) loop
+    insert into public.sale_payments (sale_id, business_id, branch_id, payment_method_id, amount)
+      values (v_sale, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
+  end loop;
+
+  if v_credit > 0 then
+    insert into public.credits (sale_id, business_id, branch_id, customer_id, original_amount, balance)
+      values (v_sale, v_biz, p_branch, p_customer, v_credit, v_credit);
+  end if;
+  return v_sale;
+end;
+$$;
+
+
+--
+-- Name: enroll_device(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.enroll_device(p_label text DEFAULT ''::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); v_secret text; v_id uuid;
+begin
+  if v_uid is null or not private.has_password_session()
+     or not exists (select 1 from public.profiles p where p.id = v_uid and p.is_active and not p.is_owner)
+     or not exists (select 1 from public.employee_pins e where e.user_id = v_uid) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if (select count(*) from public.employee_devices d where d.user_id = v_uid and d.revoked_at is null) >= 5 then
+    raise exception 'Ya hay demasiados dispositivos vinculados. Pide al dueño que revoque alguno.';
+  end if;
+  v_secret := encode(extensions.gen_random_bytes(32), 'hex');
+  insert into public.employee_devices (user_id, secret_hash, label)
+    values (v_uid, encode(extensions.digest(v_secret, 'sha256'), 'hex'), left(coalesce(p_label, ''), 60))
+    returning id into v_id;
+  return jsonb_build_object('device_id', v_id, 'secret', v_secret);
+end;
+$$;
+
+
+--
+-- Name: list_employee_devices(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_employee_devices(p_user uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'label', d.label, 'created_at', d.created_at,
+                    'last_used_at', d.last_used_at, 'revoked_at', d.revoked_at) order by d.created_at desc)
+                   from public.employee_devices d where d.user_id = p_user), '[]'::jsonb);
+end;
+$$;
+
+
+--
+-- Name: my_pin_status(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.my_pin_status() RETURNS jsonb
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select coalesce((select jsonb_build_object('has_pin', true, 'disabled', p.disabled, 'locked_until', p.locked_until)
+                   from public.employee_pins p where p.user_id = (select auth.uid())),
+                  jsonb_build_object('has_pin', false, 'disabled', false, 'locked_until', null));
+$$;
+
+
+--
+-- Name: open_cash_session(uuid, numeric, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.open_cash_session(p_branch uuid, p_opening numeric, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); v_biz uuid; v_id uuid;
+begin
+  if v_uid is null or not private.has_branch_access(p_branch) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if p_opening is null or p_opening < 0 or p_opening > 1000000000 then
+    raise exception 'Fondo inicial no válido';
+  end if;
+  select business_id into v_biz from public.branches where id = p_branch and is_active;
+  if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.cash_sessions where cashier_id = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  begin
+    insert into public.cash_sessions (business_id, branch_id, cashier_id, opening_amount, idempotency_key)
+      values (v_biz, p_branch, v_uid, round(p_opening, 2), p_key) returning id into v_id;
+  exception when unique_violation then
+    raise exception 'Ya tienes una caja abierta en esta sucursal';
+  end;
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: owner_pin_status(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.owner_pin_status() RETURNS TABLE(user_id uuid, locked_until timestamp with time zone, failed_attempts integer, disabled boolean, updated_at timestamp with time zone)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  return query select e.user_id, e.locked_until, e.failed_attempts, e.disabled, e.updated_at from public.employee_pins e;
+end;
+$$;
+
+
+--
+-- Name: owner_report(timestamp with time zone, timestamp with time zone, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.owner_report(p_from timestamp with time zone, p_to timestamp with time zone, p_business uuid DEFAULT NULL::uuid, p_branch uuid DEFAULT NULL::uuid, p_tz text DEFAULT 'UTC'::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  b record; v_rows jsonb := '[]'::jsonb; v_fd date; v_td date;
+  v_gross numeric; v_disc numeric; v_total numeric; v_paid numeric; v_credit numeric; v_cnt integer;
+  v_ret numeric; v_refunds numeric; v_cogs numeric; v_ret_cogs numeric; v_ex_due numeric; v_ex_delta numeric;
+  v_abonos numeric; v_exp numeric; v_pending numeric; v_diff numeric; v_unknown integer;
+  v_net numeric; v_cogs_net numeric; v_gp numeric; v_op numeric; v_methods jsonb; v_branches jsonb; v_cashiers jsonb;
+  t_sales numeric := 0; t_net numeric := 0; t_cogs numeric := 0; t_gp numeric := 0; t_exp numeric := 0;
+  t_op numeric := 0; t_pending numeric := 0; t_diff numeric := 0;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_from is null or p_to is null or p_to <= p_from then raise exception 'Rango de fechas no válido'; end if;
+  v_fd := (p_from at time zone p_tz)::date;
+  v_td := ((p_to - interval '1 microsecond') at time zone p_tz)::date;
+
+  for b in select id, name from public.businesses where p_business is null or id = p_business order by name loop
+    select coalesce(sum(s.subtotal), 0), coalesce(sum(s.discount), 0), coalesce(sum(s.total), 0),
+           coalesce(sum(s.paid_amount), 0), coalesce(sum(s.credit_amount), 0), count(*)
+      into v_gross, v_disc, v_total, v_paid, v_credit, v_cnt
+      from public.sales s
+      where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
+        and s.created_at >= p_from and s.created_at < p_to;
+    select coalesce(sum(r.total_value), 0), coalesce(sum(r.refund_amount), 0) into v_ret, v_refunds
+      from public.sale_returns r
+      where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+        and r.created_at >= p_from and r.created_at < p_to;
+    select coalesce(sum(i.quantity * c.unit_cost), 0), count(*) filter (where not c.cost_known)
+      into v_cogs, v_unknown
+      from public.sale_items i join public.sale_item_costs c on c.sale_item_id = i.id
+      join public.sales s on s.id = i.sale_id
+      where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
+        and s.created_at >= p_from and s.created_at < p_to;
+    select coalesce(sum(ri.quantity * c.unit_cost), 0) into v_ret_cogs
+      from public.sale_return_items ri join public.sale_item_costs c on c.sale_item_id = ri.sale_item_id
+      join public.sale_returns r on r.id = ri.return_id
+      where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+        and r.created_at >= p_from and r.created_at < p_to;
+    select coalesce(sum(e.amount_due), 0), coalesce(sum(ec.new_unit_cost - ec.original_unit_cost), 0)
+      into v_ex_due, v_ex_delta
+      from public.sale_exchanges e join public.exchange_costs ec on ec.exchange_id = e.id
+      where e.business_id = b.id and (p_branch is null or e.branch_id = p_branch)
+        and e.created_at >= p_from and e.created_at < p_to;
+    select coalesce(sum(cp.amount), 0) into v_abonos from public.credit_payments cp
+      where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch)
+        and cp.created_at >= p_from and cp.created_at < p_to;
+    select coalesce(sum(x.amount), 0) into v_exp from public.expenses x
+      where x.business_id = b.id and (p_branch is null or x.branch_id = p_branch)
+        and x.expense_date between v_fd and v_td;
+    select coalesce(sum(cr.balance), 0) into v_pending from public.credits cr
+      where cr.business_id = b.id and (p_branch is null or cr.branch_id = p_branch) and cr.status = 'open';
+    select coalesce(sum(cs.difference), 0) into v_diff from public.cash_sessions cs
+      where cs.business_id = b.id and (p_branch is null or cs.branch_id = p_branch)
+        and cs.status = 'closed' and cs.closed_at >= p_from and cs.closed_at < p_to;
+
+    v_net := v_total - v_ret + v_ex_due;
+    v_cogs_net := v_cogs - v_ret_cogs + v_ex_delta;
+    v_gp := v_net - v_cogs_net;
+    v_op := v_gp - v_exp;
+
+    select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'amount', t.amt) order by t.name), '[]'::jsonb)
+      into v_methods from (
+        select pm.name, sum(x.amount) as amt from (
+          select sp.payment_method_id, sp.amount from public.sale_payments sp join public.sales s on s.id = sp.sale_id
+            where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+          union all select cp.payment_method_id, cp.amount from public.credit_payments cp
+            where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch) and cp.created_at >= p_from and cp.created_at < p_to
+          union all select ep.payment_method_id, ep.amount from public.sale_exchange_payments ep
+            where ep.business_id = b.id and (p_branch is null or ep.branch_id = p_branch) and ep.created_at >= p_from and ep.created_at < p_to
+          union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
+            where r.refund_amount > 0 and r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+              and r.created_at >= p_from and r.created_at < p_to
+        ) x join public.payment_methods pm on pm.id = x.payment_method_id group by pm.name) t;
+
+    select coalesce(jsonb_agg(jsonb_build_object('branch_id', q.branch_id, 'branch', q.bname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.bname), '[]'::jsonb)
+      into v_branches from (
+        select s.branch_id, br.name as bname, count(*) as cnt, sum(s.total) as tot
+        from public.sales s join public.branches br on br.id = s.branch_id
+        where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+        group by s.branch_id, br.name) q;
+    select coalesce(jsonb_agg(jsonb_build_object('cashier_id', q.cashier_id, 'cashier', q.cname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.cname), '[]'::jsonb)
+      into v_cashiers from (
+        select s.cashier_id, coalesce(nullif(p.full_name, ''), 'Sin nombre') as cname, count(*) as cnt, sum(s.total) as tot
+        from public.sales s join public.profiles p on p.id = s.cashier_id
+        where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+        group by s.cashier_id, p.full_name) q;
+
+    v_rows := v_rows || jsonb_build_object(
+      'business_id', b.id, 'business', b.name,
+      'sales_count', v_cnt, 'sales_gross', v_gross, 'discounts', v_disc, 'sales_total', v_total,
+      'returns_value', v_ret, 'refunds_paid', v_refunds, 'exchange_collected', v_ex_due,
+      'net_sales', v_net, 'cogs', v_cogs_net, 'gross_profit_estimated', v_gp,
+      'expenses', v_exp, 'operating_profit_estimated', v_op,
+      'collected_at_sale', v_paid, 'credit_given', v_credit, 'credit_collections', v_abonos,
+      'credit_pending_now', v_pending, 'cash_difference', v_diff, 'lines_without_known_cost', v_unknown,
+      'by_method', v_methods, 'by_branch', v_branches, 'by_cashier', v_cashiers);
+    t_sales := t_sales + v_total; t_net := t_net + v_net; t_cogs := t_cogs + v_cogs_net; t_gp := t_gp + v_gp;
+    t_exp := t_exp + v_exp; t_op := t_op + v_op; t_pending := t_pending + v_pending; t_diff := t_diff + v_diff;
+  end loop;
+
+  select coalesce(jsonb_agg(e.value || jsonb_build_object(
+      'share_net_sales_pct', case when t_net = 0 then 0 else round((e.value->>'net_sales')::numeric / t_net * 100, 1) end,
+      'share_gross_profit_pct', case when t_gp = 0 then 0 else round((e.value->>'gross_profit_estimated')::numeric / t_gp * 100, 1) end)
+    order by e.ord), '[]'::jsonb)
+    into v_rows from jsonb_array_elements(v_rows) with ordinality as e(value, ord);
+
+  return jsonb_build_object('from', p_from, 'to', p_to, 'estimated', true, 'businesses', v_rows,
+    'combined', jsonb_build_object('sales_total', t_sales, 'net_sales', t_net, 'cogs', t_cogs,
+      'gross_profit_estimated', t_gp, 'expenses', t_exp, 'operating_profit_estimated', t_op,
+      'credit_pending_now', t_pending, 'cash_difference', t_diff));
+end;
+$$;
+
+
+--
+-- Name: owner_set_pin(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.owner_set_pin(p_user uuid, p_pin text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() or not exists (
+       select 1 from public.profiles p where p.id = p_user and p.is_active and not p.is_owner) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if not private.valid_pin(p_pin) then
+    raise exception 'El PIN debe tener de 4 a 6 dígitos y no ser una secuencia o repetición obvia';
+  end if;
+  perform private.store_pin(p_user, p_pin, (select auth.uid()));
+  perform private.audit('set_pin', 'employee_pins', p_user, null, null, jsonb_build_object('by', 'owner'));
+end;
+$$;
+
+
+--
+-- Name: pin_login_check(uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.pin_login_check(p_device uuid, p_secret text, p_pin text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare d public.employee_devices%rowtype; pr public.employee_pins%rowtype; pf public.profiles%rowtype; v_fail integer;
+begin
+  if p_device is null or p_pin is null or p_pin !~ '^[0-9]{4,6}$' or p_secret is null or length(p_secret) > 200 then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  select * into d from public.employee_devices where id = p_device and revoked_at is null;
+  if not found or d.secret_hash <> encode(extensions.digest(p_secret, 'sha256'), 'hex') then
+    return jsonb_build_object('status', 'invalid');
+  end if;
+  select * into pf from public.profiles where id = d.user_id;
+  if not found or not pf.is_active or pf.is_owner then return jsonb_build_object('status', 'invalid'); end if;
+  select * into pr from public.employee_pins where user_id = d.user_id for update;
+  if not found then return jsonb_build_object('status', 'invalid'); end if;
+  if pr.disabled then return jsonb_build_object('status', 'disabled'); end if;
+  if pr.locked_until is not null and pr.locked_until > now() then
+    return jsonb_build_object('status', 'locked', 'retry_after', ceil(extract(epoch from (pr.locked_until - now())))::integer);
+  end if;
+  if pr.pin_hash = extensions.crypt(p_pin, pr.pin_hash) then
+    update public.employee_pins set failed_attempts = 0, locked_until = null where user_id = d.user_id;
+    update public.employee_devices set last_used_at = now() where id = d.id;
+    return jsonb_build_object('status', 'ok', 'user_id', d.user_id);
+  end if;
+  v_fail := pr.failed_attempts + 1;
+  update public.employee_pins
+    set failed_attempts = v_fail,
+        locked_until = case when v_fail < 10 and v_fail % 5 = 0 then now() + interval '15 minutes' else locked_until end,
+        disabled = (v_fail >= 10)
+    where user_id = d.user_id;
+  if v_fail % 5 = 0 then
+    perform private.audit(case when v_fail >= 10 then 'pin_disabled' else 'pin_locked' end, 'employee_pins', d.user_id, null, null,
+                          jsonb_build_object('failed_attempts', v_fail));
+  end if;
+  if v_fail >= 10 then return jsonb_build_object('status', 'disabled'); end if;
+  if v_fail % 5 = 0 then return jsonb_build_object('status', 'locked', 'retry_after', 900); end if;
+  return jsonb_build_object('status', 'wrong', 'attempts_left', 5 - (v_fail % 5));
+end;
+$_$;
+
+
+--
+-- Name: record_cash_movement(uuid, text, numeric, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.record_cash_movement(p_session uuid, p_type text, p_amount numeric, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); s public.cash_sessions%rowtype; v_id uuid;
+begin
+  if v_uid is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_type not in ('income','expense','withdrawal') then raise exception 'Tipo de movimiento no válido'; end if;
+  if p_amount is null or p_amount <= 0 or p_amount > 1000000000 then raise exception 'Importe no válido'; end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.cash_movements where created_by = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  select * into s from public.cash_sessions where id = p_session for update;
+  if not found or s.status <> 'open' or not private.has_branch_access(s.branch_id)
+     or (s.cashier_id <> v_uid and not private.is_owner()) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  insert into public.cash_movements (business_id, branch_id, session_id, movement_type, amount, note, idempotency_key, created_by)
+    values (s.business_id, s.branch_id, s.id, p_type, round(p_amount, 2), coalesce(p_note, ''), p_key, v_uid)
+    returning id into v_id;
+  if p_type = 'expense' then
+    insert into public.expenses (business_id, branch_id, concept, amount, expense_date, session_id, cash_movement_id, created_by)
+      values (s.business_id, s.branch_id, left(coalesce(nullif(trim(p_note), ''), 'Gasto de caja'), 200),
+              round(p_amount, 2), (now() at time zone 'UTC')::date, s.id, v_id, v_uid);
+  end if;
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: register_credit_payment(uuid, numeric, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.register_credit_payment(p_credit uuid, p_amount numeric, p_method uuid, p_session uuid, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_uid uuid := (select auth.uid()); c public.credits%rowtype; s public.cash_sessions%rowtype;
+  v_id uuid; v_amt numeric; v_new numeric;
+begin
+  if v_uid is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.credit_payments where cashier_id = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  select * into c from public.credits where id = p_credit for update;
+  if not found or not private.has_branch_access(c.branch_id) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if not (private.is_owner() or exists (
+      select 1 from public.assignments a
+      where a.user_id = v_uid and a.branch_id = c.branch_id and a.is_active and a.can_collect_payments)) then
+    raise exception 'No tienes autorización para registrar abonos' using errcode = '42501';
+  end if;
+  select * into s from public.cash_sessions where id = p_session for update;
+  if not found or s.branch_id <> c.branch_id or s.cashier_id <> v_uid or s.status <> 'open' then
+    raise exception 'Caja no disponible';
+  end if;
+  if not exists (select 1 from public.payment_methods m
+                 where m.id = p_method and m.business_id = c.business_id and m.is_active) then
+    raise exception 'Método de pago no válido';
+  end if;
+  v_amt := round(coalesce(p_amount, 0), 2);
+  if v_amt <= 0 then raise exception 'Importe no válido'; end if;
+  if v_amt > c.balance then raise exception 'El abono excede el saldo'; end if;
+  v_new := c.balance - v_amt;
+  update public.credits set balance = v_new, status = case when v_new = 0 then 'paid' else 'open' end where id = c.id;
+  insert into public.credit_payments (credit_id, sale_id, business_id, branch_id, session_id, cashier_id,
+                                      payment_method_id, amount, balance_before, balance_after, idempotency_key)
+    values (c.id, c.sale_id, c.business_id, c.branch_id, p_session, v_uid, p_method, v_amt, c.balance, v_new, p_key)
+    returning id into v_id;
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: register_expense(uuid, text, numeric, date, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.register_expense(p_branch uuid, p_concept text, p_amount numeric, p_date date DEFAULT NULL::date, p_session uuid DEFAULT NULL::uuid, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_uid uuid := (select auth.uid()); v_biz uuid; v_id uuid; v_mv uuid; ss public.cash_sessions%rowtype; v_amt numeric;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  select business_id into v_biz from public.branches where id = p_branch and is_active;
+  if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  v_amt := round(coalesce(p_amount, 0), 2);
+  if v_amt <= 0 or v_amt > 1000000000 then raise exception 'Importe no válido'; end if;
+  if p_concept is null or length(trim(p_concept)) not between 1 and 200 then raise exception 'Concepto no válido'; end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select id into v_id from public.expenses where created_by = v_uid and idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  if p_session is not null then
+    select * into ss from public.cash_sessions where id = p_session for update;
+    if not found or ss.branch_id <> p_branch or ss.status <> 'open' then raise exception 'Caja no disponible'; end if;
+    insert into public.cash_movements (business_id, branch_id, session_id, movement_type, amount, note, created_by)
+      values (v_biz, p_branch, p_session, 'expense', v_amt, trim(p_concept), v_uid) returning id into v_mv;
+  end if;
+  insert into public.expenses (business_id, branch_id, concept, amount, expense_date, session_id, cash_movement_id, idempotency_key, created_by)
+    values (v_biz, p_branch, trim(p_concept), v_amt, coalesce(p_date, current_date), p_session, v_mv, p_key, v_uid)
+    returning id into v_id;
+  perform private.audit('expense', 'expenses', v_id, v_biz, p_branch,
+    jsonb_build_object('concept', trim(p_concept), 'amount', v_amt, 'session_id', p_session));
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: reset_pin_lock(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.reset_pin_lock(p_user uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  update public.employee_pins set failed_attempts = 0, locked_until = null, disabled = false where user_id = p_user;
+  perform private.audit('reset_pin_lock', 'employee_pins', p_user, null, null, '{}'::jsonb);
+end;
+$$;
+
+
+--
+-- Name: return_sale(uuid, jsonb, text, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.return_sale(p_sale uuid, p_items jsonb, p_reason text, p_refund_method uuid DEFAULT NULL::uuid, p_session uuid DEFAULT NULL::uuid, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_items is null then raise exception 'Artículos no válidos'; end if;
+  return private.process_return(p_sale, p_items, 'return', p_reason, p_refund_method, p_session, p_key);
+end;
+$$;
+
+
+--
+-- Name: revoke_device(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.revoke_device(p_device uuid) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); d public.employee_devices%rowtype;
+begin
+  select * into d from public.employee_devices where id = p_device;
+  if not found or v_uid is null or (d.user_id <> v_uid and not private.is_owner()) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  update public.employee_devices set revoked_at = coalesce(revoked_at, now()) where id = p_device;
+end;
+$$;
+
+
+--
+-- Name: set_my_pin(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_my_pin(p_pin text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null or not private.has_password_session()
+     or not exists (select 1 from public.profiles p where p.id = v_uid and p.is_active and not p.is_owner) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if not private.valid_pin(p_pin) then
+    raise exception 'El PIN debe tener de 4 a 6 dígitos y no ser una secuencia o repetición obvia';
+  end if;
+  perform private.store_pin(v_uid, p_pin, v_uid);
+  perform private.audit('set_pin', 'employee_pins', v_uid, null, null, jsonb_build_object('by', 'self'));
+end;
+$$;
+
+
+--
+-- Name: transfer_stock(uuid, uuid, uuid, integer, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.transfer_stock(p_from uuid, p_to uuid, p_variant uuid, p_qty integer, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid()); v_bf uuid; v_bt uuid; v_id uuid;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_qty is null or p_qty <= 0 then raise exception 'La cantidad debe ser mayor a cero'; end if;
+  if p_from = p_to then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p_key is not null then
+    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+    select t.id into v_id from public.inventory_transfers t
+      where t.created_by = v_uid and t.idempotency_key = p_key;
+    if found then return v_id; end if;
+  end if;
+  select business_id into v_bf from public.branches where id = p_from and is_active;
+  select business_id into v_bt from public.branches where id = p_to and is_active;
+  if v_bf is null or v_bt is null or v_bf <> v_bt then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  insert into public.inventory_transfers (business_id, from_branch_id, to_branch_id, variant_id, quantity, note, idempotency_key, created_by)
+    values (v_bf, p_from, p_to, p_variant, p_qty, coalesce(p_note, ''), p_key, v_uid)
+    returning id into v_id;
+  -- Orden fijo por id de sucursal para evitar bloqueos cruzados
+  if p_from < p_to then
+    perform private.apply_stock_movement(p_from, p_variant, -p_qty, 'transfer_out', p_note, null, v_uid, v_id);
+    perform private.apply_stock_movement(p_to,   p_variant,  p_qty, 'transfer_in',  p_note, null, v_uid, v_id);
+  else
+    perform private.apply_stock_movement(p_to,   p_variant,  p_qty, 'transfer_in',  p_note, null, v_uid, v_id);
+    perform private.apply_stock_movement(p_from, p_variant, -p_qty, 'transfer_out', p_note, null, v_uid, v_id);
+  end if;
+  return v_id;
+end;
+$$;
+
+
+--
+-- Name: unlock_my_pin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.unlock_my_pin() RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_uid uuid := (select auth.uid());
+begin
+  if v_uid is null or not private.has_password_session() then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  update public.employee_pins set failed_attempts = 0, locked_until = null, disabled = false where user_id = v_uid;
+end;
+$$;
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: assignments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.assignments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    role text DEFAULT 'cashier'::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    can_discount boolean DEFAULT false NOT NULL,
+    can_collect_payments boolean DEFAULT false NOT NULL,
+    CONSTRAINT assignments_role_check CHECK ((role = 'cashier'::text))
+);
+
+
+--
+-- Name: audit_log; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.audit_log (
+    id bigint NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    user_id uuid,
+    business_id uuid,
+    branch_id uuid,
+    action text NOT NULL,
+    entity text NOT NULL,
+    entity_id uuid,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+
+--
+-- Name: audit_log_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_log ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.audit_log_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: branch_counters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.branch_counters (
+    branch_id uuid NOT NULL,
+    last_ticket integer DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: branches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.branches (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    name text NOT NULL,
+    address text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    allow_negative_stock boolean DEFAULT false NOT NULL,
+    CONSTRAINT branches_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 80)))
+);
+
+
+--
+-- Name: businesses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.businesses (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    slug text NOT NULL,
+    accent_color text DEFAULT '#7c3aed'::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    allow_exchanges boolean DEFAULT false NOT NULL,
+    CONSTRAINT businesses_accent_color_check CHECK ((accent_color ~ '^#[0-9a-fA-F]{6}$'::text)),
+    CONSTRAINT businesses_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 80))),
+    CONSTRAINT businesses_slug_check CHECK ((slug ~ '^[a-z0-9-]+$'::text))
+);
+
+
+--
+-- Name: cash_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cash_movements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    movement_type text NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cash_movements_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT cash_movements_movement_type_check CHECK ((movement_type = ANY (ARRAY['income'::text, 'expense'::text, 'withdrawal'::text]))),
+    CONSTRAINT cash_movements_note_check CHECK ((length(note) <= 300))
+);
+
+
+--
+-- Name: cash_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cash_sessions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    cashier_id uuid NOT NULL,
+    opening_amount numeric(12,2) NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    opened_at timestamp with time zone DEFAULT now() NOT NULL,
+    closed_at timestamp with time zone,
+    closed_by uuid,
+    expected_amount numeric(12,2),
+    counted_amount numeric(12,2),
+    difference numeric(12,2),
+    idempotency_key uuid,
+    CONSTRAINT cash_sessions_check CHECK (((status = 'open'::text) = (closed_at IS NULL))),
+    CONSTRAINT cash_sessions_opening_amount_check CHECK ((opening_amount >= (0)::numeric)),
+    CONSTRAINT cash_sessions_status_check CHECK ((status = ANY (ARRAY['open'::text, 'closed'::text])))
+);
+
+
+--
+-- Name: categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.categories (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    name text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT categories_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 80)))
+);
+
+
+--
+-- Name: credit_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.credit_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    credit_id uuid NOT NULL,
+    sale_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    cashier_id uuid NOT NULL,
+    payment_method_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    balance_before numeric(12,2) NOT NULL,
+    balance_after numeric(12,2) NOT NULL,
+    idempotency_key uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT credit_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT credit_payments_check CHECK ((balance_after = (balance_before - amount)))
+);
+
+
+--
+-- Name: credits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.credits (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    sale_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    customer_id uuid NOT NULL,
+    original_amount numeric(12,2) NOT NULL,
+    balance numeric(12,2) NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT credits_balance_check CHECK ((balance >= (0)::numeric)),
+    CONSTRAINT credits_check CHECK ((balance <= original_amount)),
+    CONSTRAINT credits_check1 CHECK (((status = 'paid'::text) = (balance = (0)::numeric))),
+    CONSTRAINT credits_original_amount_check CHECK ((original_amount > (0)::numeric)),
+    CONSTRAINT credits_status_check CHECK ((status = ANY (ARRAY['open'::text, 'paid'::text])))
+);
+
+
+--
+-- Name: customers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    name text NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT customers_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120))),
+    CONSTRAINT customers_notes_check CHECK ((length(notes) <= 300)),
+    CONSTRAINT customers_phone_check CHECK ((length(phone) <= 30))
+);
+
+
+--
+-- Name: employee_devices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_devices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    secret_hash text NOT NULL,
+    label text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_used_at timestamp with time zone,
+    revoked_at timestamp with time zone,
+    CONSTRAINT employee_devices_label_check CHECK ((length(label) <= 60))
+);
+
+
+--
+-- Name: employee_pins; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_pins (
+    user_id uuid NOT NULL,
+    pin_hash text NOT NULL,
+    failed_attempts integer DEFAULT 0 NOT NULL,
+    locked_until timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    disabled boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: exchange_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exchange_costs (
+    exchange_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    original_unit_cost numeric(12,2) NOT NULL,
+    new_unit_cost numeric(12,2) NOT NULL,
+    cost_known boolean NOT NULL,
+    CONSTRAINT exchange_costs_new_unit_cost_check CHECK ((new_unit_cost >= (0)::numeric)),
+    CONSTRAINT exchange_costs_original_unit_cost_check CHECK ((original_unit_cost >= (0)::numeric))
+);
+
+
+--
+-- Name: expenses; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.expenses (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    concept text NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    expense_date date DEFAULT CURRENT_DATE NOT NULL,
+    session_id uuid,
+    cash_movement_id uuid,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT expenses_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT expenses_concept_check CHECK (((length(TRIM(BOTH FROM concept)) >= 1) AND (length(TRIM(BOTH FROM concept)) <= 200)))
+);
+
+
+--
+-- Name: inventory_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_movements (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    movement_type text NOT NULL,
+    quantity_delta integer NOT NULL,
+    quantity_after integer NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    transfer_id uuid,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_movements_movement_type_check CHECK ((movement_type = ANY (ARRAY['initial'::text, 'purchase_in'::text, 'adjustment'::text, 'sale_out'::text, 'sale_return_in'::text, 'sale_cancel_in'::text, 'transfer_out'::text, 'transfer_in'::text, 'exchange_in'::text, 'exchange_out'::text]))),
+    CONSTRAINT inventory_movements_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT inventory_movements_quantity_delta_check CHECK ((quantity_delta <> 0))
+);
+
+
+--
+-- Name: inventory_transfers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_transfers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    from_branch_id uuid NOT NULL,
+    to_branch_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_transfers_check CHECK ((from_branch_id <> to_branch_id)),
+    CONSTRAINT inventory_transfers_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT inventory_transfers_quantity_check CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: payment_methods; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payment_methods (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    name text NOT NULL,
+    kind text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payment_methods_kind_check CHECK ((kind = ANY (ARRAY['cash'::text, 'card'::text, 'transfer'::text, 'other'::text]))),
+    CONSTRAINT payment_methods_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 40)))
+);
+
+
+--
+-- Name: product_variants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.product_variants (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    product_id uuid NOT NULL,
+    sku text NOT NULL,
+    size text DEFAULT ''::text NOT NULL,
+    color text DEFAULT ''::text NOT NULL,
+    sale_price numeric(12,2) NOT NULL,
+    min_stock integer DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT product_variants_color_check CHECK ((length(color) <= 40)),
+    CONSTRAINT product_variants_min_stock_check CHECK ((min_stock >= 0)),
+    CONSTRAINT product_variants_sale_price_check CHECK ((sale_price >= (0)::numeric)),
+    CONSTRAINT product_variants_size_check CHECK ((length(size) <= 30)),
+    CONSTRAINT product_variants_sku_check CHECK (((length(TRIM(BOTH FROM sku)) >= 1) AND (length(TRIM(BOTH FROM sku)) <= 60)))
+);
+
+
+--
+-- Name: products; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.products (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    category_id uuid,
+    name text NOT NULL,
+    brand text DEFAULT ''::text NOT NULL,
+    compatible_models text[] DEFAULT '{}'::text[] NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT products_brand_check CHECK ((length(brand) <= 80)),
+    CONSTRAINT products_description_check CHECK ((length(description) <= 500)),
+    CONSTRAINT products_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120)))
+);
+
+
+--
+-- Name: profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.profiles (
+    id uuid NOT NULL,
+    full_name text DEFAULT ''::text NOT NULL,
+    is_owner boolean DEFAULT false NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: purchase_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    purchase_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    unit_cost numeric(12,2) NOT NULL,
+    line_total numeric(12,2) NOT NULL,
+    CONSTRAINT purchase_items_line_total_check CHECK ((line_total >= (0)::numeric)),
+    CONSTRAINT purchase_items_quantity_check CHECK (((quantity >= 1) AND (quantity <= 100000))),
+    CONSTRAINT purchase_items_unit_cost_check CHECK ((unit_cost >= (0)::numeric))
+);
+
+
+--
+-- Name: purchases; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchases (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    supplier_id uuid,
+    invoice_ref text DEFAULT ''::text NOT NULL,
+    purchase_date date DEFAULT CURRENT_DATE NOT NULL,
+    total numeric(12,2) NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchases_invoice_ref_check CHECK ((length(invoice_ref) <= 60)),
+    CONSTRAINT purchases_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT purchases_total_check CHECK ((total >= (0)::numeric))
+);
+
+
+--
+-- Name: sale_exchange_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_exchange_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    exchange_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    payment_method_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sale_exchange_payments_amount_check CHECK ((amount > (0)::numeric))
+);
+
+
+--
+-- Name: sale_exchanges; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_exchanges (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    sale_id uuid NOT NULL,
+    sale_item_id uuid NOT NULL,
+    original_variant_id uuid NOT NULL,
+    new_variant_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    cashier_id uuid NOT NULL,
+    original_value numeric(12,2) NOT NULL,
+    new_price numeric(12,2) NOT NULL,
+    difference numeric(12,2) NOT NULL,
+    amount_due numeric(12,2) NOT NULL,
+    status text NOT NULL,
+    message text NOT NULL,
+    idempotency_key uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sale_exchanges_amount_due_check CHECK ((amount_due >= (0)::numeric)),
+    CONSTRAINT sale_exchanges_check CHECK ((original_variant_id <> new_variant_id)),
+    CONSTRAINT sale_exchanges_check1 CHECK ((difference = (new_price - original_value))),
+    CONSTRAINT sale_exchanges_check2 CHECK ((amount_due = GREATEST(difference, (0)::numeric))),
+    CONSTRAINT sale_exchanges_new_price_check CHECK ((new_price >= (0)::numeric)),
+    CONSTRAINT sale_exchanges_original_value_check CHECK ((original_value >= (0)::numeric)),
+    CONSTRAINT sale_exchanges_status_check CHECK ((status = ANY (ARRAY['same'::text, 'more'::text, 'less'::text])))
+);
+
+
+--
+-- Name: sale_item_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_item_costs (
+    sale_item_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    unit_cost numeric(12,2) NOT NULL,
+    cost_known boolean NOT NULL,
+    CONSTRAINT sale_item_costs_unit_cost_check CHECK ((unit_cost >= (0)::numeric))
+);
+
+
+--
+-- Name: sale_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    sale_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    variant_id uuid,
+    description text NOT NULL,
+    quantity integer NOT NULL,
+    unit_price numeric(12,2) NOT NULL,
+    discount numeric(12,2) DEFAULT 0 NOT NULL,
+    line_total numeric(12,2) NOT NULL,
+    CONSTRAINT sale_items_check CHECK ((line_total = round((((quantity)::numeric * unit_price) - discount), 2))),
+    CONSTRAINT sale_items_description_check CHECK (((length(description) >= 1) AND (length(description) <= 200))),
+    CONSTRAINT sale_items_discount_check CHECK ((discount >= (0)::numeric)),
+    CONSTRAINT sale_items_line_total_check CHECK ((line_total >= (0)::numeric)),
+    CONSTRAINT sale_items_quantity_check CHECK (((quantity >= 1) AND (quantity <= 100000))),
+    CONSTRAINT sale_items_unit_price_check CHECK ((unit_price >= (0)::numeric))
+);
+
+
+--
+-- Name: sale_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    sale_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    payment_method_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sale_payments_amount_check CHECK ((amount > (0)::numeric))
+);
+
+
+--
+-- Name: sale_return_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_return_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    return_id uuid NOT NULL,
+    sale_item_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    quantity integer NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    CONSTRAINT sale_return_items_amount_check CHECK ((amount >= (0)::numeric)),
+    CONSTRAINT sale_return_items_quantity_check CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: sale_returns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sale_returns (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    sale_id uuid NOT NULL,
+    kind text NOT NULL,
+    reason text NOT NULL,
+    total_value numeric(12,2) NOT NULL,
+    credit_reduction numeric(12,2) DEFAULT 0 NOT NULL,
+    refund_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    refund_method_id uuid,
+    session_id uuid,
+    idempotency_key uuid,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sale_returns_check CHECK (((credit_reduction + refund_amount) = total_value)),
+    CONSTRAINT sale_returns_check1 CHECK (((refund_amount = (0)::numeric) OR ((refund_method_id IS NOT NULL) AND (session_id IS NOT NULL)))),
+    CONSTRAINT sale_returns_credit_reduction_check CHECK ((credit_reduction >= (0)::numeric)),
+    CONSTRAINT sale_returns_kind_check CHECK ((kind = ANY (ARRAY['cancel'::text, 'return'::text]))),
+    CONSTRAINT sale_returns_reason_check CHECK (((length(TRIM(BOTH FROM reason)) >= 3) AND (length(TRIM(BOTH FROM reason)) <= 300))),
+    CONSTRAINT sale_returns_refund_amount_check CHECK ((refund_amount >= (0)::numeric)),
+    CONSTRAINT sale_returns_total_value_check CHECK ((total_value >= (0)::numeric))
+);
+
+
+--
+-- Name: sales; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    cashier_id uuid NOT NULL,
+    customer_id uuid,
+    ticket_no integer NOT NULL,
+    kind text NOT NULL,
+    status text DEFAULT 'completed'::text NOT NULL,
+    subtotal numeric(12,2) NOT NULL,
+    discount numeric(12,2) DEFAULT 0 NOT NULL,
+    total numeric(12,2) NOT NULL,
+    paid_amount numeric(12,2) NOT NULL,
+    credit_amount numeric(12,2) NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    idempotency_key uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sales_check CHECK ((total = (subtotal - discount))),
+    CONSTRAINT sales_check1 CHECK (((paid_amount + credit_amount) = total)),
+    CONSTRAINT sales_check2 CHECK (((credit_amount = (0)::numeric) OR (customer_id IS NOT NULL))),
+    CONSTRAINT sales_credit_amount_check CHECK ((credit_amount >= (0)::numeric)),
+    CONSTRAINT sales_discount_check CHECK ((discount >= (0)::numeric)),
+    CONSTRAINT sales_kind_check CHECK ((kind = ANY (ARRAY['normal'::text, 'quick'::text]))),
+    CONSTRAINT sales_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT sales_paid_amount_check CHECK ((paid_amount >= (0)::numeric)),
+    CONSTRAINT sales_status_check CHECK ((status = ANY (ARRAY['completed'::text, 'cancelled'::text]))),
+    CONSTRAINT sales_subtotal_check CHECK ((subtotal >= (0)::numeric)),
+    CONSTRAINT sales_total_check CHECK ((total > (0)::numeric))
+);
+
+
+--
+-- Name: stock_levels; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.stock_levels (
+    branch_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    quantity integer DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: suppliers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.suppliers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    name text NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT suppliers_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120))),
+    CONSTRAINT suppliers_notes_check CHECK ((length(notes) <= 300)),
+    CONSTRAINT suppliers_phone_check CHECK ((length(phone) <= 30))
+);
+
+
+--
+-- Name: v_credits_pending; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_credits_pending WITH (security_invoker='true') AS
+ SELECT cr.id AS credit_id,
+    cr.business_id,
+    cr.branch_id,
+    cr.customer_id,
+    c.name AS customer_name,
+    c.phone,
+    sa.ticket_no,
+    cr.original_amount,
+    cr.balance,
+    cr.created_at
+   FROM ((public.credits cr
+     JOIN public.customers c ON ((c.id = cr.customer_id)))
+     LEFT JOIN public.sales sa ON ((sa.id = cr.sale_id)))
+  WHERE (cr.status = 'open'::text);
+
+
+--
+-- Name: v_low_stock; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_low_stock WITH (security_invoker='true') AS
+ SELECT s.business_id,
+    s.branch_id,
+    s.variant_id,
+    p.name AS product_name,
+    v.sku,
+    v.size,
+    v.color,
+    s.quantity,
+    v.min_stock
+   FROM ((public.stock_levels s
+     JOIN public.product_variants v ON ((v.id = s.variant_id)))
+     JOIN public.products p ON ((p.id = v.product_id)))
+  WHERE (v.is_active AND (s.quantity <= v.min_stock));
+
+
+--
+-- Name: v_top_products; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_top_products WITH (security_invoker='true') AS
+ SELECT business_id,
+    branch_id,
+    variant_id,
+    max(description) AS description,
+    sum(quantity) AS qty_sold,
+    sum(line_total) AS revenue
+   FROM public.sale_items i
+  WHERE (variant_id IS NOT NULL)
+  GROUP BY business_id, branch_id, variant_id;
+
+
+--
+-- Name: variant_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.variant_costs (
+    variant_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    cost_price numeric(12,2) NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by uuid,
+    CONSTRAINT variant_costs_cost_price_check CHECK ((cost_price >= (0)::numeric))
+);
+
+
+--
+-- Name: assignments assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assignments
+    ADD CONSTRAINT assignments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: assignments assignments_user_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assignments
+    ADD CONSTRAINT assignments_user_id_branch_id_key UNIQUE (user_id, branch_id);
+
+
+--
+-- Name: audit_log audit_log_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.audit_log
+    ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: branch_counters branch_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_counters
+    ADD CONSTRAINT branch_counters_pkey PRIMARY KEY (branch_id);
+
+
+--
+-- Name: branches branches_business_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_business_id_name_key UNIQUE (business_id, name);
+
+
+--
+-- Name: branches branches_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: branches branches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: businesses businesses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.businesses
+    ADD CONSTRAINT businesses_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: businesses businesses_slug_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.businesses
+    ADD CONSTRAINT businesses_slug_key UNIQUE (slug);
+
+
+--
+-- Name: cash_movements cash_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_movements
+    ADD CONSTRAINT cash_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: cash_sessions cash_sessions_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: cash_sessions cash_sessions_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: cash_sessions cash_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: categories categories_business_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.categories
+    ADD CONSTRAINT categories_business_id_name_key UNIQUE (business_id, name);
+
+
+--
+-- Name: categories categories_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.categories
+    ADD CONSTRAINT categories_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: categories categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.categories
+    ADD CONSTRAINT categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: credit_payments credit_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: credits credits_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credits
+    ADD CONSTRAINT credits_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: credits credits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credits
+    ADD CONSTRAINT credits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: credits credits_sale_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credits
+    ADD CONSTRAINT credits_sale_id_key UNIQUE (sale_id);
+
+
+--
+-- Name: customers customers_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: customers customers_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: customers customers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: employee_devices employee_devices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_devices
+    ADD CONSTRAINT employee_devices_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: employee_pins employee_pins_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_pins
+    ADD CONSTRAINT employee_pins_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: exchange_costs exchange_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exchange_costs
+    ADD CONSTRAINT exchange_costs_pkey PRIMARY KEY (exchange_id);
+
+
+--
+-- Name: expenses expenses_cash_movement_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_cash_movement_id_key UNIQUE (cash_movement_id);
+
+
+--
+-- Name: expenses expenses_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_movements inventory_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_transfers inventory_transfers_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: inventory_transfers inventory_transfers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payment_methods payment_methods_business_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_methods
+    ADD CONSTRAINT payment_methods_business_id_name_key UNIQUE (business_id, name);
+
+
+--
+-- Name: payment_methods payment_methods_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_methods
+    ADD CONSTRAINT payment_methods_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: payment_methods payment_methods_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_methods
+    ADD CONSTRAINT payment_methods_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: product_variants product_variants_business_id_sku_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_business_id_sku_key UNIQUE (business_id, sku);
+
+
+--
+-- Name: product_variants product_variants_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: product_variants product_variants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: products products_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: products products_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: profiles profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profiles
+    ADD CONSTRAINT profiles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_items purchase_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchases purchases_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchases
+    ADD CONSTRAINT purchases_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: purchases purchases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchases
+    ADD CONSTRAINT purchases_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_exchange_payments sale_exchange_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchange_payments
+    ADD CONSTRAINT sale_exchange_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_exchanges sale_exchanges_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: sale_exchanges sale_exchanges_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_item_costs sale_item_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_item_costs
+    ADD CONSTRAINT sale_item_costs_pkey PRIMARY KEY (sale_item_id);
+
+
+--
+-- Name: sale_items sale_items_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT sale_items_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: sale_items sale_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT sale_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_payments sale_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_payments
+    ADD CONSTRAINT sale_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_return_items sale_return_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sale_return_items sale_return_items_return_id_sale_item_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_return_id_sale_item_id_key UNIQUE (return_id, sale_item_id);
+
+
+--
+-- Name: sale_returns sale_returns_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: sale_returns sale_returns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sales sales_branch_id_ticket_no_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_branch_id_ticket_no_key UNIQUE (branch_id, ticket_no);
+
+
+--
+-- Name: sales sales_id_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_id_branch_id_key UNIQUE (id, branch_id);
+
+
+--
+-- Name: sales sales_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: sales sales_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: stock_levels stock_levels_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_levels
+    ADD CONSTRAINT stock_levels_pkey PRIMARY KEY (branch_id, variant_id);
+
+
+--
+-- Name: suppliers suppliers_business_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers
+    ADD CONSTRAINT suppliers_business_id_name_key UNIQUE (business_id, name);
+
+
+--
+-- Name: suppliers suppliers_id_business_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers
+    ADD CONSTRAINT suppliers_id_business_id_key UNIQUE (id, business_id);
+
+
+--
+-- Name: suppliers suppliers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers
+    ADD CONSTRAINT suppliers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: variant_costs variant_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_costs
+    ADD CONSTRAINT variant_costs_pkey PRIMARY KEY (variant_id);
+
+
+--
+-- Name: assignments_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assignments_branch_idx ON public.assignments USING btree (branch_id);
+
+
+--
+-- Name: assignments_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assignments_business_idx ON public.assignments USING btree (business_id);
+
+
+--
+-- Name: assignments_created_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assignments_created_by_idx ON public.assignments USING btree (created_by);
+
+
+--
+-- Name: assignments_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX assignments_user_idx ON public.assignments USING btree (user_id) WHERE is_active;
+
+
+--
+-- Name: audit_log_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_at_idx ON public.audit_log USING btree (at DESC);
+
+
+--
+-- Name: audit_log_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_business_idx ON public.audit_log USING btree (business_id, at DESC);
+
+
+--
+-- Name: audit_log_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX audit_log_user_idx ON public.audit_log USING btree (user_id);
+
+
+--
+-- Name: branches_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX branches_business_idx ON public.branches USING btree (business_id);
+
+
+--
+-- Name: cash_movements_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_movements_branch_idx ON public.cash_movements USING btree (branch_id);
+
+
+--
+-- Name: cash_movements_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_movements_business_idx ON public.cash_movements USING btree (business_id);
+
+
+--
+-- Name: cash_movements_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX cash_movements_key_uq ON public.cash_movements USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: cash_movements_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_movements_session_idx ON public.cash_movements USING btree (session_id);
+
+
+--
+-- Name: cash_sessions_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_sessions_branch_idx ON public.cash_sessions USING btree (branch_id, opened_at DESC);
+
+
+--
+-- Name: cash_sessions_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_sessions_business_idx ON public.cash_sessions USING btree (business_id);
+
+
+--
+-- Name: cash_sessions_closed_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX cash_sessions_closed_by_idx ON public.cash_sessions USING btree (closed_by);
+
+
+--
+-- Name: cash_sessions_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX cash_sessions_key_uq ON public.cash_sessions USING btree (cashier_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: cash_sessions_one_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX cash_sessions_one_open ON public.cash_sessions USING btree (cashier_id, branch_id) WHERE (status = 'open'::text);
+
+
+--
+-- Name: credit_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_branch_idx ON public.credit_payments USING btree (branch_id);
+
+
+--
+-- Name: credit_payments_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_business_idx ON public.credit_payments USING btree (business_id);
+
+
+--
+-- Name: credit_payments_cashier_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_cashier_idx ON public.credit_payments USING btree (cashier_id);
+
+
+--
+-- Name: credit_payments_credit_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_credit_idx ON public.credit_payments USING btree (credit_id);
+
+
+--
+-- Name: credit_payments_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX credit_payments_key_uq ON public.credit_payments USING btree (cashier_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: credit_payments_method_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_method_idx ON public.credit_payments USING btree (payment_method_id, business_id);
+
+
+--
+-- Name: credit_payments_sale_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_sale_idx ON public.credit_payments USING btree (sale_id);
+
+
+--
+-- Name: credit_payments_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credit_payments_session_idx ON public.credit_payments USING btree (session_id);
+
+
+--
+-- Name: credits_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credits_branch_idx ON public.credits USING btree (branch_id);
+
+
+--
+-- Name: credits_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credits_business_idx ON public.credits USING btree (business_id);
+
+
+--
+-- Name: credits_customer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX credits_customer_idx ON public.credits USING btree (customer_id);
+
+
+--
+-- Name: customers_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX customers_branch_idx ON public.customers USING btree (branch_id);
+
+
+--
+-- Name: customers_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX customers_business_idx ON public.customers USING btree (business_id);
+
+
+--
+-- Name: employee_devices_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employee_devices_user_idx ON public.employee_devices USING btree (user_id);
+
+
+--
+-- Name: employee_pins_updated_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employee_pins_updated_by_idx ON public.employee_pins USING btree (updated_by);
+
+
+--
+-- Name: exchange_costs_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exchange_costs_business_idx ON public.exchange_costs USING btree (business_id);
+
+
+--
+-- Name: expenses_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX expenses_branch_idx ON public.expenses USING btree (branch_id, expense_date DESC);
+
+
+--
+-- Name: expenses_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX expenses_business_idx ON public.expenses USING btree (business_id);
+
+
+--
+-- Name: expenses_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX expenses_key_uq ON public.expenses USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: expenses_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX expenses_session_idx ON public.expenses USING btree (session_id, branch_id);
+
+
+--
+-- Name: inventory_movements_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_branch_idx ON public.inventory_movements USING btree (branch_id, created_at DESC);
+
+
+--
+-- Name: inventory_movements_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_business_idx ON public.inventory_movements USING btree (business_id);
+
+
+--
+-- Name: inventory_movements_created_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_created_by_idx ON public.inventory_movements USING btree (created_by);
+
+
+--
+-- Name: inventory_movements_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inventory_movements_key_uq ON public.inventory_movements USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: inventory_movements_transfer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_transfer_idx ON public.inventory_movements USING btree (transfer_id);
+
+
+--
+-- Name: inventory_movements_variant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_variant_idx ON public.inventory_movements USING btree (variant_id);
+
+
+--
+-- Name: inventory_transfers_from_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_transfers_from_idx ON public.inventory_transfers USING btree (from_branch_id);
+
+
+--
+-- Name: inventory_transfers_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inventory_transfers_key_uq ON public.inventory_transfers USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: inventory_transfers_to_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_transfers_to_idx ON public.inventory_transfers USING btree (to_branch_id);
+
+
+--
+-- Name: inventory_transfers_variant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_transfers_variant_idx ON public.inventory_transfers USING btree (variant_id);
+
+
+--
+-- Name: products_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX products_business_idx ON public.products USING btree (business_id);
+
+
+--
+-- Name: products_category_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX products_category_idx ON public.products USING btree (category_id);
+
+
+--
+-- Name: profiles_single_owner; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX profiles_single_owner ON public.profiles USING btree (is_owner) WHERE is_owner;
+
+
+--
+-- Name: purchase_items_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_items_branch_idx ON public.purchase_items USING btree (branch_id);
+
+
+--
+-- Name: purchase_items_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_items_business_idx ON public.purchase_items USING btree (business_id);
+
+
+--
+-- Name: purchase_items_purchase_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_items_purchase_idx ON public.purchase_items USING btree (purchase_id);
+
+
+--
+-- Name: purchase_items_variant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_items_variant_idx ON public.purchase_items USING btree (variant_id, business_id);
+
+
+--
+-- Name: purchases_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchases_branch_idx ON public.purchases USING btree (branch_id, purchase_date DESC);
+
+
+--
+-- Name: purchases_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchases_business_idx ON public.purchases USING btree (business_id);
+
+
+--
+-- Name: purchases_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX purchases_key_uq ON public.purchases USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: purchases_supplier_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchases_supplier_idx ON public.purchases USING btree (supplier_id, business_id);
+
+
+--
+-- Name: sale_exchange_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchange_payments_branch_idx ON public.sale_exchange_payments USING btree (branch_id);
+
+
+--
+-- Name: sale_exchange_payments_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchange_payments_business_idx ON public.sale_exchange_payments USING btree (business_id);
+
+
+--
+-- Name: sale_exchange_payments_exchange_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchange_payments_exchange_idx ON public.sale_exchange_payments USING btree (exchange_id, branch_id);
+
+
+--
+-- Name: sale_exchange_payments_method_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchange_payments_method_idx ON public.sale_exchange_payments USING btree (payment_method_id, business_id);
+
+
+--
+-- Name: sale_exchanges_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_branch_idx ON public.sale_exchanges USING btree (branch_id, created_at DESC);
+
+
+--
+-- Name: sale_exchanges_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_business_idx ON public.sale_exchanges USING btree (business_id);
+
+
+--
+-- Name: sale_exchanges_cashier_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_cashier_idx ON public.sale_exchanges USING btree (cashier_id);
+
+
+--
+-- Name: sale_exchanges_item_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_item_idx ON public.sale_exchanges USING btree (sale_item_id, business_id);
+
+
+--
+-- Name: sale_exchanges_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX sale_exchanges_key_uq ON public.sale_exchanges USING btree (cashier_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: sale_exchanges_new_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_new_idx ON public.sale_exchanges USING btree (new_variant_id, business_id);
+
+
+--
+-- Name: sale_exchanges_orig_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_orig_idx ON public.sale_exchanges USING btree (original_variant_id, business_id);
+
+
+--
+-- Name: sale_exchanges_sale_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_sale_idx ON public.sale_exchanges USING btree (sale_id, branch_id);
+
+
+--
+-- Name: sale_exchanges_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_exchanges_session_idx ON public.sale_exchanges USING btree (session_id, branch_id);
+
+
+--
+-- Name: sale_item_costs_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_item_costs_business_idx ON public.sale_item_costs USING btree (business_id);
+
+
+--
+-- Name: sale_items_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_items_branch_idx ON public.sale_items USING btree (branch_id);
+
+
+--
+-- Name: sale_items_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_items_business_idx ON public.sale_items USING btree (business_id);
+
+
+--
+-- Name: sale_items_sale_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_items_sale_idx ON public.sale_items USING btree (sale_id);
+
+
+--
+-- Name: sale_items_variant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_items_variant_idx ON public.sale_items USING btree (variant_id);
+
+
+--
+-- Name: sale_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_payments_branch_idx ON public.sale_payments USING btree (branch_id);
+
+
+--
+-- Name: sale_payments_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_payments_business_idx ON public.sale_payments USING btree (business_id);
+
+
+--
+-- Name: sale_payments_method_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_payments_method_idx ON public.sale_payments USING btree (payment_method_id, business_id);
+
+
+--
+-- Name: sale_payments_sale_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_payments_sale_idx ON public.sale_payments USING btree (sale_id);
+
+
+--
+-- Name: sale_return_items_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_return_items_branch_idx ON public.sale_return_items USING btree (branch_id);
+
+
+--
+-- Name: sale_return_items_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_return_items_business_idx ON public.sale_return_items USING btree (business_id);
+
+
+--
+-- Name: sale_return_items_item_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_return_items_item_idx ON public.sale_return_items USING btree (sale_item_id, business_id);
+
+
+--
+-- Name: sale_returns_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_returns_branch_idx ON public.sale_returns USING btree (branch_id, created_at DESC);
+
+
+--
+-- Name: sale_returns_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_returns_business_idx ON public.sale_returns USING btree (business_id);
+
+
+--
+-- Name: sale_returns_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX sale_returns_key_uq ON public.sale_returns USING btree (created_by, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: sale_returns_method_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_returns_method_idx ON public.sale_returns USING btree (refund_method_id, business_id);
+
+
+--
+-- Name: sale_returns_sale_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_returns_sale_idx ON public.sale_returns USING btree (sale_id, branch_id);
+
+
+--
+-- Name: sale_returns_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sale_returns_session_idx ON public.sale_returns USING btree (session_id, branch_id);
+
+
+--
+-- Name: sales_branch_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_branch_idx ON public.sales USING btree (branch_id, created_at DESC);
+
+
+--
+-- Name: sales_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_business_idx ON public.sales USING btree (business_id);
+
+
+--
+-- Name: sales_cashier_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_cashier_idx ON public.sales USING btree (cashier_id);
+
+
+--
+-- Name: sales_customer_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_customer_idx ON public.sales USING btree (customer_id);
+
+
+--
+-- Name: sales_key_uq; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX sales_key_uq ON public.sales USING btree (cashier_id, idempotency_key) WHERE (idempotency_key IS NOT NULL);
+
+
+--
+-- Name: sales_session_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_session_idx ON public.sales USING btree (session_id);
+
+
+--
+-- Name: stock_levels_variant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX stock_levels_variant_idx ON public.stock_levels USING btree (variant_id);
+
+
+--
+-- Name: variant_costs_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX variant_costs_business_idx ON public.variant_costs USING btree (business_id);
+
+
+--
+-- Name: variant_costs_updated_by_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX variant_costs_updated_by_idx ON public.variant_costs USING btree (updated_by);
+
+
+--
+-- Name: variants_product_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX variants_product_idx ON public.product_variants USING btree (product_id);
+
+
+--
+-- Name: assignments audit_assignments; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_assignments AFTER INSERT OR UPDATE ON public.assignments FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: branches audit_branches; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_branches AFTER INSERT OR UPDATE ON public.branches FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: businesses audit_businesses; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_businesses AFTER INSERT OR UPDATE ON public.businesses FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: audit_log audit_log_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_log_immutable BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION private.audit_immutable();
+
+
+--
+-- Name: payment_methods audit_payment_methods; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_payment_methods AFTER INSERT OR UPDATE ON public.payment_methods FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: profiles audit_profiles; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_profiles AFTER INSERT OR UPDATE ON public.profiles FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: suppliers audit_suppliers; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_suppliers AFTER INSERT OR UPDATE ON public.suppliers FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: variant_costs audit_variant_costs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_variant_costs AFTER INSERT OR UPDATE ON public.variant_costs FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: product_variants audit_variants; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER audit_variants AFTER INSERT OR UPDATE ON public.product_variants FOR EACH ROW EXECUTE FUNCTION private.audit_row_change();
+
+
+--
+-- Name: businesses businesses_seed_payment_methods; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER businesses_seed_payment_methods AFTER INSERT ON public.businesses FOR EACH ROW EXECUTE FUNCTION private.seed_payment_methods();
+
+
+--
+-- Name: assignments assignments_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assignments
+    ADD CONSTRAINT assignments_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: assignments assignments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assignments
+    ADD CONSTRAINT assignments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: assignments assignments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.assignments
+    ADD CONSTRAINT assignments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: branch_counters branch_counters_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_counters
+    ADD CONSTRAINT branch_counters_branch_id_fkey FOREIGN KEY (branch_id) REFERENCES public.branches(id) ON DELETE CASCADE;
+
+
+--
+-- Name: branches branches_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cash_movements cash_movements_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_movements
+    ADD CONSTRAINT cash_movements_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cash_movements cash_movements_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_movements
+    ADD CONSTRAINT cash_movements_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: cash_movements cash_movements_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_movements
+    ADD CONSTRAINT cash_movements_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cash_sessions cash_sessions_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cash_sessions cash_sessions_cashier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_cashier_id_fkey FOREIGN KEY (cashier_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: cash_sessions cash_sessions_closed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_sessions
+    ADD CONSTRAINT cash_sessions_closed_by_fkey FOREIGN KEY (closed_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: categories categories_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.categories
+    ADD CONSTRAINT categories_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credit_payments credit_payments_cashier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_cashier_id_fkey FOREIGN KEY (cashier_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credit_payments credit_payments_credit_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_credit_id_branch_id_fkey FOREIGN KEY (credit_id, branch_id) REFERENCES public.credits(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credit_payments credit_payments_payment_method_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_payment_method_id_business_id_fkey FOREIGN KEY (payment_method_id, business_id) REFERENCES public.payment_methods(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credit_payments credit_payments_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credit_payments credit_payments_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credit_payments
+    ADD CONSTRAINT credit_payments_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credits credits_customer_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credits
+    ADD CONSTRAINT credits_customer_id_branch_id_fkey FOREIGN KEY (customer_id, branch_id) REFERENCES public.customers(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: credits credits_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.credits
+    ADD CONSTRAINT credits_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: customers customers_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.customers
+    ADD CONSTRAINT customers_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: employee_devices employee_devices_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_devices
+    ADD CONSTRAINT employee_devices_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: employee_pins employee_pins_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_pins
+    ADD CONSTRAINT employee_pins_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: employee_pins employee_pins_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_pins
+    ADD CONSTRAINT employee_pins_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exchange_costs exchange_costs_exchange_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exchange_costs
+    ADD CONSTRAINT exchange_costs_exchange_id_fkey FOREIGN KEY (exchange_id) REFERENCES public.sale_exchanges(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: expenses expenses_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: expenses expenses_cash_movement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_cash_movement_id_fkey FOREIGN KEY (cash_movement_id) REFERENCES public.cash_movements(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: expenses expenses_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: expenses expenses_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.expenses
+    ADD CONSTRAINT expenses_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_movements inventory_movements_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_movements inventory_movements_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: inventory_movements inventory_movements_transfer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_transfer_id_fkey FOREIGN KEY (transfer_id) REFERENCES public.inventory_transfers(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_movements inventory_movements_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_transfers inventory_transfers_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: inventory_transfers inventory_transfers_from_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_from_branch_id_business_id_fkey FOREIGN KEY (from_branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_transfers inventory_transfers_to_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_to_branch_id_business_id_fkey FOREIGN KEY (to_branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: inventory_transfers inventory_transfers_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_transfers
+    ADD CONSTRAINT inventory_transfers_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: payment_methods payment_methods_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payment_methods
+    ADD CONSTRAINT payment_methods_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: product_variants product_variants_product_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.product_variants
+    ADD CONSTRAINT product_variants_product_id_business_id_fkey FOREIGN KEY (product_id, business_id) REFERENCES public.products(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: products products_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: products products_category_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.products
+    ADD CONSTRAINT products_category_id_business_id_fkey FOREIGN KEY (category_id, business_id) REFERENCES public.categories(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: profiles profiles_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.profiles
+    ADD CONSTRAINT profiles_id_fkey FOREIGN KEY (id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: purchase_items purchase_items_purchase_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_purchase_id_branch_id_fkey FOREIGN KEY (purchase_id, branch_id) REFERENCES public.purchases(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchase_items purchase_items_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_items
+    ADD CONSTRAINT purchase_items_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchases purchases_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchases
+    ADD CONSTRAINT purchases_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: purchases purchases_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchases
+    ADD CONSTRAINT purchases_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: purchases purchases_supplier_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchases
+    ADD CONSTRAINT purchases_supplier_id_business_id_fkey FOREIGN KEY (supplier_id, business_id) REFERENCES public.suppliers(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchange_payments sale_exchange_payments_exchange_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchange_payments
+    ADD CONSTRAINT sale_exchange_payments_exchange_id_branch_id_fkey FOREIGN KEY (exchange_id, branch_id) REFERENCES public.sale_exchanges(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchange_payments sale_exchange_payments_payment_method_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchange_payments
+    ADD CONSTRAINT sale_exchange_payments_payment_method_id_business_id_fkey FOREIGN KEY (payment_method_id, business_id) REFERENCES public.payment_methods(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_cashier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_cashier_id_fkey FOREIGN KEY (cashier_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_new_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_new_variant_id_business_id_fkey FOREIGN KEY (new_variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_original_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_original_variant_id_business_id_fkey FOREIGN KEY (original_variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_sale_item_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_sale_item_id_business_id_fkey FOREIGN KEY (sale_item_id, business_id) REFERENCES public.sale_items(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_exchanges sale_exchanges_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_exchanges
+    ADD CONSTRAINT sale_exchanges_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_item_costs sale_item_costs_sale_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_item_costs
+    ADD CONSTRAINT sale_item_costs_sale_item_id_fkey FOREIGN KEY (sale_item_id) REFERENCES public.sale_items(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_items sale_items_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT sale_items_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_items sale_items_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_items
+    ADD CONSTRAINT sale_items_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_payments sale_payments_payment_method_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_payments
+    ADD CONSTRAINT sale_payments_payment_method_id_business_id_fkey FOREIGN KEY (payment_method_id, business_id) REFERENCES public.payment_methods(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_payments sale_payments_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_payments
+    ADD CONSTRAINT sale_payments_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_return_items sale_return_items_return_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_return_id_branch_id_fkey FOREIGN KEY (return_id, branch_id) REFERENCES public.sale_returns(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_return_items sale_return_items_sale_item_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_return_items
+    ADD CONSTRAINT sale_return_items_sale_item_id_business_id_fkey FOREIGN KEY (sale_item_id, business_id) REFERENCES public.sale_items(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_returns sale_returns_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_returns sale_returns_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: sale_returns sale_returns_refund_method_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_refund_method_id_business_id_fkey FOREIGN KEY (refund_method_id, business_id) REFERENCES public.payment_methods(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_returns sale_returns_sale_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_sale_id_branch_id_fkey FOREIGN KEY (sale_id, branch_id) REFERENCES public.sales(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sale_returns sale_returns_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sale_returns
+    ADD CONSTRAINT sale_returns_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_cashier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_cashier_id_fkey FOREIGN KEY (cashier_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_customer_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_customer_id_branch_id_fkey FOREIGN KEY (customer_id, branch_id) REFERENCES public.customers(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: sales sales_session_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales
+    ADD CONSTRAINT sales_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: stock_levels stock_levels_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_levels
+    ADD CONSTRAINT stock_levels_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: stock_levels stock_levels_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.stock_levels
+    ADD CONSTRAINT stock_levels_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: suppliers suppliers_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suppliers
+    ADD CONSTRAINT suppliers_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: variant_costs variant_costs_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_costs
+    ADD CONSTRAINT variant_costs_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: variant_costs variant_costs_variant_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.variant_costs
+    ADD CONSTRAINT variant_costs_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: assignments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.assignments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: assignments assignments_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY assignments_insert_owner ON public.assignments FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: assignments assignments_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY assignments_select ON public.assignments FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((user_id = ( SELECT auth.uid() AS uid)) AND is_active)));
+
+
+--
+-- Name: assignments assignments_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY assignments_update_owner ON public.assignments FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: audit_log; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: audit_log audit_log_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY audit_log_select_owner ON public.audit_log FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: branch_counters; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.branch_counters ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: branches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: branches branches_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branches_insert_owner ON public.branches FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: branches branches_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branches_select ON public.branches FOR SELECT TO authenticated USING (( SELECT private.has_branch_access(branches.id) AS has_branch_access));
+
+
+--
+-- Name: branches branches_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branches_update_owner ON public.branches FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: businesses; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.businesses ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: businesses businesses_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY businesses_insert_owner ON public.businesses FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: businesses businesses_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY businesses_select ON public.businesses FOR SELECT TO authenticated USING (( SELECT private.has_business_access(businesses.id) AS has_business_access));
+
+
+--
+-- Name: businesses businesses_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY businesses_update_owner ON public.businesses FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: cash_movements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cash_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cash_movements cash_movements_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY cash_movements_select ON public.cash_movements FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((created_by = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(cash_movements.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: cash_sessions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cash_sessions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cash_sessions cash_sessions_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY cash_sessions_select ON public.cash_sessions FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((cashier_id = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(cash_sessions.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: categories; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.categories ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: categories categories_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY categories_insert_owner ON public.categories FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: categories categories_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY categories_select ON public.categories FOR SELECT TO authenticated USING ((( SELECT private.has_business_access(categories.business_id) AS has_business_access) AND (is_active OR ( SELECT private.is_owner() AS is_owner))));
+
+
+--
+-- Name: categories categories_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY categories_update_owner ON public.categories FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: credit_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.credit_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: credit_payments credit_payments_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY credit_payments_select ON public.credit_payments FOR SELECT TO authenticated USING (( SELECT private.has_branch_access(credit_payments.branch_id) AS has_branch_access));
+
+
+--
+-- Name: credits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.credits ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: credits credits_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY credits_select ON public.credits FOR SELECT TO authenticated USING (( SELECT private.has_branch_access(credits.branch_id) AS has_branch_access));
+
+
+--
+-- Name: customers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.customers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: customers customers_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY customers_insert ON public.customers FOR INSERT TO authenticated WITH CHECK (( SELECT private.has_branch_access(customers.branch_id) AS has_branch_access));
+
+
+--
+-- Name: customers customers_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY customers_select ON public.customers FOR SELECT TO authenticated USING ((( SELECT private.has_branch_access(customers.branch_id) AS has_branch_access) AND (is_active OR ( SELECT private.is_owner() AS is_owner))));
+
+
+--
+-- Name: customers customers_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY customers_update_owner ON public.customers FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: employee_devices; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_devices ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_pins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_pins ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: exchange_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exchange_costs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: exchange_costs exchange_costs_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY exchange_costs_select_owner ON public.exchange_costs FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: expenses; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: expenses expenses_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY expenses_select ON public.expenses FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((created_by = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(expenses.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: inventory_movements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_transfers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_transfers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_movements movements_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY movements_select_owner ON public.inventory_movements FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: payment_methods; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payment_methods ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payment_methods payment_methods_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payment_methods_insert_owner ON public.payment_methods FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: payment_methods payment_methods_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payment_methods_select ON public.payment_methods FOR SELECT TO authenticated USING ((( SELECT private.has_business_access(payment_methods.business_id) AS has_business_access) AND (is_active OR ( SELECT private.is_owner() AS is_owner))));
+
+
+--
+-- Name: payment_methods payment_methods_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payment_methods_update_owner ON public.payment_methods FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: product_variants; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.product_variants ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: products; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: products products_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY products_insert_owner ON public.products FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: products products_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY products_select ON public.products FOR SELECT TO authenticated USING ((( SELECT private.has_business_access(products.business_id) AS has_business_access) AND (is_active OR ( SELECT private.is_owner() AS is_owner))));
+
+
+--
+-- Name: products products_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY products_update_owner ON public.products FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: profiles profiles_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY profiles_select ON public.profiles FOR SELECT TO authenticated USING (((id = ( SELECT auth.uid() AS uid)) OR ( SELECT private.is_owner() AS is_owner)));
+
+
+--
+-- Name: profiles profiles_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY profiles_update_owner ON public.profiles FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: purchase_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_items purchase_items_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_items_select_owner ON public.purchase_items FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: purchases; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchases purchases_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchases_select_owner ON public.purchases FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: sale_exchange_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_exchange_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_exchange_payments sale_exchange_payments_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_exchange_payments_select ON public.sale_exchange_payments FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR (EXISTS ( SELECT 1
+   FROM public.sale_exchanges e
+  WHERE (e.id = sale_exchange_payments.exchange_id)))));
+
+
+--
+-- Name: sale_exchanges; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_exchanges ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_exchanges sale_exchanges_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_exchanges_select ON public.sale_exchanges FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((cashier_id = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(sale_exchanges.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: sale_item_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_item_costs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_item_costs sale_item_costs_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_item_costs_select_owner ON public.sale_item_costs FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: sale_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_items sale_items_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_items_select ON public.sale_items FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR (EXISTS ( SELECT 1
+   FROM public.sales s
+  WHERE (s.id = sale_items.sale_id)))));
+
+
+--
+-- Name: sale_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_payments sale_payments_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_payments_select ON public.sale_payments FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR (EXISTS ( SELECT 1
+   FROM public.sales s
+  WHERE (s.id = sale_payments.sale_id)))));
+
+
+--
+-- Name: sale_return_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_return_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_return_items sale_return_items_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_return_items_select_owner ON public.sale_return_items FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: sale_returns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sale_returns ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sale_returns sale_returns_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sale_returns_select_owner ON public.sale_returns FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: sales; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales sales_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_select ON public.sales FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((cashier_id = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(sales.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: stock_levels; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.stock_levels ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: stock_levels stock_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY stock_select ON public.stock_levels FOR SELECT TO authenticated USING (( SELECT private.has_branch_access(stock_levels.branch_id) AS has_branch_access));
+
+
+--
+-- Name: suppliers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.suppliers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: suppliers suppliers_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY suppliers_insert_owner ON public.suppliers FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: suppliers suppliers_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY suppliers_select_owner ON public.suppliers FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: suppliers suppliers_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY suppliers_update_owner ON public.suppliers FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: inventory_transfers transfers_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY transfers_select_owner ON public.inventory_transfers FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: variant_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.variant_costs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: variant_costs variant_costs_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variant_costs_insert_owner ON public.variant_costs FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: variant_costs variant_costs_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variant_costs_select_owner ON public.variant_costs FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: variant_costs variant_costs_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variant_costs_update_owner ON public.variant_costs FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: product_variants variants_insert_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variants_insert_owner ON public.product_variants FOR INSERT TO authenticated WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: product_variants variants_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variants_select ON public.product_variants FOR SELECT TO authenticated USING ((( SELECT private.has_business_access(product_variants.business_id) AS has_business_access) AND (is_active OR ( SELECT private.is_owner() AS is_owner))));
+
+
+--
+-- Name: product_variants variants_update_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY variants_update_owner ON public.product_variants FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+
