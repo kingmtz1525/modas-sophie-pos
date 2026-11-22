@@ -8,7 +8,7 @@ import { Button, Field, Modal, useUi } from '../ui/ui'
 
 interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }
 interface P { id: string; name: string }
-interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; active: boolean }
+export interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; active: boolean }
 interface Mov { id: string; variant_id: string; movement_type: string; quantity_delta: number; quantity_after: number; note: string; created_by: string | null; created_at: string }
 
 const TYPES: Record<string, string> = {
@@ -123,7 +123,7 @@ export default function Inventory() {
   )
 }
 
-function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => void; reload: () => Promise<void> }) {
+export function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => void; reload: () => Promise<void> }) {
   const { branch, branchesOfBusiness } = useAuth()
   const { err, ok } = useUi()
   const [mode, setMode] = useState<'in' | 'adjust' | 'transfer'>('in')
