@@ -14,7 +14,6 @@ interface Var { id: string; product_id: string; sku: string; size: string; color
 interface VRow { sku: string; size: string; color: string; price: string; cost: string; min: string; qty: string }
 
 const NEW_CAT = '__new'
-const blank = (): VRow => ({ sku: '', size: '', color: '', price: '', cost: '', min: '0', qty: '' })
 const saveError = (e: unknown) =>
   e instanceof Error && /duplicate key|already exists/i.test(e.message) ? 'Ese SKU o nombre ya existe en este negocio' : errText(e)
 const varLabel = (v: Var) => [v.size, v.color].filter(Boolean).join(' · ') || 'Única'
@@ -28,19 +27,19 @@ function buildVariants(rows: VRow[]): { variants: Record<string, unknown>[] } | 
   const seen = new Set<string>()
   const variants: Record<string, unknown>[] = []
   for (const [i, r] of rows.entries()) {
-    const n = `variante ${i + 1}`
+    const n = rows.length === 1 ? 'el producto' : `la variante ${i + 1}`
     const sku = r.sku.trim()
     const price = parseMoney(r.price)
     const cost = r.cost.trim() === '' ? null : parseMoney(r.cost)
     const min = Number(r.min === '' ? '0' : r.min)
     const qty = Number(r.qty === '' ? '0' : r.qty)
-    if (!sku) return { error: `Falta el SKU de la ${n}` }
+    if (!sku) return { error: `Falta el SKU de ${n}` }
     if (seen.has(sku.toLowerCase())) return { error: `El SKU ${sku} está repetido en el formulario` }
     seen.add(sku.toLowerCase())
-    if (Number.isNaN(price)) return { error: `Escribe el precio de venta de la ${n}` }
-    if (cost !== null && Number.isNaN(cost)) return { error: `El costo de la ${n} no es válido` }
-    if (!Number.isInteger(min) || min < 0) return { error: `El mínimo de la ${n} debe ser un número entero` }
-    if (!Number.isInteger(qty) || qty < 0) return { error: `La cantidad de la ${n} debe ser un número entero (0 o más)` }
+    if (Number.isNaN(price)) return { error: `Escribe el costo de venta de ${n}` }
+    if (cost !== null && Number.isNaN(cost)) return { error: `El costo de compra de ${n} no es válido` }
+    if (!Number.isInteger(min) || min < 0) return { error: `El stock mínimo de ${n} debe ser un número entero` }
+    if (!Number.isInteger(qty) || qty < 0) return { error: `El stock de ${n} debe ser un número entero (0 o más)` }
     variants.push({ sku, size: r.size.trim(), color: r.color.trim(), sale_price: price, cost, min_stock: min, quantity: qty })
   }
   return { variants }
@@ -110,7 +109,7 @@ export default function Catalog() {
         <label className="check"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Ver inactivos</label>
       </div>
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
-        <div className="card"><p>{prods.length === 0 ? 'Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo agregas categoría, variantes y cantidades.' : 'Sin resultados.'}</p></div>
+        <div className="card"><p>{prods.length === 0 ? 'Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.' : 'Sin resultados.'}</p></div>
       ) : (
         <div className="grid">
           {shown.map((p) => {
@@ -140,68 +139,99 @@ export default function Catalog() {
   )
 }
 
-/** Variantes por talla/color: genera todas las combinaciones y permite capturar precio, costo, mínimo y cantidad inicial. */
-function VariantRows({ rows, setRows, productName, branchName }: { rows: VRow[]; setRows: (r: VRow[]) => void; productName: string; branchName: string | null }) {
-  const [sizes, setSizes] = useState('')
-  const [colors, setColors] = useState('')
+/** Pantalla aparte para agregar variantes de una en una (talla, color, precio, costo, stock...). */
+function VariantsScreen({ rows, setRows, productName, branchName, defaults, doneLabel, busy, onDone, onClose }: {
+  rows: VRow[]; setRows: (r: VRow[]) => void; productName: string; branchName: string | null
+  defaults: { price: string; cost: string; min: string }; doneLabel: string; busy?: boolean; onDone: () => void; onClose: () => void
+}) {
+  const { err } = useUi()
+  const [size, setSize] = useState('')
+  const [color, setColor] = useState('')
+  const [sku, setSku] = useState('')
   const [price, setPrice] = useState('')
   const [cost, setCost] = useState('')
+  const [qty, setQty] = useState('')
+  const [min, setMin] = useState('')
+  const [editIndex, setEditIndex] = useState<number | null>(null)
+  const [sizes, setSizes] = useState('')
+  const [colors, setColors] = useState('')
   const split = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
+  const same = (a: VRow, s: string, c: string) => a.size.toLowerCase() === s.toLowerCase() && a.color.toLowerCase() === c.toLowerCase()
+  const reset = () => { setSize(''); setColor(''); setSku(''); setPrice(''); setCost(''); setQty(''); setMin(''); setEditIndex(null) }
 
+  const save = () => {
+    if (!size.trim() && !color.trim()) return err('Escribe la talla o el color de la variante')
+    if (rows.some((r, i) => i !== editIndex && same(r, size.trim(), color.trim()))) return err('Ya agregaste esa combinación de talla y color')
+    const row: VRow = {
+      size: size.trim(), color: color.trim(), sku: sku.trim() || autoSku(productName, size.trim(), color.trim()),
+      price: price || defaults.price, cost: cost || defaults.cost, min: min || defaults.min || '0', qty,
+    }
+    setRows(editIndex === null ? [...rows, row] : rows.map((r, i) => (i === editIndex ? row : r)))
+    reset()
+  }
+  const edit = (i: number) => {
+    const r = rows[i]
+    setSize(r.size); setColor(r.color); setSku(r.sku); setPrice(r.price); setCost(r.cost); setQty(r.qty); setMin(r.min); setEditIndex(i)
+  }
   const generate = () => {
     const S = split(sizes), C = split(colors)
+    if (S.length === 0 && C.length === 0) return err('Escribe al menos una talla o un color')
     const out: VRow[] = []
     for (const s of S.length ? S : ['']) for (const c of C.length ? C : ['']) {
-      if (rows.some((r) => r.size.toLowerCase() === s.toLowerCase() && r.color.toLowerCase() === c.toLowerCase() && (r.sku || r.price))) continue
-      out.push({ ...blank(), size: s, color: c, price, cost, sku: autoSku(productName, s, c) })
+      if (rows.some((r) => same(r, s, c)) || out.some((r) => same(r, s, c))) continue
+      out.push({ size: s, color: c, sku: autoSku(productName, s, c), price: defaults.price, cost: defaults.cost, min: defaults.min || '0', qty: '' })
     }
-    setRows([...rows.filter((r) => r.sku || r.price || r.size || r.color), ...out])
-    setSizes(''); setColors('')
+    setRows([...rows, ...out]); setSizes(''); setColors('')
   }
-  const applyAll = () => setRows(rows.map((r) => ({ ...r, price: price || r.price, cost: cost || r.cost })))
-  const set = (i: number, patch: Partial<VRow>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...patch } : r)))
 
   return (
-    <div className="stack">
-      <div className="card stack">
-        <strong>Crear variantes rápido</strong>
-        <div className="row">
-          <Field label="Tallas (separadas por coma)"><input placeholder="S, M, L, XL" value={sizes} onChange={(e) => setSizes(e.target.value)} /></Field>
-          <Field label="Colores (separados por coma)"><input placeholder="Rojo, Negro" value={colors} onChange={(e) => setColors(e.target.value)} /></Field>
-        </div>
-        <div className="row">
-          <Field label="Precio de venta (para todas)"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-          <Field label="Costo (para todas)"><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
-        </div>
-        <div className="row">
-          <Button variant="ghost" onClick={generate}>Crear combinaciones</Button>
-          {rows.length > 0 && (price || cost) && <Button variant="ghost" onClick={applyAll}>Aplicar precio/costo a todas</Button>}
-          <Button variant="ghost" onClick={() => setRows([...rows, blank()])}>+ Variante suelta</Button>
-        </div>
-        <small className="muted">Sin tallas ni colores se crea una sola variante. Después puedes ajustar cada una abajo.</small>
+    <Modal title={`Variantes${productName ? ` · ${productName}` : ''}`} onClose={onClose}>
+      <div className="stack-lg">
+        <section className="stack">
+          <h3>{editIndex === null ? 'Nueva variante' : 'Editar variante'}</h3>
+          <div className="row">
+            <Field label="Talla"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} autoFocus /></Field>
+            <Field label="Color"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+          </div>
+          <div className="row">
+            <Field label="Costo venta"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+            <Field label="Costo compra"><input inputMode="decimal" placeholder={defaults.cost || '0.00'} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
+          </div>
+          <div className="row">
+            <Field label={branchName ? `Stock en ${branchName}` : 'Stock'}><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
+            <Field label="Stock mínimo"><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+          </div>
+          <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
+          <div className="row">
+            <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
+            {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
+          </div>
+          <small className="muted">Lo que dejes vacío en precio, costo o mínimo toma el valor del producto.</small>
+        </section>
+
+        <details className="card">
+          <summary><strong>Crear varias de golpe</strong> <small className="muted">(todas las combinaciones de tallas y colores)</small></summary>
+          <div className="stack" style={{ marginTop: '.6rem' }}>
+            <Field label="Tallas (separadas por coma)"><input placeholder="S, M, L, XL" value={sizes} onChange={(e) => setSizes(e.target.value)} /></Field>
+            <Field label="Colores (separados por coma)"><input placeholder="Rojo, Negro" value={colors} onChange={(e) => setColors(e.target.value)} /></Field>
+            <Button variant="ghost" onClick={generate}>Crear combinaciones</Button>
+          </div>
+        </details>
+
+        <section className="stack">
+          <h3>Variantes agregadas ({rows.length})</h3>
+          {rows.length === 0 && <p className="muted">Todavía no hay variantes.</p>}
+          {rows.map((r, i) => (
+            <div key={i} className="assign">
+              <div className="row between"><strong>{[r.size, r.color].filter(Boolean).join(' · ')}</strong><span className="muted">SKU {r.sku}</span></div>
+              <small className="muted">Venta {r.price || defaults.price ? money(parseMoney(r.price || defaults.price) || 0) : '—'} · Compra {r.cost || defaults.cost ? money(parseMoney(r.cost || defaults.cost) || 0) : '—'} · Stock {r.qty || 0} · Mínimo {r.min || defaults.min || 0}</small>
+              <div className="row"><button className="link" onClick={() => edit(i)}>Editar</button><button className="link" onClick={() => setRows(rows.filter((_, k) => k !== i))}>Quitar</button></div>
+            </div>
+          ))}
+        </section>
+        <Button onClick={onDone} busy={busy}>{doneLabel}</Button>
       </div>
-      {rows.map((r, i) => (
-        <div key={i} className="assign">
-          <div className="row between"><strong>{[r.size, r.color].filter(Boolean).join(' · ') || `Variante ${i + 1}`}</strong><button className="icon-btn" aria-label="Quitar variante" onClick={() => setRows(rows.filter((_, k) => k !== i))}>✕</button></div>
-          <div className="row">
-            <Field label="Talla"><input maxLength={30} value={r.size} onChange={(e) => set(i, { size: e.target.value })} /></Field>
-            <Field label="Color"><input maxLength={40} value={r.color} onChange={(e) => set(i, { color: e.target.value })} /></Field>
-          </div>
-          <Field label="SKU / código de barras">
-            <div className="row"><input maxLength={60} value={r.sku} onChange={(e) => set(i, { sku: e.target.value })} />
-              <Button type="button" variant="ghost" onClick={() => set(i, { sku: autoSku(productName, r.size, r.color) })}>Generar</Button></div>
-          </Field>
-          <div className="row">
-            <Field label="Precio de venta"><input inputMode="decimal" value={r.price} onChange={(e) => set(i, { price: e.target.value })} /></Field>
-            <Field label="Costo"><input inputMode="decimal" value={r.cost} onChange={(e) => set(i, { cost: e.target.value })} /></Field>
-          </div>
-          <div className="row">
-            <Field label="Mínimo (aviso)"><input inputMode="numeric" value={r.min} onChange={(e) => set(i, { min: e.target.value })} /></Field>
-            <Field label={branchName ? `Cantidad en ${branchName}` : 'Cantidad'}><input inputMode="numeric" placeholder="0" value={r.qty} disabled={!branchName} onChange={(e) => set(i, { qty: e.target.value })} /></Field>
-          </div>
-        </div>
-      ))}
-    </div>
+    </Modal>
   )
 }
 
@@ -211,7 +241,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 }) {
   const { branch } = useAuth()
   const { err, ok } = useUi()
-  const [currentId] = useState(id)
+  const currentId = id
   const product = prods.find((p) => p.id === currentId) ?? null
   const [name, setName] = useState(product?.name ?? '')
   const [brand, setBrand] = useState(product?.brand ?? '')
@@ -220,32 +250,50 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   const [models, setModels] = useState(product?.compatible_models.join(', ') ?? '')
   const [description, setDescription] = useState(product?.description ?? '')
   const [active, setActive] = useState(product?.is_active ?? true)
-  const [rows, setRows] = useState<VRow[]>(id ? [] : [blank()])
+  const [more, setMore] = useState(false)
+  // Solo para producto nuevo: sus datos de venta, compra y stock (si no tiene variantes)
+  const [price, setPrice] = useState('')
+  const [cost, setCost] = useState('')
+  const [qty, setQty] = useState('')
+  const [min, setMin] = useState('')
+  const [sku, setSku] = useState('')
+  const [rows, setRows] = useState<VRow[]>([])
+  const [variantsOpen, setVariantsOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [variantId, setVariantId] = useState<string | null>(null)
-  const [adding, setAdding] = useState(false)
   const [moving, setMoving] = useState<StockRow | null>(null)
   const key = useRef(crypto.randomUUID()) // un reintento tras un corte de internet no duplica el producto
   const myVars = vars.filter((v) => v.product_id === currentId)
   const modelsArr = models.split(',').map((s) => s.trim()).filter(Boolean)
+  const hasVariants = rows.length > 0
+
+  const send = async (list: VRow[], productId: string | null) => {
+    const built = buildVariants(list)
+    if ('error' in built) { err(built.error); return false }
+    if (built.variants.some((v) => Number(v.quantity) > 0) && !branch) { err('Elige una sucursal para registrar el stock inicial'); return false }
+    const { error } = await supabase.rpc('create_product', {
+      p_business: businessId, p_branch: branch?.id ?? null,
+      p_name: productId ? null : name.trim(), p_brand: productId ? null : brand.trim(),
+      p_category: !productId && categoryId && categoryId !== NEW_CAT ? categoryId : null,
+      p_new_category: !productId && categoryId === NEW_CAT ? newCat.trim() : '',
+      p_models: productId ? null : modelsArr, p_description: productId ? null : description.trim(),
+      p_variants: built.variants, p_product: productId, p_key: productId ? crypto.randomUUID() : key.current,
+    })
+    if (error) { err(saveError(error)); return false }
+    return true
+  }
 
   const create = async () => {
     if (!name.trim()) return err('Escribe el nombre del producto')
     if (categoryId === NEW_CAT && !newCat.trim()) return err('Escribe el nombre de la categoría nueva o elige otra')
-    const built = buildVariants(rows)
-    if ('error' in built) return err(built.error)
-    if (built.variants.some((v) => Number(v.quantity) > 0) && !branch) return err('Elige una sucursal para registrar la cantidad inicial')
+    // Sin variantes: se guarda un solo producto con estos datos. Con variantes: cada una toma lo que falte del producto.
+    const list: VRow[] = hasVariants
+      ? rows.map((r) => ({ ...r, price: r.price || price, cost: r.cost || cost, min: r.min || min || '0' }))
+      : [{ size: '', color: '', sku: sku.trim() || autoSku(name, '', ''), price, cost, min: min || '0', qty }]
     setBusy(true)
-    try {
-      const { error } = await supabase.rpc('create_product', {
-        p_business: businessId, p_branch: branch?.id ?? null, p_name: name.trim(), p_brand: brand.trim(),
-        p_category: categoryId && categoryId !== NEW_CAT ? categoryId : null, p_new_category: categoryId === NEW_CAT ? newCat.trim() : '',
-        p_models: modelsArr, p_description: description.trim(), p_variants: built.variants, p_product: null, p_key: key.current,
-      })
-      if (error) throw error
-      ok('Producto registrado con sus variantes y existencias')
-      await reload(); onClose()
-    } catch (e) { err(saveError(e)); setBusy(false) }
+    const done = await send(list, null)
+    setBusy(false)
+    if (done) { ok(hasVariants ? 'Producto guardado con sus variantes' : 'Producto guardado'); await reload(); onClose() }
   }
 
   const saveProduct = async () => {
@@ -268,18 +316,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   }
 
   const addVariants = async () => {
-    const built = buildVariants(rows)
-    if ('error' in built) return err(built.error)
-    if (built.variants.some((v) => Number(v.quantity) > 0) && !branch) return err('Elige una sucursal para registrar la cantidad inicial')
+    if (rows.length === 0) return err('Agrega al menos una variante')
     setBusy(true)
-    try {
-      const { error } = await supabase.rpc('create_product', {
-        p_business: businessId, p_branch: branch?.id ?? null, p_name: null, p_brand: null, p_category: null, p_new_category: null,
-        p_models: null, p_description: null, p_variants: built.variants, p_product: currentId, p_key: crypto.randomUUID(),
-      })
-      if (error) throw error
-      ok('Variantes agregadas'); setRows([]); setAdding(false); await reload()
-    } catch (e) { err(saveError(e)) } finally { setBusy(false) }
+    const done = await send(rows, currentId)
+    setBusy(false)
+    if (done) { ok('Variantes agregadas'); setRows([]); setVariantsOpen(false); await reload() }
   }
 
   const categoryField = (
@@ -294,48 +335,68 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       {categoryId === NEW_CAT && <Field label="Nombre de la categoría nueva"><input maxLength={80} value={newCat} onChange={(e) => setNewCat(e.target.value)} autoFocus /></Field>}
     </>
   )
+  const moreFields = (
+    <div className="stack">
+      <Field label="Marca"><input maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} /></Field>
+      <Field label="Modelos compatibles (separados por coma)" hint="Para accesorios de celular. Ejemplo: iPhone 13, Galaxy A54"><input value={models} onChange={(e) => setModels(e.target.value)} /></Field>
+      <Field label="Descripción"><input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+    </div>
+  )
 
   return (
     <Modal title={currentId ? 'Producto' : 'Nuevo producto'} onClose={onClose}>
       <div className="stack-lg">
         <div className="stack">
-          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <div className="row">
-            <Field label="Marca"><input maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} /></Field>
-            <div style={{ flex: 1 }}>{categoryField}</div>
-          </div>
-          <Field label="Modelos compatibles (separados por coma)" hint="Para accesorios de celular. Ejemplo: iPhone 13, Galaxy A54"><input value={models} onChange={(e) => setModels(e.target.value)} /></Field>
-          <Field label="Descripción (opcional)"><input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-          {currentId && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Producto activo (visible para vender)</label>}
-          {currentId && <Button onClick={saveProduct} busy={busy}>Guardar producto</Button>}
+          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!currentId} /></Field>
+          {categoryField}
+          {!currentId && (
+            <>
+              <div className="row">
+                <Field label="Costo venta" hint="Lo que paga el cliente"><input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+                <Field label="Costo compra" hint="Lo que te cuesta (solo lo ves tú)"><input inputMode="decimal" placeholder="0.00" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
+              </div>
+              <div className="row">
+                <Field label={branch ? `Stock en ${branch.name}` : 'Stock'} hint={hasVariants ? 'Con variantes, el stock se captura en cada una' : undefined}>
+                  <input inputMode="numeric" placeholder="0" value={hasVariants ? String(rows.reduce((s, r) => s + (Number(r.qty) || 0), 0)) : qty} disabled={hasVariants || !branch} onChange={(e) => setQty(e.target.value)} />
+                </Field>
+                <Field label="Stock mínimo" hint="Avisa cuando baje de aquí"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+              </div>
+              {!hasVariants && <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>}
+              <button className="btn btn-ghost" type="button" onClick={() => setVariantsOpen(true)}>
+                {hasVariants ? `Variantes (${rows.length}) · ver o agregar` : 'Variantes (talla, color…)'}
+              </button>
+              <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
+              {more && moreFields}
+              <Button onClick={create} busy={busy}>Guardar producto</Button>
+              <p className="muted">{hasVariants ? 'Se guarda el producto con todas sus variantes.' : 'Sin variantes se guarda solo este producto. Si lo necesitas, agrega variantes después.'}</p>
+            </>
+          )}
+          {currentId && (
+            <>
+              <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
+              {more && moreFields}
+              <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Producto activo (visible para vender)</label>
+              <Button onClick={saveProduct} busy={busy}>Guardar producto</Button>
+            </>
+          )}
         </div>
-
-        {!currentId && (
-          <section className="stack">
-            <h3>Variantes y existencias</h3>
-            <VariantRows rows={rows} setRows={setRows} productName={name} branchName={branch?.name ?? null} />
-            <Button onClick={create} busy={busy}>Registrar producto</Button>
-            <p className="muted">Todo se guarda junto: si algo falla (por ejemplo un SKU repetido), no queda nada a medias.</p>
-          </section>
-        )}
 
         {currentId && (
           <section className="stack">
-            <div className="row between"><h3>Variantes y existencias</h3><Button variant="ghost" onClick={() => { setRows([blank()]); setAdding(true) }}>Agregar variantes</Button></div>
+            <div className="row between"><h3>Variantes y stock</h3><Button variant="ghost" onClick={() => { setRows([]); setVariantsOpen(true) }}>Agregar variantes</Button></div>
             {myVars.length === 0 && <p className="muted">Sin variantes todavía. Un producto no se puede vender hasta tener al menos una.</p>}
             {myVars.map((v) => {
-              const cost = costs[v.id]
+              const c = costs[v.id]
               const have = stock[v.id] ?? 0
               return (
                 <div key={v.id} className="assign">
                   <div className="row between"><strong>{varLabel(v)}</strong>{!v.is_active && <span className="badge">Inactiva</span>}</div>
-                  <small className="muted">SKU {v.sku} · Precio {money(v.sale_price)} · Costo {cost === undefined ? 'sin definir' : money(cost)}
-                    {cost !== undefined && v.sale_price > 0 ? ` · Margen ${Math.round(((v.sale_price - cost) / v.sale_price) * 100)}%` : ''}</small>
+                  <small className="muted">Venta {money(v.sale_price)} · Compra {c === undefined ? 'sin definir' : money(c)}{c !== undefined && v.sale_price > 0 ? ` · Margen ${Math.round(((v.sale_price - c) / v.sale_price) * 100)}%` : ''} · SKU {v.sku}</small>
                   <div className="row between">
-                    <span>Existencia{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> <small className="muted">(mínimo {v.min_stock})</small></span>
+                    <span>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> <small className="muted">(mínimo {v.min_stock})</small></span>
                     <div className="row">
                       <Button variant="ghost" onClick={() => setVariantId(v.id)}>Editar</Button>
-                      {branch && <Button variant="ghost" onClick={() => setMoving({ id: v.id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, active: v.is_active })}>Existencia</Button>}
+                      {branch && <Button variant="ghost" onClick={() => setMoving({ id: v.id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, active: v.is_active })}>Stock</Button>}
                     </div>
                   </div>
                 </div>
@@ -345,16 +406,14 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
         )}
       </div>
 
+      {variantsOpen && (
+        <VariantsScreen rows={rows} setRows={setRows} productName={name.trim()} branchName={branch?.name ?? null}
+          defaults={currentId ? { price: '', cost: '', min: '' } : { price, cost, min }}
+          doneLabel={currentId ? 'Guardar variantes en el producto' : 'Listo'} busy={busy}
+          onDone={currentId ? addVariants : () => setVariantsOpen(false)} onClose={() => setVariantsOpen(false)} />
+      )}
       {variantId && currentId && (
         <VariantModal productId={currentId} businessId={businessId} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
-      )}
-      {adding && currentId && (
-        <Modal title="Agregar variantes" onClose={() => setAdding(false)}>
-          <div className="stack">
-            <VariantRows rows={rows} setRows={setRows} productName={name} branchName={branch?.name ?? null} />
-            <Button onClick={addVariants} busy={busy}>Guardar variantes</Button>
-          </div>
-        </Modal>
       )}
       {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={reload} />}
     </Modal>
