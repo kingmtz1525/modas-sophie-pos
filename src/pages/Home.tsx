@@ -1,50 +1,56 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getDevice } from '../lib/device'
+import { Icon } from '../ui/ui'
+import { SECTIONS, visibleItems } from '../layout/nav'
 
 export default function Home() {
   const { profile, isOwner, business, branch, branches, canDiscount, canCollectPayments } = useAuth()
   const noAccess = !isOwner && branches.length === 0
+  const items = visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges })
+  const first = (profile?.full_name || '').split(' ')[0]
   return (
     <div className="stack-lg">
-      <h1>Hola, {profile?.full_name || 'bienvenido'}</h1>
-      {noAccess ? (
+      <div className="hero">
+        <small>Hola{first ? `, ${first}` : ''}</small>
+        <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
+        {!noAccess && branch && <span>{branch.name}</span>}
+        {!isOwner && !noAccess && (
+          <div className="chips">
+            <span className={canDiscount ? 'chip on' : 'chip'}>Descuentos {canDiscount ? 'sí' : 'no'}</span>
+            <span className={canCollectPayments ? 'chip on' : 'chip'}>Abonos {canCollectPayments ? 'sí' : 'no'}</span>
+          </div>
+        )}
+      </div>
+
+      {noAccess && (
         <div className="card alert-warn">
-          <strong>Aún no tienes sucursales asignadas.</strong>
-          <p>Pide al dueño que te asigne tu lugar de trabajo para empezar a usar el sistema.</p>
-        </div>
-      ) : (
-        <div className="card">
-          <h2>Puesto actual</h2>
-          <p className="big">{business?.name}{branch ? ` · ${branch.name}` : ''}</p>
-          {!isOwner && (
-            <ul className="chips">
-              <li className={canDiscount ? 'chip on' : 'chip'}>Descuentos {canDiscount ? 'permitidos' : 'no permitidos'}</li>
-              <li className={canCollectPayments ? 'chip on' : 'chip'}>Abonos {canCollectPayments ? 'permitidos' : 'no permitidos'}</li>
-            </ul>
-          )}
-        </div>
-      )}
-      {branch && (
-        <div className="row">
-          <Link className="btn btn-primary" to="/venta">Punto de venta</Link>
-          <Link className="btn btn-ghost" to="/caja">Caja</Link>
+          <strong>Pide al dueño que te asigne tu lugar de trabajo</strong>
+          <p>Cuando lo haga, aquí aparecerán tus secciones.</p>
         </div>
       )}
       {!isOwner && !getDevice() && !noAccess && (
-        <div className="card">
-          <h2>Acceso rápido con PIN</h2>
-          <p>Activa el PIN en este teléfono para entrar sin escribir tu contraseña cada vez.</p>
-          <Link className="btn btn-primary" to="/cuenta">Activar ahora</Link>
-        </div>
+        <Link className="banner" to="/cuenta"><Icon name="lock" /><span><strong>Activa tu PIN</strong><br /><small>Entra sin escribir tu contraseña cada vez</small></span><Icon name="chevron" /></Link>
       )}
-      {isOwner && (
-        <div className="card">
-          <h2>Primeros pasos</h2>
-          <p>Crea las cuentas de tus cajeros, asígnales negocio y sucursal, y dales su PIN.</p>
-          <Link className="btn btn-primary" to="/empleados">Ir a Empleados</Link>
-        </div>
-      )}
+
+      {SECTIONS.map((s) => {
+        const list = items.filter((n) => n.section === s)
+        if (list.length === 0) return null
+        return (
+          <section key={s} className="stack">
+            <h2 className="sec-title">{s}</h2>
+            <div className="tiles">
+              {list.map((n) => (
+                <Link key={n.to} to={n.to} className="tile">
+                  <span className="tile-ico"><Icon name={n.icon} size={24} /></span>
+                  <strong>{n.label}</strong>
+                  <small>{n.desc}</small>
+                </Link>
+              ))}
+            </div>
+          </section>
+        )
+      })}
     </div>
   )
 }
