@@ -14,6 +14,13 @@ const ICONS: Record<string, string> = {
   cash: 'M3 7h18v10H3zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 10h.01M18 14h.01',
   box: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
   tag: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
+  chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  swap: 'M7 7h13l-3-3M17 17H4l3 3',
+  truck: 'M3 7h11v9H3zM14 10h4l3 3v3h-7zM7 19h.01M17 19h.01',
+  wallet: 'M3 7h18v12H3zM3 7l3-3h12v3M16 13h2',
+  store: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6',
+  chevron: 'M9 6l6 6-6 6',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01',
 }
