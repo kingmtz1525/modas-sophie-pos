@@ -1,28 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
-import { Icon } from '../ui/ui'
-
-interface NavItem { to: string; label: string; icon: string; ownerOnly?: boolean; hideForOwner?: boolean; needsBranch?: boolean; needsExchanges?: boolean }
-// Se agregan módulos aquí a medida que existen; cada módulo valida sus permisos también en el servidor.
-const NAV: NavItem[] = [
-  { to: '/', label: 'Inicio', icon: 'home' },
-  { to: '/venta', label: 'Punto de venta', icon: 'cart', needsBranch: true },
-  { to: '/caja', label: 'Caja', icon: 'cash', needsBranch: true },
-  { to: '/ventas', label: 'Ventas', icon: 'receipt', needsBranch: true },
-  { to: '/cambios', label: 'Cambios', icon: 'receipt', needsBranch: true, needsExchanges: true },
-  { to: '/inventario', label: 'Inventario', icon: 'box', needsBranch: true, hideForOwner: true },
-  { to: '/clientes', label: 'Clientes', icon: 'users', needsBranch: true },
-  { to: '/creditos', label: 'Créditos', icon: 'receipt', needsBranch: true },
-  { to: '/catalogo', label: 'Productos e inventario', icon: 'tag', ownerOnly: true, needsBranch: true },
-  { to: '/compras', label: 'Compras', icon: 'box', ownerOnly: true, needsBranch: true },
-  { to: '/gastos', label: 'Gastos', icon: 'cash', ownerOnly: true, needsBranch: true },
-  { to: '/reportes', label: 'Reportes', icon: 'receipt', ownerOnly: true },
-  { to: '/auditoria', label: 'Auditoría', icon: 'lock', ownerOnly: true },
-  { to: '/empleados', label: 'Empleados', icon: 'users', ownerOnly: true },
-  { to: '/cuenta', label: 'Mi cuenta', icon: 'user' },
-]
+import { Icon, Modal } from '../ui/ui'
+import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
   useEffect(() => {
@@ -48,58 +29,108 @@ function useOnline() {
   return on
 }
 
+/** Hoja inferior para cambiar de negocio o sucursal (solo muestra lo que el usuario tiene autorizado). */
+function WorkspaceSheet({ onClose }: { onClose: () => void }) {
+  const { businesses, business, branch, branchesOfBusiness, selectWorkspace } = useAuth()
+  return (
+    <Modal title="Negocio y sucursal" onClose={onClose}>
+      <div className="stack">
+        {businesses.length > 1 && (
+          <>
+            <h3 className="sec-title">Negocio</h3>
+            {businesses.map((b) => (
+              <button key={b.id} className="sheet-item" onClick={() => selectWorkspace(b.id)}>
+                <span className="dot-color" style={{ background: b.accent_color }} />
+                <span className="grow">{b.name}</span>
+                {b.id === business?.id && <Icon name="check" size={20} />}
+              </button>
+            ))}
+          </>
+        )}
+        {branchesOfBusiness.length > 1 && (
+          <>
+            <h3 className="sec-title">Sucursal</h3>
+            {branchesOfBusiness.map((b) => (
+              <button key={b.id} className="sheet-item" onClick={() => { if (business) selectWorkspace(business.id, b.id); onClose() }}>
+                <Icon name="store" size={20} />
+                <span className="grow">{b.name}</span>
+                {b.id === branch?.id && <Icon name="check" size={20} />}
+              </button>
+            ))}
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
 export default function Shell() {
-  const { profile, isOwner, businesses, business, branch, branchesOfBusiness, selectWorkspace, lock, signOut } = useAuth()
-  const [open, setOpen] = useState(false)
+  const { profile, isOwner, businesses, business, branch, branchesOfBusiness, lock, signOut } = useAuth()
+  const [drawer, setDrawer] = useState(false)
+  const [sheet, setSheet] = useState(false)
   const online = useOnline()
+  const location = useLocation()
+  const navigate = useNavigate()
   const doLock = useCallback(() => { void lock() }, [lock])
   useIdleLock(doLock)
 
-  const items = NAV.filter((n) => (!n.ownerOnly || isOwner) && (!n.hideForOwner || !isOwner) && (!n.needsBranch || !!branch) && (!n.needsExchanges || !!business?.allow_exchanges))
+  const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
   const accent = business?.accent_color ?? '#9d174d'
+  const isHome = location.pathname === '/'
+  const canSwitch = businesses.length > 1 || branchesOfBusiness.length > 1
+  const place = [business?.name, branch?.name].filter(Boolean).join(' · ')
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
+
+  useEffect(() => { // el color de la barra del teléfono sigue al negocio elegido
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', accent)
+  }, [accent])
+  useEffect(() => { setDrawer(false) }, [location.pathname])
 
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
-      {open && <div className="scrim" onClick={() => setOpen(false)} />}
-      <aside className={open ? 'sidebar open' : 'sidebar'}>
-        <div className="side-brand"><img src="/icon.svg" alt="" width="36" height="36" /><span>MODAS SOPHIE POS</span></div>
+      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+      <aside className={drawer ? 'sidebar open' : 'sidebar'}>
+        <div className="side-head">
+          <img src="/icon.svg" alt="" width="40" height="40" />
+          <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong><small>{isOwner ? 'Dueño' : 'Cajero'}</small></div>
+        </div>
         <nav>
-          {items.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.to === '/'} onClick={() => setOpen(false)} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}>
-              <Icon name={n.icon} /> {n.label}
-            </NavLink>
-          ))}
+          <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
+          {SECTIONS.map((s) => {
+            const list = items.filter((n) => n.section === s)
+            return list.length === 0 ? null : (
+              <div key={s} className="nav-group">
+                <div className="nav-section">{s}</div>
+                {list.map((n) => (
+                  <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
+                ))}
+              </div>
+            )
+          })}
         </nav>
         <div className="side-foot">
-          <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong><small>{isOwner ? 'Dueño' : 'Cajero'}</small></div>
           <button className="nav" onClick={doLock}><Icon name="lock" /> Bloquear</button>
           <button className="nav" onClick={() => void signOut()}><Icon name="logout" /> Cerrar sesión</button>
         </div>
       </aside>
 
       <div className="main">
-        <header className="topbar">
-          <button className="icon-btn menu-btn" onClick={() => setOpen(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
-          <div className="workspace">
-            {businesses.length > 1 ? (
-              <div className="tabs" role="tablist">
-                {businesses.map((b) => (
-                  <button key={b.id} role="tab" aria-selected={b.id === business?.id} className={b.id === business?.id ? 'tab on' : 'tab'}
-                    style={{ ['--tab' as string]: b.accent_color }} onClick={() => selectWorkspace(b.id)}>{b.name}</button>
-                ))}
-              </div>
-            ) : business ? <span className="biz-name">{business.name}</span> : null}
-            {branchesOfBusiness.length > 1 ? (
-              <select aria-label="Sucursal" value={branch?.id ?? ''} onChange={(e) => business && selectWorkspace(business.id, e.target.value)}>
-                {branchesOfBusiness.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            ) : branch ? <span className="branch-name">{branch.name}</span> : null}
-          </div>
+        <header className="appbar">
+          {isHome
+            ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
+            : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
+          <div className="appbar-title">{isHome ? 'MODAS SOPHIE POS' : titleFor(location.pathname)}</div>
+          {place && (canSwitch
+            ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal"><Icon name="store" size={16} /><span>{place}</span></button>
+            : <div className="ws-chip static"><Icon name="store" size={16} /><span>{place}</span></div>)}
+          {!isHome && <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>}
         </header>
         {!online && <div className="offline"><Icon name="wifi" size={18} /> Sin conexión. Las ventas y operaciones están desactivadas hasta que vuelva el internet.</div>}
-        <main className="content" key={key}><Outlet /></main>
+        <main className="content" key={key}>
+          <Suspense fallback={<div className="page-loading"><span className="spinner" />Cargando…</div>}><Outlet /></Suspense>
+        </main>
       </div>
+      {sheet && <WorkspaceSheet onClose={() => setSheet(false)} />}
     </div>
   )
 }
