@@ -93,6 +93,11 @@ export default function Caja() {
         <form className="card stack" onSubmit={open}>
           <h2>Abrir caja</h2>
           <Field label="Fondo inicial en efectivo"><input inputMode="decimal" required value={opening} onChange={(e) => { setOpening(e.target.value.replace(/[^0-9.]/g, '')); openKey.current = crypto.randomUUID() }} /></Field>
+          <div className="quick-chips">
+            {[0, 200, 500, 1000].map((v) => (
+              <button key={v} type="button" className={opening === String(v) ? 'quick-chip on' : 'quick-chip'} onClick={() => { setOpening(String(v)); openKey.current = crypto.randomUUID() }}>${v}</button>
+            ))}
+          </div>
           <Button type="submit" busy={busy} disabled={!navigator.onLine}>Abrir caja</Button>
         </form>
       ) : (

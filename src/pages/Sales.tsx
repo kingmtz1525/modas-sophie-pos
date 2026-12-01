@@ -42,7 +42,10 @@ export default function Sales() {
     <div className="stack-lg">
       <div className="row between">
         <h1>{isOwner ? 'Ventas de la sucursal' : 'Mis ventas'}</h1>
-        <input type="date" value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ width: 'auto' }} />
+        <div className="row">
+          <button className="link" onClick={() => setDay(today())}>Hoy</button>
+          <input type="date" value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ width: 'auto' }} />
+        </div>
       </div>
       {rows === null ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>No hay ventas ese día.</p></div> : (
         <>

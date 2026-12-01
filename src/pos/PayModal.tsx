@@ -75,6 +75,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, o
         <section className="stack">
           <h3>Forma de pago</h3>
           <div className="row">{methods.map((m) => <Button key={m.id} variant="ghost" onClick={() => payAll(m)}>Todo en {m.name}</Button>)}</div>
+          {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="row">
               <select value={r.methodId} onChange={(e) => setRow(i, { methodId: e.target.value })}>

@@ -28,6 +28,11 @@ export default function Pos() {
     if (tokens.length === 0) return []
     return data.rows.filter((r) => tokens.every((t) => r.haystack.includes(t))).slice(0, 30)
   }, [q, data.rows])
+  // Sin buscar nada, muestra los primeros productos con existencias para vender en un toque
+  const suggested = useMemo(() => {
+    const inStock = data.rows.filter((r) => (data.stock[r.id] ?? 0) > 0)
+    return (inStock.length > 0 ? inStock : data.rows).slice(0, 8)
+  }, [data.rows, data.stock])
 
   const add = (v: VariantRow) => {
     setCart((c) => {
@@ -66,10 +71,26 @@ export default function Pos() {
         <div className="row">
           <input className="search grow" autoFocus placeholder="Buscar por nombre, SKU, marca o modelo (o escanea el código)" value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
-          <Button variant="ghost" onClick={() => setQuick(true)}>VENTA RÁPIDA</Button>
+          <Button onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
-        {q.trim() && results.length === 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa VENTA RÁPIDA.</p>}
-        {!q.trim() && data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con VENTA RÁPIDA mientras se carga el catálogo.</p></div>}
+        {q.trim() && results.length === 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
+        {!q.trim() && data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
+        {!q.trim() && suggested.length > 0 && (
+          <>
+            <p className="suggest-title">Toca un producto para agregarlo</p>
+            <div className="results">
+              {suggested.map((r) => {
+                const st = data.stock[r.id] ?? 0
+                return (
+                  <button key={r.id} className="result" onClick={() => { add(r); setQ('') }}>
+                    <span><strong>{r.label}</strong><br /><small className="muted">{r.sku}{r.brand ? ` · ${r.brand}` : ''}</small></span>
+                    <span className="right"><strong>{money(r.sale_price)}</strong><br /><small className={st <= 0 ? 'bad' : st <= r.min_stock ? 'warn' : 'muted'}>{st} disp.</small></span>
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
         <div className="results">
           {results.map((r) => {
             const st = data.stock[r.id] ?? 0
@@ -85,7 +106,12 @@ export default function Pos() {
 
       <aside className="pos-cart card">
         <div className="row between"><h2>Venta actual</h2>{cart.lines.length > 0 && <button className="link" onClick={() => setCart(newCart())}>Vaciar</button>}</div>
-        {cart.lines.length === 0 && <p className="muted">Agrega productos para empezar.</p>}
+        {cart.lines.length === 0 && (
+          <div className="stack">
+            <p className="muted">Agrega productos para empezar, o cobra algo que no está en el catálogo.</p>
+            <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
+          </div>
+        )}
         <div className="lines">
           {cart.lines.map((l) => {
             const st = l.variantId ? data.stock[l.variantId] ?? 0 : null

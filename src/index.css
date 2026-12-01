@@ -115,7 +115,17 @@ nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 .offline { background: #fdf0d5; color: var(--warn); padding: .6rem 1rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-size: .9rem; min-width: 0; }
 .offline svg { flex-shrink: 0; }
 .tabs { display: flex; gap: .4rem; flex-wrap: wrap; }
-.tab { min-height: 40px; padding: 0 1rem; border-radius: 999px; border: 0; background: #ece5e9; color: var(--ink); font-weight: 600; cursor: pointer; font-size: .9rem; white-space: nowrap; }
+/* La acción principal de cada pantalla ocupa todo el ancho en celular: es más fácil de tocar y no hay que buscarla */
+@media (max-width: 640px) {
+  .stack > .btn, .stack-lg > .btn, .card > .btn, .login-card .btn, .pinbox .btn { width: 100%; }
+  .pos-cart > .btn { width: 100%; min-height: 56px; font-size: 1.05rem; }
+  .modal-body > .stack > .btn, .modal-body > .stack-lg > .btn { width: 100%; }
+}
+.pos-cart > .btn { width: 100%; min-height: 56px; font-size: 1.05rem; }
+.result { min-height: 68px; }
+.line .qty button, .stepper button { width: 48px; height: 48px; }
+.card h2 { font-size: 1.15rem; }
+.tab { min-height: 44px; padding: 0 1rem; border-radius: 999px; border: 0; background: #ece5e9; color: var(--ink); font-weight: 600; cursor: pointer; font-size: .9rem; white-space: nowrap; }
 .tab:hover { background: color-mix(in srgb, var(--accent) 10%, #ece5e9); }
 .tab.on { background: var(--tab, var(--accent)); color: #fff; }
 .page-loading, .splash { display: grid; place-items: center; gap: .6rem; min-height: 40vh; color: var(--muted); }
@@ -130,6 +140,15 @@ nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 .hero { background: var(--accent); color: #fff; border-radius: 24px; padding: 1.2rem 1.3rem; display: flex; flex-direction: column; gap: .2rem; box-shadow: var(--shadow); min-width: 0; }
 .hero strong { font-size: clamp(1.3rem, 6.5vw, 1.65rem); line-height: 1.12; overflow-wrap: break-word; } .hero small, .hero span { opacity: .9; }
 .hero .chip { background: rgba(255, 255, 255, .2); color: #fff; } .hero .chip.on { background: rgba(255, 255, 255, .92); color: var(--ok); }
+/* Acción principal del POS: vender en un toque, sin buscar la tarjeta entre las demás */
+.hero-cta { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 52px; border-radius: 999px; background: #fff; color: var(--accent); font-weight: 700; font-size: 1.05rem; text-decoration: none; margin-top: .7rem; box-shadow: var(--shadow); }
+.hero-cta:active { transform: scale(.98); }
+/* Atajos rápidos (montos de apertura de caja, etc.): un toque en vez de teclear */
+.quick-chips { display: flex; gap: .4rem; flex-wrap: wrap; }
+.quick-chip { min-height: 42px; padding: 0 .95rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: .95rem; cursor: pointer; color: var(--ink); }
+.quick-chip:hover { border-color: var(--accent); color: var(--accent); }
+.quick-chip.on { background: color-mix(in srgb, var(--accent) 12%, white); border-color: var(--accent); color: var(--accent); }
+.suggest-title { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: .2rem 0 0; }
 .sec-title { font-size: .76rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin: .35rem .2rem 0; }
 .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
 @media (min-width: 640px) { .tiles { grid-template-columns: repeat(3, 1fr); } }

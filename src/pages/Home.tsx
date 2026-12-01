@@ -9,6 +9,7 @@ export default function Home() {
   const noAccess = !isOwner && branches.length === 0
   const items = visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges })
   const first = (profile?.full_name || '').split(' ')[0]
+  const canSell = !noAccess && items.some((n) => n.to === '/venta')
   return (
     <div className="stack-lg">
       <div className="hero">
@@ -21,6 +22,7 @@ export default function Home() {
             <span className={canCollectPayments ? 'chip on' : 'chip'}>Abonos {canCollectPayments ? 'sí' : 'no'}</span>
           </div>
         )}
+        {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
       </div>
 
       {noAccess && (
