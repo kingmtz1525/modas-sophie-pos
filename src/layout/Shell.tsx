@@ -119,10 +119,10 @@ export default function Shell() {
           {isHome
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
-          <div className="appbar-title">{isHome ? 'MODAS SOPHIE POS' : titleFor(location.pathname)}</div>
+          <div className="appbar-title">{isHome ? 'Inicio' : titleFor(location.pathname)}</div>
           {place && (canSwitch
-            ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal"><Icon name="store" size={16} /><span>{place}</span></button>
-            : <div className="ws-chip static"><Icon name="store" size={16} /><span>{place}</span></div>)}
+            ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>
+            : <div className="ws-chip static" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></div>)}
           {!isHome && <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>}
         </header>
         {!online && <div className="offline"><Icon name="wifi" size={18} /> Sin conexión. Las ventas y operaciones están desactivadas hasta que vuelva el internet.</div>}
