@@ -1,8 +1,8 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
-import { Icon, Modal } from '../ui/ui'
+import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -73,6 +73,16 @@ export default function Shell() {
   const navigate = useNavigate()
   const doLock = useCallback(() => { void lock() }, [lock])
   useIdleLock(doLock)
+  // Con el cajón abierto, la pantalla de fondo no se mueve ni recibe toques:
+  // sin esto, al deslizar dentro del menú se desplazaba también la pantalla de abajo.
+  useBodyScrollLock(drawer, 'no-scroll-drawer')
+  const touchX = useRef<number | null>(null)
+  useEffect(() => {
+    if (!drawer) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [drawer])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
   const accent = business?.accent_color ?? '#9d174d'
@@ -89,7 +99,14 @@ export default function Shell() {
   return (
     <div className="app" style={{ ['--accent' as string]: accent }}>
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <aside className={drawer ? 'sidebar open' : 'sidebar'}>
+      <aside className={drawer ? 'sidebar open' : 'sidebar'} aria-hidden={!drawer && undefined}
+        onTouchStart={(e) => { touchX.current = e.touches[0].clientX }}
+        onTouchEnd={(e) => {
+          if (touchX.current == null) return
+          const dx = e.changedTouches[0].clientX - touchX.current
+          touchX.current = null
+          if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
+        }}>
         <div className="side-head">
           <img src="/icon.svg" alt="" width="40" height="40" />
           <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong><small>{isOwner ? 'Dueño' : 'Cajero'}</small></div>

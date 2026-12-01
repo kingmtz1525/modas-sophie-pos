@@ -1,5 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
+/** Bloquea el scroll de la página de fondo mientras una ventana o un cajón están abiertos.
+    Lleva un contador por clase, para que dos ventanas apiladas no se desbloqueen entre sí. */
+const scrollLocks = new Map<string, number>()
+export function useBodyScrollLock(locked: boolean, className = 'no-scroll') {
+  useEffect(() => {
+    if (!locked) return
+    scrollLocks.set(className, (scrollLocks.get(className) ?? 0) + 1)
+    document.body.classList.add(className)
+    document.documentElement.classList.add(className)
+    return () => {
+      const n = (scrollLocks.get(className) ?? 1) - 1
+      if (n <= 0) { scrollLocks.delete(className); document.body.classList.remove(className); document.documentElement.classList.remove(className) }
+      else scrollLocks.set(className, n)
+    }
+  }, [locked, className])
+}
+
 const ICONS: Record<string, string> = {
   home: 'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
   users: 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM3 21c0-4 4-6 9-6s9 2 9 6',
@@ -52,6 +69,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 }
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useBodyScrollLock(true)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
