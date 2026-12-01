@@ -1,3 +1,4 @@
+import { lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -5,24 +6,26 @@ import { UiProvider } from './ui/ui'
 import Shell from './layout/Shell'
 import Login from './pages/Login'
 import Home from './pages/Home'
-import Account from './pages/Account'
-import Employees from './pages/Employees'
-import Catalog from './pages/Catalog'
-import Inventory from './pages/Inventory'
-import Customers from './pages/Customers'
-import Credits from './pages/Credits'
-import Exchange from './pages/Exchange'
-import Purchases from './pages/Purchases'
-import Expenses from './pages/Expenses'
-import Reports from './pages/Reports'
-import Audit from './pages/Audit'
-import Pos from './pos/Pos'
-import Caja from './pages/Caja'
-import Sales from './pages/Sales'
+
+// Cada pantalla se descarga solo cuando se abre: la app inicia más rápido y pesa menos en el teléfono.
+const Account = lazy(() => import('./pages/Account'))
+const Employees = lazy(() => import('./pages/Employees'))
+const Catalog = lazy(() => import('./pages/Catalog'))
+const Inventory = lazy(() => import('./pages/Inventory'))
+const Customers = lazy(() => import('./pages/Customers'))
+const Credits = lazy(() => import('./pages/Credits'))
+const Exchange = lazy(() => import('./pages/Exchange'))
+const Purchases = lazy(() => import('./pages/Purchases'))
+const Expenses = lazy(() => import('./pages/Expenses'))
+const Reports = lazy(() => import('./pages/Reports'))
+const Audit = lazy(() => import('./pages/Audit'))
+const Pos = lazy(() => import('./pos/Pos'))
+const Caja = lazy(() => import('./pages/Caja'))
+const Sales = lazy(() => import('./pages/Sales'))
 
 function Gate() {
   const { status } = useAuth()
-  if (status === 'loading') return <div className="splash">Cargando…</div>
+  if (status === 'loading') return <div className="splash"><span className="spinner" /></div>
   if (status === 'signedOut') return <Login />
   return <Shell />
 }
