@@ -71,10 +71,10 @@ export default function PayModal({ cart, total, methods, customers, sessionId, o
   return (
     <Modal title="Cobrar" onClose={onClose}>
       <div className="stack-lg">
-        <div className="total-box"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
+        <div className="total-box pay-total"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
         <section className="stack">
           <h3>Forma de pago</h3>
-          <div className="row">{methods.map((m) => <Button key={m.id} variant="ghost" onClick={() => payAll(m)}>Todo en {m.name}</Button>)}</div>
+          <div className="pay-methods">{methods.map((m) => <Button key={m.id} variant="ghost" onClick={() => payAll(m)}>Todo en {m.name}</Button>)}</div>
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="row">
@@ -116,9 +116,12 @@ export default function PayModal({ cart, total, methods, customers, sessionId, o
           </section>
         )}
 
-        <Button busy={busy} disabled={!navigator.onLine || (paid <= 0 && credit <= 0) || paid > total} onClick={submit}>
-          {credit > 0 ? `Registrar venta (${money(paid)} cobrado, ${money(credit)} a crédito)` : 'Registrar venta'}
-        </Button>
+        <div className="modal-foot">
+          <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
+          <Button busy={busy} disabled={!navigator.onLine || (paid <= 0 && credit <= 0) || paid > total} onClick={submit}>
+            Registrar venta
+          </Button>
+        </div>
       </div>
     </Modal>
   )
