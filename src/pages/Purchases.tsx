@@ -110,10 +110,14 @@ function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Su
   return (
     <Modal title={supplier ? 'Proveedor' : 'Nuevo proveedor'} onClose={onClose}>
       <div className="stack">
-        <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
-        <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <div className="row row-2">
+          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+          <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        </div>
         <Field label="Notas"><input maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
         {supplier && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proveedor activo</label>}
+      </div>
+      <div className="modal-foot">
         <Button onClick={save} busy={busy}>Guardar proveedor</Button>
       </div>
     </Modal>
@@ -186,7 +190,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
   return (
     <Modal title="Nueva compra" onClose={onClose}>
       <div className="stack">
-        <div className="row">
+        <div className="row row-2">
           <Field label="Proveedor">
             <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
               <option value="">Sin proveedor</option>
@@ -195,13 +199,13 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
           </Field>
           <Field label="Fecha"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
-        <div className="row">
+        <div className="row row-2">
           <Field label="Factura o referencia"><input maxLength={60} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
           <Field label="Nota"><input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         </div>
 
         <h3>Productos comprados</h3>
-        <input className="search" placeholder="Buscar producto, SKU, talla o color para agregar" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Buscar producto o SKU" value={q} onChange={(e) => setQ(e.target.value)} />
         {found.map((o) => (
           <button key={o.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => {
             if (!lines.some((l) => l.variantId === o.id)) setLines([...lines, { variantId: o.id, label: o.label, qty: '1', cost: o.cost === null ? '' : String(o.cost) }])
@@ -214,14 +218,16 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
         {lines.map((l, i) => (
           <div key={l.variantId} className="assign">
             <div className="row between"><strong>{l.label}</strong><button className="icon-btn" aria-label="Quitar" onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</button></div>
-            <div className="row">
+            <div className="row row-2">
               <Field label="Cantidad"><input inputMode="numeric" value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} /></Field>
               <Field label="Costo unitario"><input inputMode="decimal" value={l.cost} onChange={(e) => setLine(i, { cost: e.target.value })} /></Field>
             </div>
           </div>
         ))}
-        <label className="check"><input type="checkbox" checked={updateCosts} onChange={(e) => setUpdateCosts(e.target.checked)} /> Actualizar el costo de estos productos (afecta ventas futuras, no las ya hechas)</label>
-        <div className="trow total"><span>Total de la compra</span><span>{money(total)}</span></div>
+        <label className="check"><input type="checkbox" checked={updateCosts} onChange={(e) => setUpdateCosts(e.target.checked)} /> Actualizar el costo de estos productos <small className="muted">(solo afecta ventas futuras)</small></label>
+        <div className="total-box"><span>Total de la compra</span><strong>{money(total)}</strong></div>
+      </div>
+      <div className="modal-foot">
         <Button onClick={submit} busy={busy}>Registrar compra</Button>
       </div>
     </Modal>

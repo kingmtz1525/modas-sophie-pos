@@ -47,11 +47,11 @@ export default function Expenses() {
   return (
     <div className="stack-lg">
       <div className="row between"><h1>Gastos · {branch.name}</h1><Button onClick={() => setCreating(true)}>Nuevo gasto</Button></div>
-      <div className="row">
+      <div className="row row-2">
         <Field label="Mes"><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
-        <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong className="amt-bad">{money(total)}</strong></div></div>
+        <div className="sum-box grow"><div className="sum-row"><span>Total</span><strong className="amt-bad">{money(total)}</strong></div></div>
       </div>
-      <p className="muted">Los gastos que un cajero saca de su caja también aparecen aquí. Nadie puede editarlos ni borrarlos.</p>
+      <p className="muted">Los gastos de caja de los cajeros también aparecen aquí y no se pueden editar ni borrar.</p>
       {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
         <div className="stack">
           {rows.map((r) => (
@@ -91,16 +91,18 @@ function NewExpense({ branchId, sessions, names, onClose, onDone }: {
     <Modal title="Nuevo gasto" onClose={onClose}>
       <div className="stack">
         <Field label="Concepto"><input maxLength={200} value={concept} onChange={(e) => setConcept(e.target.value)} autoFocus /></Field>
-        <div className="row">
+        <div className="row row-2">
           <Field label="Importe"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
           <Field label="Fecha"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
-        <Field label="¿Se pagó con efectivo de una caja abierta?" hint="Si eliges una caja, el gasto baja su efectivo esperado en el corte.">
+        <Field label="¿Salió de una caja abierta?" hint="Si eliges una caja, el gasto baja su efectivo esperado.">
           <select value={session} onChange={(e) => setSession(e.target.value)}>
             <option value="">No, no salió de ninguna caja</option>
             {sessions.map((s) => <option key={s.id} value={s.id}>Caja de {names[s.cashier_id] ?? 'Sin nombre'} (abierta {dateTime(s.opened_at)})</option>)}
           </select>
         </Field>
+      </div>
+      <div className="modal-foot">
         <Button onClick={submit} busy={busy}>Registrar gasto</Button>
       </div>
     </Modal>

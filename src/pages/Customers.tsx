@@ -47,7 +47,7 @@ export default function Customers() {
       <div className="row between"><h1>Clientes · {branch.name}</h1><Button onClick={() => setEditing('new')}>Nuevo cliente</Button></div>
       <div className="row">
         <input className="search" placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
-        {isOwner && <label className="check"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Ver inactivos</label>}
+        {isOwner && <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(!inactive)}>Ver inactivos</button>}
       </div>
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{list.length === 0 ? 'Todavía no hay clientes en esta sucursal.' : 'Sin resultados.'}</p></div>
@@ -118,12 +118,13 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
     <Modal title={currentId ? 'Cliente' : 'Nuevo cliente'} onClose={onClose}>
       <div className="stack-lg">
         <div className="stack">
-          <Field label="Nombre"><input maxLength={120} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} disabled={!canEdit} onChange={(e) => setPhone(e.target.value)} /></Field>
+          <div className="row row-2">
+            <Field label="Nombre"><input maxLength={120} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} disabled={!canEdit} onChange={(e) => setPhone(e.target.value)} /></Field>
+          </div>
           <Field label="Notas"><input maxLength={300} value={notes} disabled={!canEdit} onChange={(e) => setNotes(e.target.value)} /></Field>
           {isOwner && currentId && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Cliente activo</label>}
-          {canEdit ? <Button onClick={save} busy={busy}>{currentId ? 'Guardar cambios' : 'Crear cliente'}</Button>
-            : <p className="muted">Solo el dueño puede modificar los datos de un cliente.</p>}
+          {!canEdit && <p className="muted">Solo el dueño puede modificar los datos de un cliente.</p>}
         </div>
 
         {currentId && (
@@ -151,6 +152,11 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
           </>
         )}
       </div>
+      {canEdit && (
+        <div className="modal-foot">
+          <Button onClick={save} busy={busy}>{currentId ? 'Guardar cambios' : 'Crear cliente'}</Button>
+        </div>
+      )}
       {openCredit && <CreditModal creditId={openCredit} customerName={name} onClose={() => setOpenCredit(null)} onChanged={() => { void loadHistory(); void reload() }} />}
       {ticket && <Ticket saleId={ticket} customerName={name} onClose={() => setTicket(null)} />}
     </Modal>
