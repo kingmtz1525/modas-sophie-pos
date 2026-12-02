@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
+import { addToCart, cartItemCount, readCart } from '../lib/cart'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
@@ -19,8 +21,8 @@ const TYPES: Record<string, string> = {
 }
 
 export default function Inventory() {
-  const { isOwner, business, branch } = useAuth()
-  const { err } = useUi()
+  const { profile, isOwner, business, branch } = useAuth()
+  const { err, ok } = useUi()
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
@@ -93,6 +95,23 @@ export default function Inventory() {
   const outGroups = groups.filter((g) => g.level === 'out').length
   const labelOf = (id: string) => { const r = rows.find((x) => x.id === id); return r ? `${r.name}${r.detail ? ` · ${r.detail}` : ''}` : '—' }
 
+  // Carrito de Venta (se lee al entrar y se actualiza al agregar desde aquí)
+  const [cartCount, setCartCount] = useState(0)
+  useEffect(() => {
+    if (!profile || !branch) { setCartCount(0); return }
+    setCartCount(cartItemCount(readCart(profile.id, branch.id)))
+  }, [profile, branch])
+
+  // Desde el catálogo (cajero): llevar una variante al carrito de Venta sin salir de Inventario
+  const addToSale = (r: Row) => {
+    if (!profile || !branch || r.stock <= 0) return
+    const inCart = readCart(profile.id, branch.id)?.lines.find((l) => l.variantId === r.id)?.qty ?? 0
+    if (inCart + 1 > r.stock) { err(`Solo quedan ${r.stock} en existencia`); return }
+    const cart = addToCart(profile.id, branch.id, { variantId: r.id, description: `${r.name}${r.detail ? ` · ${r.detail}` : ''}`, unitPrice: r.price })
+    setCartCount(cartItemCount(cart))
+    ok('Agregado a la venta')
+  }
+
   if (!business || !branch) return null
   return (
     <div className="stack-lg">
@@ -138,10 +157,11 @@ export default function Inventory() {
               )
               return isOwner
                 ? <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
-                : <div key={r.id} className="inv-row">{inner}</div>
+                : <div key={r.id} className="inv-row">{inner}<button type="button" className="btn btn-primary btn-sm" disabled={r.stock <= 0} onClick={() => addToSale(r)} aria-label={`Agregar ${r.name} ${r.detail} a la venta`}>Agregar</button></div>
             })}
           </div>
           {isOwner && <p className="fine">Toca una variante para surtir, ajustar por conteo o hacer un traspaso.</p>}
+          {!isOwner && <p className="fine">Toca Agregar para llevar una variante a la venta.</p>}
         </>
       ) : (
         <>
@@ -188,7 +208,7 @@ export default function Inventory() {
               ))}
             </div>
           )}
-          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes.</p>}
+          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes{!isOwner && ' y agregarlas a la venta'}.</p>}
         </>
       ) : (
         <div className="stack">
@@ -201,6 +221,9 @@ export default function Inventory() {
             </div>
           ))}
         </div>
+      )}
+      {cartCount > 0 && (
+        <Link className="fab btn btn-primary" to="/venta"><Icon name="cart" size={20} /> Ir a Venta · {cartCount}</Link>
       )}
       {action && <MoveModal row={action} onClose={() => setAction(null)} reload={load} />}
     </div>
