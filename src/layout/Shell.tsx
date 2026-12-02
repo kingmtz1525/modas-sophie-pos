@@ -87,16 +87,21 @@ export default function Shell() {
   }, [drawer])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
-  // Paleta boutique única para toda la app (ya no cambia por negocio)
-  const accent = '#C81D66'
+  // Cada negocio tiene su propio tema: Modas Sophie usa la paleta boutique
+  // (fiucha sobre beige arena); cualquier otro negocio usa el tema futurista,
+  // con su color guardado como acento. Al cambiar de negocio el tema cambia solo.
+  const techTheme = !!business && business.accent_color.toLowerCase() !== '#c81d66'
   const isHome = location.pathname === '/'
   const canSwitch = businesses.length > 1 || branchesOfBusiness.length > 1
   const place = [business?.name, branch?.name].filter(Boolean).join(' · ')
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
 
-  useEffect(() => { // el color de la barra del teléfono sigue al fondo claro de la app
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#FAF6F2')
-  }, [])
+  useEffect(() => { // el tema y el color de la barra del teléfono siguen al negocio activo
+    const el = document.documentElement
+    el.dataset.theme = techTheme ? 'tech' : 'boutique'
+    el.style.setProperty('--accent', techTheme ? (business?.accent_color || '#2563EB') : '#C81D66')
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', techTheme ? '#EDF1F7' : '#FAF6F2')
+  }, [business, techTheme])
   useEffect(() => { setDrawer(false) }, [location.pathname])
 
   // Contador de la pestaña Venta: artículos del carrito guardado (se actualiza al vender y al navegar)
@@ -123,7 +128,7 @@ export default function Shell() {
   const activeTo = [...tabs].reverse().find((t) => location.pathname === t.to || location.pathname.startsWith(`${t.to}/`))?.to
 
   return (
-    <div className="app" style={{ ['--accent' as string]: accent }}>
+    <div className="app">
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <aside className={drawer ? 'sidebar open' : 'sidebar'} aria-hidden={!drawer && undefined}
         onTouchStart={(e) => { touchX.current = e.touches[0].clientX }}
