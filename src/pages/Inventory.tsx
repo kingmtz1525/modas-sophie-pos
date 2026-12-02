@@ -175,12 +175,12 @@ export default function Inventory() {
       ) : (
         <>
           <div className="inv-summary">
-            <div className="inv-stat"><strong>{units}</strong><small>Total de piezas</small></div>
-            <div className="inv-stat"><strong>{groups.length}</strong><small>Modelos activos</small></div>
+            <div className="inv-stat"><strong>{units}</strong><small>Piezas</small></div>
+            <div className="inv-stat"><strong>{groups.length}</strong><small>Modelos</small></div>
             <div className="inv-stat low"><strong>{lowGroups + outGroups}</strong><small>Por agotarse</small></div>
           </div>
           <div className="stack inv-tools">
-            <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} />
             <div className="cat-chips">
               <button className={filter === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('all')}>Todo · {groups.length}</button>
               <button className={filter === 'low' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('low')}>Stock bajo · {lowGroups + outGroups}</button>
@@ -192,25 +192,27 @@ export default function Inventory() {
             <div className="inv-list">
               {shownGroups.map((g) => (
                 <button key={g.id} className="inv-row" onClick={() => setSelectedId(g.id)} aria-label={`Ver variantes de ${g.name}`}>
-                  <span className="inv-photo"><Icon name={productIcon(g.name)} size={26} /></span>
+                  <span className="inv-photo"><Icon name={productIcon(g.name)} size={22} /></span>
                   <span className="inv-main">
                     <strong>{g.name}</strong>
-                    <small className="inv-break">
+                    <small className="inv-meta">
                       {g.colors.length > 0 && (
                         <span className="inv-colors">
                           {g.colors.slice(0, 5).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
                           {g.colors.length > 5 && <span className="muted">+{g.colors.length - 5}</span>}
                         </span>
                       )}
-                      {g.sizes.length > 0 && <span className="muted">Tallas {g.sizes.join(' · ')}</span>}
+                      <span>{g.rows.length} {g.rows.length === 1 ? 'variante' : 'variantes'}{g.sizes.length > 0 && ` · Tallas ${g.sizes.join(' · ')}`}</span>
                     </small>
-                    <small><span className="inv-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `${money(g.priceMin)} – ${money(g.priceMax)}`}</span> · {g.rows.length} {g.rows.length === 1 ? 'variante' : 'variantes'}</small>
+                    <span className="inv-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `${money(g.priceMin)} – ${money(g.priceMax)}`}</span>
                   </span>
                   <span className="inv-side">
                     <span className={`inv-count ${g.level}`}><strong>{g.stock}</strong><small>pzas</small></span>
-                    <span className={`stock-chip ${g.level}`}>
-                      {g.level === 'out' ? 'Sin existencias' : g.level === 'low' ? 'Por reponer' : 'Disponible'}
-                    </span>
+                    {g.level !== 'ok' && (
+                      <span className={`stock-chip ${g.level}`}>
+                        {g.level === 'out' ? 'Sin existencias' : 'Por reponer'}
+                      </span>
+                    )}
                   </span>
                   <span className="inv-chev" aria-hidden="true">›</span>
                 </button>
