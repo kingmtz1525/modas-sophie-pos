@@ -77,16 +77,15 @@ export default function Caja() {
   }
 
   if (session === undefined) return <p className="muted">Cargando…</p>
-  const diffClass = (d: number) => (d === 0 ? 'ok' : 'bad')
 
   return (
-    <div className="stack-lg narrow">
+    <div className="stack-lg narrow caja-page">
       <h1>Caja</h1>
       {closed && (
         <div className="card">
           <h2>Corte de caja</h2>
           <Summary s={closed} showExpected />
-          <p className={`big ${diffClass(closed.difference ?? 0)}`}>Diferencia: {money(closed.difference)}</p>
+          <p className={(closed.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(closed.difference)}</p>
         </div>
       )}
       {!session ? (
@@ -117,15 +116,18 @@ export default function Caja() {
             </div>
             <Field label="Concepto"><input maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); moveKey.current = crypto.randomUUID() }} /></Field>
             <Button type="submit" busy={busy} disabled={!amount || !navigator.onLine}>Registrar</Button>
-            {moves.length > 0 && (
-              <ul className="plain">{moves.map((m) => <li key={m.id} className="row between"><span>{TYPES[m.movement_type]} · {m.note || 'Sin concepto'}<br /><small className="muted">{dateTime(m.created_at)}</small></span><strong>{m.movement_type === 'income' ? '+' : '-'}{money(m.amount)}</strong></li>)}</ul>
-            )}
           </form>
+          {moves.length > 0 && (
+            <div className="card stack">
+              <h2>Movimientos</h2>
+              <ul className="plain">{moves.map((m) => <li key={m.id} className="row between"><span>{TYPES[m.movement_type]} · {m.note || 'Sin concepto'}<br /><small className="muted">{dateTime(m.created_at)}</small></span><strong className={m.movement_type === 'income' ? 'amt-ok' : 'amt-bad'}>{m.movement_type === 'income' ? '+' : '-'}{money(m.amount)}</strong></li>)}</ul>
+            </div>
+          )}
           <form className="card stack" onSubmit={close}>
             <h2>Cerrar caja</h2>
             <p className="muted">Cuenta el efectivo que hay en la caja y escríbelo. {isOwner ? '' : 'El sistema mostrará la diferencia al cerrar.'}</p>
             <Field label="Efectivo contado"><input inputMode="decimal" required value={counted} onChange={(e) => setCounted(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
-            <Button type="submit" variant="danger" busy={busy} disabled={counted === '' || !navigator.onLine}>Cerrar caja</Button>
+            <Button type="submit" busy={busy} disabled={counted === '' || !navigator.onLine}>Cerrar caja</Button>
           </form>
         </>
       )}
@@ -139,13 +141,11 @@ function Summary({ s, showExpected }: { s: CashSummary; showExpected: boolean })
     ['Ingresos', s.income], ['Egresos', s.expense], ['Retiros', s.withdrawal],
   ]
   return (
-    <div className="stack">
-      <table className="table"><tbody>
-        {rows.map(([k, v]) => <tr key={k}><td>{k}</td><td className="num">{money(v)}</td></tr>)}
-        {s.by_method.map((m) => <tr key={m.method}><td>Cobrado en {m.method}</td><td className="num">{money(m.amount)}</td></tr>)}
-        {showExpected && <tr className="strong"><td>Efectivo esperado</td><td className="num">{money(s.expected)}</td></tr>}
-        {s.counted != null && <tr className="strong"><td>Efectivo contado</td><td className="num">{money(s.counted)}</td></tr>}
-      </tbody></table>
+    <div className="caja-sum">
+      {rows.map(([k, v]) => <div key={k} className="caja-sum-row"><span>{k}</span><strong>{money(v)}</strong></div>)}
+      {s.by_method.map((m) => <div key={m.method} className="caja-sum-row"><span>Cobrado en {m.method}</span><strong>{money(m.amount)}</strong></div>)}
+      {showExpected && <div className="caja-sum-row caja-sum-total"><span>Efectivo esperado</span><strong>{money(s.expected)}</strong></div>}
+      {s.counted != null && <div className="caja-sum-row caja-sum-total"><span>Efectivo contado</span><strong>{money(s.counted)}</strong></div>}
     </div>
   )
 }

@@ -11,6 +11,29 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; line-height: 1.45; -web
 h1 { font-size: 1.4rem; margin: 0; letter-spacing: -.02em; font-weight: 800; line-height: 1.2; } h2 { font-size: 1.15rem; margin: 0 0 .35rem; letter-spacing: -.015em; font-weight: 750; line-height: 1.3; } h3 { font-size: .98rem; margin: 0; font-weight: 700; line-height: 1.35; }
 p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height: 1.45; }
 .muted { color: var(--muted); } .big { font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; } .fine { text-align: center; color: var(--muted); font-size: .87rem; margin: 0; line-height: 1.45; }
+/* Montos en la paleta boutique: verde salvia para lo positivo y terracota para alertas */
+.amt-ok { color: #2E7D5B; } .amt-bad { color: #C0392B; }
+/* Botones principales anchos y altos en Caja y Cambios */
+.caja-page .btn-primary, .exchange-page .btn-primary { min-height: 52px; border-radius: 14px; font-weight: 800; }
+/* Resumen de Caja: filas limpias con el efectivo esperado destacado en fiusha */
+.caja-sum { display: flex; flex-direction: column; }
+.caja-sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.caja-sum-row:last-child { border-bottom: 0; }
+.caja-sum-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.caja-sum-total { font-weight: 700; }
+.caja-sum-total strong { color: var(--accent); }
+.caja-diff.ok { color: #2E7D5B; } .caja-diff.bad { color: #C0392B; }
+/* Cambios: número de paso en círculo fiusha y diferencia a pagar destacada */
+.step-n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: .85rem; font-weight: 800; margin-right: .45rem; vertical-align: 2px; }
+.due-amount { color: var(--accent); font-size: 1.25rem; }
+/* Ventas: tarjetas de ticket con el total en fiusha y el crédito en terracota */
+.tools .search { border-radius: 16px; }
+.sale-card { padding: .7rem .8rem; }
+.sale-btn { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: 0; background: none; border: 0; }
+.sale-main { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.sale-main strong { font-size: 1rem; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
+.sale-total { color: var(--accent); font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sale-credit { color: #C0392B; font-weight: 700; }
 .stack { display: flex; flex-direction: column; gap: .6rem; } .stack-lg { display: flex; flex-direction: column; gap: .85rem; }
 .narrow { max-width: 640px; }
 .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; } .row > * { min-width: 0; } .row.between { justify-content: space-between; } .row.end { justify-content: flex-end; }
@@ -75,7 +98,7 @@ details > summary { cursor: pointer; list-style: none; } details > summary::-web
 .row-2 > .check { flex: 1 1 0; min-width: 0; align-self: flex-end; min-height: 44px; }
 
 /* Tarjetas y listas */
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow); min-width: 0; overflow-wrap: break-word; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow); min-width: 0; overflow-wrap: break-word; }
 .card strong, .card span, .card small { min-width: 0; }
 .card .row.between > span:last-child, .card .row.between > strong:last-child { text-align: right; }
 .card h2 { font-size: 1.1rem; }

@@ -7,8 +7,8 @@ import { money, round2 } from '../lib/money'
 import { usePosData, type VariantRow } from '../pos/data'
 import { Button, Field, useUi } from '../ui/ui'
 
-function Pick({ label, rows, stock, value, onPick, showPrice }: {
-  label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; showPrice?: boolean
+function Pick({ step, label, rows, stock, value, onPick, showPrice }: {
+  step: number; label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; showPrice?: boolean
 }) {
   const [q, setQ] = useState('')
   const hits = useMemo(() => {
@@ -16,12 +16,12 @@ function Pick({ label, rows, stock, value, onPick, showPrice }: {
     return terms.length ? rows.filter((r) => terms.every((t) => r.haystack.includes(t))).slice(0, 8) : []
   }, [q, rows])
   if (value) return (
-    <div className="stack"><strong>{label}</strong>
+    <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
       <div className="assign row between"><span>{value.label}<br /><small className="muted">{value.sku}{showPrice ? ` · ${money(value.sale_price)} · ${stock[value.id] ?? 0} disp.` : ''}</small></span>
         <button className="link" onClick={() => { onPick(null); setQ('') }}>Cambiar</button></div></div>
   )
   return (
-    <div className="stack"><strong>{label}</strong>
+    <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
       <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
       {hits.map((r) => (
         <button key={r.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => onPick(r)}>
@@ -72,26 +72,34 @@ export default function Exchange() {
   }
 
   return (
-    <div className="stack-lg narrow">
+    <div className="stack-lg narrow exchange-page">
       <h1>Cambio de prenda</h1>
       {result && <div className="alert alert-ok" role="status">{result}</div>}
       <div className="card stack">
+        <h2><span className="step-n">1</span> Venta original</h2>
         <Field label="Número de ticket de la venta original"><input inputMode="numeric" value={ticket} onChange={(e) => { setTicket(e.target.value); setDue(null) }} /></Field>
-        <Pick label="Prenda que devuelve el cliente" rows={rows} stock={stock} value={orig} onPick={(v) => { setOrig(v); setDue(null) }} />
-        <Pick label="Prenda nueva que se lleva" rows={rows} stock={stock} value={next} onPick={(v) => { setNext(v); setDue(null) }} showPrice />
+      </div>
+      <div className="card stack">
+        <Pick step={2} label="Prenda que devuelve el cliente" rows={rows} stock={stock} value={orig} onPick={(v) => { setOrig(v); setDue(null) }} />
+      </div>
+      <div className="card stack">
+        <Pick step={3} label="Prenda nueva que se lleva" rows={rows} stock={stock} value={next} onPick={(v) => { setNext(v); setDue(null) }} showPrice />
         {due === null ? (
           <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine}>Registrar cambio</Button>
         ) : (
           <div className="stack">
-            <div className="alert alert-warn">La nueva prenda tiene un costo mayor. El cliente debe pagar <strong>{money(due)}</strong> de diferencia.</div>
+            <div className="sum-box">
+              <div className="sum-row"><span>Diferencia a pagar</span><strong className="due-amount">{money(due)}</strong></div>
+              <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
+            </div>
             <Field label="Método de pago">
               <select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
             </Field>
             <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: due }])} busy={busy} disabled={!navigator.onLine}>Cobrar {money(due)} y registrar cambio</Button>
           </div>
         )}
-        <p className="muted">Mismo precio: sin cobro. Más cara: se cobra solo la diferencia. Más barata: no se devuelve dinero por la diferencia. Se descuenta la prenda nueva y se reintegra la original.</p>
       </div>
+      <p className="fine">Mismo precio: sin cobro. Más cara: se cobra solo la diferencia. Más barata: no se devuelve dinero por la diferencia. Se descuenta la prenda nueva y se reintegra la original.</p>
     </div>
   )
 }
