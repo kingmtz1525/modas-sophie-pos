@@ -389,16 +389,16 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
               const c = costs[v.id]
               const have = stock[v.id] ?? 0
               return (
-                <div key={v.id} className="assign">
-                  <div className="row between"><strong>{varLabel(v)}</strong>{!v.is_active && <span className="badge">Inactiva</span>}</div>
-                  <small className="muted">Venta {money(v.sale_price)} · Compra {c === undefined ? 'sin definir' : money(c)}{c !== undefined && v.sale_price > 0 ? ` · Margen ${Math.round(((v.sale_price - c) / v.sale_price) * 100)}%` : ''} · SKU {v.sku}</small>
-                  <div className="row between">
-                    <span>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> <small className="muted">(mínimo {v.min_stock})</small></span>
-                    <div className="row">
-                      <Button variant="ghost" onClick={() => setVariantId(v.id)}>Editar</Button>
-                      {branch && <Button variant="ghost" onClick={() => setMoving({ id: v.id, productId: v.product_id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, price: v.sale_price, active: v.is_active })}>Stock</Button>}
-                    </div>
-                  </div>
+                <div key={v.id} className="var-row">
+                  <span className="var-main">
+                    <strong>{varLabel(v)}{!v.is_active && ' · Inactiva'}</strong>
+                    <small>Venta {money(v.sale_price)} · Compra {c === undefined ? 'sin definir' : money(c)}{c !== undefined && v.sale_price > 0 ? ` · Margen ${Math.round(((v.sale_price - c) / v.sale_price) * 100)}%` : ''} · SKU {v.sku}</small>
+                    <small>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> (mín. {v.min_stock})</small>
+                  </span>
+                  <span className="var-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVariantId(v.id)}>Editar</button>
+                    {branch && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoving({ id: v.id, productId: v.product_id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, price: v.sale_price, active: v.is_active })}>Stock</button>}
+                  </span>
                 </div>
               )
             })}
