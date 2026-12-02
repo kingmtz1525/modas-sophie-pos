@@ -79,6 +79,8 @@ export default function Pos() {
   }, [data.rows, data.products, data.stock])
   const shownGroups = useMemo(() => {
     const tokens = norm(q).split(/\s+/).filter(Boolean)
+    // Sin búsqueda no se muestra ningún producto: primero se escribe, luego aparecen las coincidencias
+    if (tokens.length === 0) return []
     // Solo se muestra el producto cuando UNA variante coincide con toda la búsqueda (no pedazos sueltos de varias variantes)
     return groups.filter((g) => (!cat || g.categoryId === cat)
       && g.variants.some((r) => tokens.every((t) => r.haystack.includes(t))))
@@ -138,11 +140,12 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe en el buscador para ver los productos que coinciden.</p>}
+        {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
         <div className="prod-grid">
           {shownGroups.map((g) => (
             <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>
-              <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={34} /></span>
+              <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={26} /></span>
               <span className="prod-body">
                 <strong>{g.name}</strong>
                 <span className="prod-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `desde ${money(g.priceMin)}`}</span>
