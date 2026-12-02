@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
@@ -23,6 +23,12 @@ const TYPES: Record<string, string> = {
 export default function Inventory() {
   const { profile, isOwner, business, branch } = useAuth()
   const { err, ok } = useUi()
+  // Modo venta: cuando el dueño entra desde "Ver catálogo" (?modo=venta),
+  // Inventario se comporta como la vista del cajero para vender, sin tocar
+  // la vista de administración del dueño. /catalogo sigue siendo para administrar.
+  const [searchParams] = useSearchParams()
+  const sellMode = searchParams.get('modo') === 'venta'
+  const selling = !isOwner || sellMode
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
@@ -46,7 +52,7 @@ export default function Inventory() {
         id: x.id, productId: x.product_id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku,
         stock: sm.get(x.id) ?? 0, min: x.min_stock, price: x.sale_price ?? 0, active: x.is_active, size: x.size, color: x.color,
       })))
-      if (isOwner) {
+      if (isOwner && !sellMode) {
         const [m, pr] = await Promise.all([
           supabase.from('inventory_movements').select('id,variant_id,movement_type,quantity_delta,quantity_after,note,created_by,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).limit(100),
           supabase.from('profiles').select('id,full_name'),
@@ -56,11 +62,11 @@ export default function Inventory() {
         setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
       }
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
-  }, [business, branch, isOwner, err])
+  }, [business, branch, isOwner, sellMode, err])
   useEffect(() => { void load() }, [load])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const baseRows = useMemo(() => rows.filter((r) => isOwner || r.active), [rows, isOwner])
+  const baseRows = useMemo(() => rows.filter((r) => (isOwner && !sellMode) || r.active), [rows, isOwner, sellMode])
   const units = useMemo(() => baseRows.reduce((s, r) => s + r.stock, 0), [baseRows])
   // La lista principal agrupa por modelo: una fila por producto, las variantes viven en su propia pantalla
   interface Group { id: string; name: string; rows: Row[]; stock: number; priceMin: number; priceMax: number; level: 'ok' | 'low' | 'out'; colors: string[]; sizes: string[] }
@@ -117,13 +123,16 @@ export default function Inventory() {
     <div className="stack-lg">
       <div className="row between">
         <h1>Inventario · {branch.name}</h1>
-        {isOwner && (
+        {isOwner && !sellMode && (
           <div className="tabs">
             <button className={tab === 'stock' ? 'tab on' : 'tab'} onClick={() => setTab('stock')}>Existencias</button>
             <button className={tab === 'moves' ? 'tab on' : 'tab'} onClick={() => setTab('moves')}>Movimientos</button>
           </div>
         )}
       </div>
+      {sellMode && isOwner && (
+        <p className="fine">Modo venta: toca un modelo y agrega variantes al carrito. <Link className="link" to="/catalogo">Administrar productos</Link></p>
+      )}
 
       {tab === 'stock' ? selected ? (
         <>
@@ -152,16 +161,16 @@ export default function Inventory() {
                       {level === 'out' ? 'Sin existencias' : level === 'low' ? 'Existencia baja' : 'Disponible'}
                     </span>
                   </span>
-                  {isOwner && <span className="inv-chev" aria-hidden="true">›</span>}
+                  {isOwner && !sellMode && <span className="inv-chev" aria-hidden="true">›</span>}
                 </>
               )
-              return isOwner
-                ? <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
-                : <div key={r.id} className="inv-row">{inner}<button type="button" className="btn btn-primary btn-sm" disabled={r.stock <= 0} onClick={() => addToSale(r)} aria-label={`Agregar ${r.name} ${r.detail} a la venta`}>Agregar</button></div>
+              return selling
+                ? <div key={r.id} className="inv-row">{inner}<button type="button" className="btn btn-primary btn-sm" disabled={r.stock <= 0} onClick={() => addToSale(r)} aria-label={`Agregar ${r.name} ${r.detail} a la venta`}>Agregar</button></div>
+                : <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
             })}
           </div>
-          {isOwner && <p className="fine">Toca una variante para surtir, ajustar por conteo o hacer un traspaso.</p>}
-          {!isOwner && <p className="fine">Toca Agregar para llevar una variante a la venta.</p>}
+          {isOwner && !sellMode && <p className="fine">Toca una variante para surtir, ajustar por conteo o hacer un traspaso.</p>}
+          {selling && <p className="fine">Toca Agregar para llevar una variante a la venta.</p>}
         </>
       ) : (
         <>
@@ -208,7 +217,7 @@ export default function Inventory() {
               ))}
             </div>
           )}
-          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes{!isOwner && ' y agregarlas a la venta'}.</p>}
+          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes{selling && ' y agregarlas a la venta'}.</p>}
         </>
       ) : (
         <div className="stack">

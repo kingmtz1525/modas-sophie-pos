@@ -26,6 +26,9 @@ export default function Home() {
   const first = (profile?.full_name || '').split(' ')[0]
   const canSell = !noAccess && items.some((n) => n.to === '/venta')
   const stockLink = isOwner ? '/catalogo' : '/inventario'
+  // "Ver catálogo" es para vender: el dueño abre Inventario en modo venta
+  // (la vista del cajero, con Agregar), y /catalogo queda solo para administrar.
+  const sellLink = isOwner ? '/inventario?modo=venta' : '/inventario'
 
   const [loading, setLoading] = useState(true)
   const [sales, setSales] = useState<SaleRow[]>([])
@@ -100,7 +103,7 @@ export default function Home() {
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
         {!noAccess && branch && <span>{branch.name}</span>}
-        {!noAccess && <Link className="hero-cta ghost" to={stockLink}><Icon name="tag" size={20} /> Ver catálogo</Link>}
+        {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={20} /> Ver catálogo</Link>}
         {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
       </div>
 
