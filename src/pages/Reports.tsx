@@ -89,11 +89,16 @@ export default function Reports() {
 
   const prevOf = (id: string) => prev?.businesses.find((b) => b.business_id === id)
   const showCombined = report && report.businesses.length > 1
-  const Line = ({ l, v, strong }: { l: string; v: string; strong?: boolean }) => <div className="row between" style={strong ? { fontWeight: 700 } : undefined}><span>{l}</span><span>{v}</span></div>
+  const Line = ({ l, v, strong, tone }: { l: string; v: string; strong?: boolean; tone?: 'accent' | 'ok' | 'bad' }) => (
+    <div className="row between" style={strong ? { fontWeight: 700 } : undefined}>
+      <span>{l}</span>
+      <span className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : tone === 'bad' ? 'amt-bad' : undefined}>{v}</span>
+    </div>
+  )
 
   return (
     <div className="stack-lg">
-      <div className="row between"><h1>Reportes</h1>{report && <Button variant="ghost" onClick={download}>Exportar CSV</Button>}</div>
+      <div className="row between"><h1>Reportes</h1>{report && <Button onClick={download}>Exportar CSV</Button>}</div>
 
       <div className="card stack">
         <div className="tabs">
@@ -136,12 +141,12 @@ export default function Reports() {
           {showCombined && (
             <div className="card stack">
               <h2>Consolidado de los negocios</h2>
-              <Line l="Ventas netas" v={money(report.combined.net_sales) + (prev ? delta(report.combined.net_sales, prev.combined.net_sales) : '')} strong />
+              <Line l="Ventas netas" v={money(report.combined.net_sales) + (prev ? delta(report.combined.net_sales, prev.combined.net_sales) : '')} strong tone="accent" />
               <Line l="Costo de lo vendido" v={money(report.combined.cogs)} />
-              <Line l="Ganancia bruta estimada" v={money(report.combined.gross_profit_estimated) + (prev ? delta(report.combined.gross_profit_estimated, prev.combined.gross_profit_estimated) : '')} strong />
+              <Line l="Ganancia bruta estimada" v={money(report.combined.gross_profit_estimated) + (prev ? delta(report.combined.gross_profit_estimated, prev.combined.gross_profit_estimated) : '')} strong tone="accent" />
               <Line l="Gastos" v={money(report.combined.expenses)} />
-              <Line l="Ganancia operativa estimada" v={money(report.combined.operating_profit_estimated)} strong />
-              <Line l="Por cobrar (a hoy)" v={money(report.combined.credit_pending_now)} />
+              <Line l="Ganancia operativa estimada" v={money(report.combined.operating_profit_estimated)} strong tone="ok" />
+              <Line l="Por cobrar (a hoy)" v={money(report.combined.credit_pending_now)} tone="bad" />
               <Line l="Diferencias de caja" v={money(report.combined.cash_difference)} />
             </div>
           )}
@@ -154,15 +159,15 @@ export default function Reports() {
                 <Line l="Descuentos incluidos" v={money(b.discounts)} />
                 <Line l="Devoluciones" v={`−${money(b.returns_value)}`} />
                 <Line l="Cobro por cambios de prendas" v={money(b.exchange_collected)} />
-                <Line l="Ventas netas" v={money(b.net_sales) + (p ? delta(b.net_sales, p.net_sales) : '')} strong />
+                <Line l="Ventas netas" v={money(b.net_sales) + (p ? delta(b.net_sales, p.net_sales) : '')} strong tone="accent" />
                 <Line l="Costo de lo vendido" v={money(b.cogs)} />
-                <Line l="Ganancia bruta estimada" v={money(b.gross_profit_estimated) + (p ? delta(b.gross_profit_estimated, p.gross_profit_estimated) : '')} strong />
+                <Line l="Ganancia bruta estimada" v={money(b.gross_profit_estimated) + (p ? delta(b.gross_profit_estimated, p.gross_profit_estimated) : '')} strong tone="accent" />
                 <Line l="Gastos" v={money(b.expenses)} />
-                <Line l="Ganancia operativa estimada" v={money(b.operating_profit_estimated)} strong />
+                <Line l="Ganancia operativa estimada" v={money(b.operating_profit_estimated)} strong tone="ok" />
                 <hr />
                 <Line l="Ventas a crédito (otorgado)" v={money(b.credit_given)} />
-                <Line l="Abonos cobrados" v={money(b.credit_collections)} />
-                <Line l="Por cobrar hoy" v={money(b.credit_pending_now)} />
+                <Line l="Abonos cobrados" v={money(b.credit_collections)} tone="ok" />
+                <Line l="Por cobrar hoy" v={money(b.credit_pending_now)} tone="bad" />
                 <Line l="Diferencias de caja (cortes del período)" v={money(b.cash_difference)} />
                 {b.lines_without_known_cost > 0 && <div className="alert alert-warn">{b.lines_without_known_cost} línea(s) vendida(s) sin costo conocido (ventas rápidas o productos sin costo) cuentan con costo 0: la ganancia puede estar inflada.</div>}
                 {b.by_method.length > 0 && <><h3>Dinero cobrado por método</h3>{b.by_method.map((m) => <Line key={m.method} l={m.method} v={money(m.amount)} />)}</>}

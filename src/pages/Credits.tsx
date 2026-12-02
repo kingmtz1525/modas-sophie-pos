@@ -35,7 +35,7 @@ export default function Credits() {
   return (
     <div className="stack-lg">
       <h1>Créditos pendientes · {branch.name}</h1>
-      <div className="card"><span className="muted">Por cobrar ({shown.length} crédito{shown.length === 1 ? '' : 's'})</span><span className="big">{money(total)}</span></div>
+      <div className="sum-box"><div className="sum-row"><span>Por cobrar ({shown.length} crédito{shown.length === 1 ? '' : 's'})</span><strong className="amt-bad">{money(total)}</strong></div></div>
       <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{rows.length === 0 ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'Sin resultados.'}</p></div>
@@ -43,7 +43,7 @@ export default function Credits() {
         <div className="grid">
           {shown.map((r) => (
             <button key={r.credit_id} className="card card-btn" onClick={() => setOpen(r)}>
-              <div className="row between"><strong>{r.customer_name}</strong><strong>{money(r.balance)}</strong></div>
+              <div className="row between"><strong>{r.customer_name}</strong><strong className="amt-bad">{money(r.balance)}</strong></div>
               <small className="muted">{r.phone || 'Sin teléfono'}</small>
               <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
             </button>

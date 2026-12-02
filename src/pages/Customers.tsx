@@ -57,7 +57,7 @@ export default function Customers() {
             <button key={c.id} className="card card-btn" onClick={() => setEditing(c.id)}>
               <div className="row between"><strong>{c.name}</strong>{!c.is_active && <span className="badge">Inactivo</span>}</div>
               <small className="muted">{c.phone || 'Sin teléfono'}</small>
-              {owed[c.id] > 0 && <small style={{ color: 'var(--warn)', fontWeight: 600 }}>Debe {money(owed[c.id])}</small>}
+              {owed[c.id] > 0 && <small className="amt-bad" style={{ fontWeight: 600 }}>Debe {money(owed[c.id])}</small>}
             </button>
           ))}
         </div>
@@ -128,13 +128,13 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
 
         {currentId && (
           <>
-            <div className="card"><span className="muted">Saldo pendiente</span><span className="big">{money(owes)}</span></div>
+            <div className="sum-box"><div className="sum-row"><span>Saldo pendiente</span><strong className={owes > 0 ? 'amt-bad' : 'amt-ok'}>{money(owes)}</strong></div></div>
             <section className="stack">
               <h3>Créditos</h3>
               {credits.length === 0 && <p className="muted">Sin créditos.</p>}
               {credits.map((c) => (
                 <button key={c.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => setOpenCredit(c.id)}>
-                  <div className="row between"><strong>{money(c.balance)} de {money(c.original_amount)}</strong><span className={c.status === 'paid' ? 'badge on' : 'badge'}>{c.status === 'paid' ? 'Liquidado' : 'Pendiente'}</span></div>
+                  <div className="row between"><strong>{money(c.balance)} de {money(c.original_amount)}</strong><span className={c.status === 'paid' ? 'badge on' : 'badge warn'}>{c.status === 'paid' ? 'Liquidado' : 'Pendiente'}</span></div>
                   <small className="muted">{dateTime(c.created_at)}</small>
                 </button>
               ))}

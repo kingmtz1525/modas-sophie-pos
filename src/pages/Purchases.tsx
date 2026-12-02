@@ -64,7 +64,7 @@ export default function Purchases() {
           <div className="stack">
             {purchases.map((p) => (
               <button key={p.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => setDetail(p)}>
-                <div className="row between"><strong>{supplierName(p.supplier_id)}</strong><strong>{money(p.total)}</strong></div>
+                <div className="row between"><strong>{supplierName(p.supplier_id)}</strong><strong className="amt-accent">{money(p.total)}</strong></div>
                 <small className="muted">{p.purchase_date}{p.invoice_ref ? ` · Factura ${p.invoice_ref}` : ''} · registrada {dateTime(p.created_at)}</small>
               </button>
             ))}

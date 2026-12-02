@@ -16,6 +16,8 @@ const ENTITIES: Record<string, string> = {
   payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
 }
 const PAGE = 100
+// Acciones de alerta: devoluciones, cancelaciones y bloqueos de PIN se marcan en terracota
+const ALERT_ACTIONS = new Set(['return', 'cancel', 'pin_locked', 'pin_disabled'])
 
 function summary(l: Log): string {
   const d = l.detail
@@ -82,7 +84,7 @@ export default function Audit() {
           {rows.map((l) => (
             <details key={l.id} className="assign">
               <summary>
-                <strong>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity}
+                <strong className={ALERT_ACTIONS.has(l.action) ? 'amt-bad' : undefined}>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity}
                 <br /><small className="muted">{dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
               </summary>
               {summary(l) && <p>{summary(l)}</p>}

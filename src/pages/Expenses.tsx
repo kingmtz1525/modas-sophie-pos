@@ -49,14 +49,14 @@ export default function Expenses() {
       <div className="row between"><h1>Gastos · {branch.name}</h1><Button onClick={() => setCreating(true)}>Nuevo gasto</Button></div>
       <div className="row">
         <Field label="Mes"><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
-        <div className="card"><small className="muted">Total del mes</small><p className="big">{money(total)}</p></div>
+        <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong className="amt-bad">{money(total)}</strong></div></div>
       </div>
       <p className="muted">Los gastos que un cajero saca de su caja también aparecen aquí. Nadie puede editarlos ni borrarlos.</p>
       {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
         <div className="stack">
           {rows.map((r) => (
             <div key={r.id} className="assign">
-              <div className="row between"><strong>{r.concept}</strong><strong>{money(r.amount)}</strong></div>
+              <div className="row between"><strong>{r.concept}</strong><strong className="amt-bad">{money(r.amount)}</strong></div>
               <small className="muted">{r.expense_date} · {r.created_by ? names[r.created_by] ?? '' : ''} · registrado {dateTime(r.created_at)}{r.session_id ? ' · de la caja' : ''}</small>
             </div>
           ))}

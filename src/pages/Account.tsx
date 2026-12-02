@@ -106,6 +106,7 @@ export default function Account() {
       <h1>Mi cuenta</h1>
       <div className="card">
         <p className="big">{profile?.full_name || 'Usuario'}</p>
+        <p><span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span></p>
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       {!isOwner && <QuickAccess />}

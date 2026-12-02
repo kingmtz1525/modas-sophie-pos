@@ -72,7 +72,7 @@ export default function Employees() {
               <button key={e.id} className="card card-btn" onClick={() => setSelected(e.id)}>
                 <div className="row between"><strong>{e.full_name}</strong><span className={e.is_active ? 'badge on' : 'badge'}>{e.is_active ? 'Activo' : 'Inactivo'}</span></div>
                 <small className="muted">{emails[e.id] ?? ''}</small>
-                <small>{mine.length} sucursal(es) · PIN {pin ? (pin.disabled ? 'bloqueado' : 'asignado') : 'sin asignar'}</small>
+                <small>{mine.length} sucursal(es) · PIN {pin ? (pin.disabled ? <span className="amt-bad">bloqueado</span> : 'asignado') : 'sin asignar'}</small>
               </button>
             )
           })}
