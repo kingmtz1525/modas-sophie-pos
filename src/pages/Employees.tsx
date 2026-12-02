@@ -122,8 +122,8 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <div className="row"><input required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
             <Button type="button" variant="ghost" onClick={() => setPassword(genPassword())}>Generar</Button></div>
         </Field>
-        <Field label="PIN inicial (opcional)" hint="4 a 6 dígitos. El empleado podrá elegir uno propio al vincular su teléfono.">
-          <input inputMode="numeric" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+        <Field label="PIN inicial (opcional)" hint="4 dígitos. El empleado podrá elegir uno propio al vincular su teléfono.">
+          <input inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
         </Field>
         <fieldset className="stack">
           <legend>Dónde trabaja</legend>
@@ -234,8 +234,8 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
             {!pin ? 'Sin PIN asignado.' : pin.disabled ? 'PIN bloqueado por demasiados intentos fallidos.' : locked ? `Bloqueado temporalmente hasta ${fmt(pin.locked_until)}.` : 'PIN asignado.'}
           </p>
           <div className="row">
-            <input inputMode="numeric" maxLength={6} placeholder="Nuevo PIN (4-6 dígitos)" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))} />
-            <Button variant="ghost" disabled={newPin.length < 4} busy={busy} onClick={() => run(async () => { await rpc('owner_set_pin', { p_user: emp.id, p_pin: newPin }); setNewPin('') }, 'PIN asignado')}>{pin ? 'Cambiar' : 'Asignar'}</Button>
+            <input inputMode="numeric" maxLength={4} placeholder="Nuevo PIN (4 dígitos)" value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, ''))} />
+            <Button variant="ghost" disabled={newPin.length !== 4} busy={busy} onClick={() => run(async () => { await rpc('owner_set_pin', { p_user: emp.id, p_pin: newPin }); setNewPin('') }, 'PIN asignado')}>{pin ? 'Cambiar' : 'Asignar'}</Button>
           </div>
           <div className="row">
             {pin && (pin.disabled || locked || pin.failed_attempts > 0) && <Button variant="ghost" busy={busy} onClick={() => run(() => rpc('reset_pin_lock', { p_user: emp.id }), 'PIN desbloqueado')}>Desbloquear</Button>}

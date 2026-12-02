@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../lib/supabase'
 import { clearBranchData, clearUserData, readJson, userKey, writeJson } from '../lib/storage'
-import { clearDevice, getDevice } from '../lib/device'
+import { clearDevice, getDevice, saveDevice } from '../lib/device'
 import type { Assignment, Branch, Business, Profile } from '../types'
 
 type Status = 'loading' | 'signedOut' | 'ready'
@@ -66,6 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const bs = b.data as Business[]
     const brs = br.data as Branch[]
+    // El saludo del PIN usa el nombre guardado en el teléfono: si el perfil ya tiene
+    // nombre registrado, se corrige solo para que diga el nombre de la persona.
+    const dev = getDevice()
+    const first = (prof.full_name || '').split(' ')[0]
+    if (dev && first && dev.name !== first) saveDevice({ ...dev, name: first })
     const saved = readJson<Workspace>(userKey(uid, 'workspace'))
     const bizId = saved?.businessId && bs.some((x) => x.id === saved.businessId) ? saved.businessId : bs[0]?.id ?? null
     const ofBiz = brs.filter((x) => x.business_id === bizId)

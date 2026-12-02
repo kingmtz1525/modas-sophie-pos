@@ -149,7 +149,7 @@ export default function Home() {
                   <p className="muted">Tu caja está cerrada. Ábrela para poder vender.</p>
                 )}
                 {isOwner && otherSessions.length > 0 && (
-                  <p className="muted">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'empleado').join(', ')}</p>
+                  <p className="muted">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
                 )}
               </section>
 

@@ -28,7 +28,7 @@ function QuickAccess() {
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!/^[0-9]{4,6}$/.test(pin)) return err('El PIN debe tener de 4 a 6 dígitos')
+    if (!/^[0-9]{4}$/.test(pin)) return err('El PIN debe tener 4 dígitos')
     if (pin !== pin2) return err('Los PIN no coinciden')
     setBusy(true)
     try {
@@ -57,15 +57,15 @@ function QuickAccess() {
     <div className="card">
       <h2>Acceso rápido con PIN</h2>
       <p className="muted">
-        {device ? 'Este teléfono está vinculado: puedes entrar solo con tu PIN.' : 'Vincula este teléfono para entrar con un PIN de 4 a 6 dígitos.'}
+        {device ? 'Este teléfono está vinculado: puedes entrar solo con tu PIN.' : 'Vincula este teléfono para entrar con un PIN de 4 dígitos.'}
         {' '}El PIN solo funciona en teléfonos vinculados; tras varios intentos fallidos se bloquea.
       </p>
       <form onSubmit={save} className="stack">
         <Field label={device ? 'Nuevo PIN' : hasPin ? 'Elige tu propio PIN' : 'Crea tu PIN'}>
-          <input inputMode="numeric" pattern="[0-9]*" maxLength={6} type="password" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+          <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
         </Field>
         <Field label="Repite el PIN">
-          <input inputMode="numeric" pattern="[0-9]*" maxLength={6} type="password" autoComplete="off" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
+          <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
         </Field>
         <Button type="submit" busy={busy}>{device ? 'Cambiar PIN' : 'Activar PIN en este teléfono'}</Button>
       </form>
@@ -106,7 +106,7 @@ export default function Account() {
       <h1>Mi cuenta</h1>
       <div className="card">
         <p className="big">{profile?.full_name || 'Usuario'}</p>
-        <p className="muted">{isOwner ? 'Dueño' : 'Cajero'}{business ? ` · ${business.name}` : ''}{branch ? ` · ${branch.name}` : ''}</p>
+        <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       {!isOwner && <QuickAccess />}
       <div className="card stack">

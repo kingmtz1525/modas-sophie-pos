@@ -98,7 +98,7 @@ function NewExpense({ branchId, sessions, names, onClose, onDone }: {
         <Field label="¿Se pagó con efectivo de una caja abierta?" hint="Si eliges una caja, el gasto baja su efectivo esperado en el corte.">
           <select value={session} onChange={(e) => setSession(e.target.value)}>
             <option value="">No, no salió de ninguna caja</option>
-            {sessions.map((s) => <option key={s.id} value={s.id}>Caja de {names[s.cashier_id] ?? 'empleado'} (abierta {dateTime(s.opened_at)})</option>)}
+            {sessions.map((s) => <option key={s.id} value={s.id}>Caja de {names[s.cashier_id] ?? 'Sin nombre'} (abierta {dateTime(s.opened_at)})</option>)}
           </select>
         </Field>
         <Button onClick={submit} busy={busy}>Registrar gasto</Button>

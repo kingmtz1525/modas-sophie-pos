@@ -134,7 +134,7 @@ export default function Shell() {
         }}>
         <div className="side-head">
           <img src="/icon.svg" alt="" width="40" height="40" />
-          <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong><small>{isOwner ? 'Dueño' : 'Cajero'}</small></div>
+          <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong></div>
         </div>
         <nav>
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>

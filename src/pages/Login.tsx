@@ -24,7 +24,7 @@ export default function Login() {
   useEffect(() => { if (mode === 'pin') padRef.current?.focus() }, [mode])
 
   const submitPin = async () => {
-    if (pin.length < 4 || busy) return
+    if (pin.length !== 4 || busy) return
     setBusy(true); setError(null)
     const r = await signInPin(pin)
     setBusy(false)
@@ -39,7 +39,7 @@ export default function Login() {
   }
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (/^[0-9]$/.test(e.key)) setPin((p) => (p.length < 6 ? p + e.key : p))
+    if (/^[0-9]$/.test(e.key)) setPin((p) => (p.length < 4 ? p + e.key : p))
     else if (e.key === 'Backspace') setPin((p) => p.slice(0, -1))
     else if (e.key === 'Enter') void submitPin()
   }
@@ -70,15 +70,15 @@ export default function Login() {
               <p className="hello">Hola, <strong>{device.name}</strong></p>
               <p className="muted">Escribe tu PIN</p>
               <div className="dots" aria-label={`${pin.length} dígitos escritos`}>
-                {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < pin.length ? 'dot on' : 'dot'} />)}
+                {[0, 1, 2, 3].map((i) => <span key={i} className={i < pin.length ? 'dot on' : 'dot'} />)}
               </div>
               <div className="pad">
-                {KEYS.map((k) => <button key={k} type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + k : p))}>{k}</button>)}
+                {KEYS.map((k) => <button key={k} type="button" className="key" onClick={() => setPin((p) => (p.length < 4 ? p + k : p))}>{k}</button>)}
                 <button type="button" className="key key-aux" onClick={() => setPin('')}>Borrar</button>
-                <button type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + '0' : p))}>0</button>
+                <button type="button" className="key" onClick={() => setPin((p) => (p.length < 4 ? p + '0' : p))}>0</button>
                 <button type="button" className="key key-aux" onClick={() => setPin((p) => p.slice(0, -1))}>←</button>
               </div>
-              <Button onClick={submitPin} busy={busy} disabled={pin.length < 4 || !navigator.onLine}>Entrar</Button>
+              <Button onClick={submitPin} busy={busy} disabled={pin.length !== 4 || !navigator.onLine}>Entrar</Button>
               <div className="links">
                 <button className="link" onClick={() => { setMode('password'); setError(null) }}>Usar mi contraseña</button>
                 <button className="link" onClick={forgetDevice}>No soy {device.name}</button>
