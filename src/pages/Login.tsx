@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
+import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
 import { clearDevice, getDevice } from '../lib/device'
 import { clearUserData } from '../lib/storage'
 import { errText } from '../lib/errors'
-import { Button, Field } from '../ui/ui'
+import { Button, Field, Icon } from '../ui/ui'
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
 
@@ -14,6 +15,8 @@ export default function Login() {
   const [pin, setPin] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  const [logoOk, setLogoOk] = useState(true) // si el logo no carga, se muestra el nombre en texto
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const padRef = useRef<HTMLDivElement>(null)
@@ -51,45 +54,58 @@ export default function Login() {
 
   return (
     <div className="login">
-      <div className="login-card">
+      <div className="login-wrap">
         <div className="brand">
-          <img src="/icon.svg" alt="" width="56" height="56" />
-          <h1>MODAS SOPHIE POS</h1>
+          {logoOk
+            ? <img src={LOGO_SOPHIE_DATA_URI} className="brand-logo" alt="Modas Sophie" onError={() => setLogoOk(false)} />
+            : <span className="brand-word">MODAS SOPHIE</span>}
+          <p className="brand-sub">PUNTO DE VENTA</p>
         </div>
-        {notice && <div className="alert alert-err">{notice}</div>}
-        {error && <div className="alert alert-err" role="alert">{error}</div>}
+        <div className="login-card">
+          {notice && <div className="alert alert-err">{notice}</div>}
+          {error && <div className="alert alert-err" role="alert">{error}</div>}
 
-        {mode === 'pin' && device ? (
-          <div className="pinbox" ref={padRef} tabIndex={0} onKeyDown={onKey}>
-            <p className="hello">Hola, <strong>{device.name}</strong></p>
-            <p className="muted">Escribe tu PIN</p>
-            <div className="dots" aria-label={`${pin.length} dígitos escritos`}>
-              {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < pin.length ? 'dot on' : 'dot'} />)}
+          {mode === 'pin' && device ? (
+            <div className="pinbox" ref={padRef} tabIndex={0} onKeyDown={onKey}>
+              <p className="hello">Hola, <strong>{device.name}</strong></p>
+              <p className="muted">Escribe tu PIN</p>
+              <div className="dots" aria-label={`${pin.length} dígitos escritos`}>
+                {[0, 1, 2, 3, 4, 5].map((i) => <span key={i} className={i < pin.length ? 'dot on' : 'dot'} />)}
+              </div>
+              <div className="pad">
+                {KEYS.map((k) => <button key={k} type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + k : p))}>{k}</button>)}
+                <button type="button" className="key key-aux" onClick={() => setPin('')}>Borrar</button>
+                <button type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + '0' : p))}>0</button>
+                <button type="button" className="key key-aux" onClick={() => setPin((p) => p.slice(0, -1))}>←</button>
+              </div>
+              <Button onClick={submitPin} busy={busy} disabled={pin.length < 4 || !navigator.onLine}>Entrar</Button>
+              <div className="links">
+                <button className="link" onClick={() => { setMode('password'); setError(null) }}>Usar mi contraseña</button>
+                <button className="link" onClick={forgetDevice}>No soy {device.name}</button>
+              </div>
             </div>
-            <div className="pad">
-              {KEYS.map((k) => <button key={k} type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + k : p))}>{k}</button>)}
-              <button type="button" className="key key-aux" onClick={() => setPin('')}>Borrar</button>
-              <button type="button" className="key" onClick={() => setPin((p) => (p.length < 6 ? p + '0' : p))}>0</button>
-              <button type="button" className="key key-aux" onClick={() => setPin((p) => p.slice(0, -1))}>←</button>
-            </div>
-            <Button onClick={submitPin} busy={busy} disabled={pin.length < 4 || !navigator.onLine}>Entrar</Button>
-            <div className="links">
-              <button className="link" onClick={() => { setMode('password'); setError(null) }}>Usar mi contraseña</button>
-              <button className="link" onClick={forgetDevice}>No soy {device.name}</button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={submitPassword} className="stack">
-            <Field label="Correo">
-              <input type="email" inputMode="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            </Field>
-            <Field label="Contraseña">
-              <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </Field>
-            <Button type="submit" busy={busy} disabled={!navigator.onLine}>Entrar</Button>
-            {device && <button type="button" className="link" onClick={() => { setMode('pin'); setError(null) }}>Entrar con PIN</button>}
-          </form>
-        )}
+          ) : (
+            <form onSubmit={submitPassword} className="stack">
+              <Field label="Correo">
+                <span className="input-icon">
+                  <Icon name="mail" size={19} />
+                  <input type="email" inputMode="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                </span>
+              </Field>
+              <Field label="Contraseña">
+                <span className="input-icon">
+                  <Icon name="lock" size={19} />
+                  <input type={showPw ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+                  <button type="button" className="icon-eye" aria-label={showPw ? 'Ocultar contraseña' : 'Mostrar contraseña'} onClick={() => setShowPw(!showPw)}>
+                    <Icon name={showPw ? 'eye' : 'eye-off'} size={20} />
+                  </button>
+                </span>
+              </Field>
+              <Button type="submit" busy={busy} disabled={!navigator.onLine}>Entrar</Button>
+              {device && <button type="button" className="link" onClick={() => { setMode('pin'); setError(null) }}>Entrar con PIN</button>}
+            </form>
+          )}
+        </div>
         <p className="fine">Acceso privado. Si no tienes cuenta, pídela al dueño.</p>
       </div>
     </div>

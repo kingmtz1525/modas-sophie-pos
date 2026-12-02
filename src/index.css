@@ -220,10 +220,25 @@ html { scroll-padding-bottom: 1rem; }
 .toast-ok { border-color: #4ade80; } .toast-err { border-color: #f87171; }
 
 /* Inicio de sesión y PIN */
-.login { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1rem; background: linear-gradient(165deg, color-mix(in srgb, var(--accent) 32%, #231F20), color-mix(in srgb, var(--accent) 12%, #FAF6F2) 60%); }
-.login-card { width: 100%; max-width: 400px; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 1.3rem; display: flex; flex-direction: column; gap: .8rem; box-shadow: 0 12px 36px rgba(30, 25, 28, .18); }
+/* Login boutique: fondo arena con curva tostada, logo, tarjeta blanca de acceso */
+.login { position: relative; overflow: hidden; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 1rem; background: var(--bg); }
+.login::before { content: ''; position: absolute; top: -150px; left: 50%; transform: translateX(-50%); width: 170%; height: 330px; background: #F3ECE4; border-radius: 0 0 50% 50% / 0 0 100% 100%; }
+.login-wrap { position: relative; z-index: 1; width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 1.1rem; }
+.brand { display: flex; flex-direction: column; align-items: center; gap: .55rem; text-align: center; }
+.brand-logo { max-width: 240px; max-height: 150px; width: auto; height: auto; object-fit: contain; }
+.brand-word { font-size: 1.9rem; font-weight: 800; letter-spacing: .04em; color: var(--ink); line-height: 1.1; }
+.brand-sub { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .42em; text-indent: .42em; color: var(--accent); text-transform: uppercase; }
+.login-card { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 1.4rem; display: flex; flex-direction: column; gap: .8rem; box-shadow: 0 12px 36px rgba(35, 31, 32, .10); }
+.login-card .btn-primary { min-height: 52px; border-radius: 14px; font-size: 1.05rem; font-weight: 800; box-shadow: 0 10px 22px rgba(200, 29, 102, .32); }
+.login .fine { margin: 0; text-align: center; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+/* Campos con icono: sobre para el correo, candado y ojo para la contraseña */
+.input-icon { display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: 0 .85rem; border: 1px solid #DCD2C6; border-radius: 14px; background: #fff; color: var(--muted); }
+.input-icon:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }
+.input-icon input { border: 0; padding: 0; min-height: 44px; flex: 1; min-width: 0; background: transparent; }
+.input-icon input:focus { box-shadow: none; outline: none; }
+.icon-eye { display: grid; place-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; padding: .25rem; border-radius: 8px; flex-shrink: 0; }
+.icon-eye:active { color: var(--accent); }
 @media (max-width: 420px) { .login { padding: .75rem; } .login-card { padding: 1.25rem; border-radius: 24px; } .pad { gap: .5rem; } }
-.brand { display: flex; align-items: center; gap: .7rem; min-width: 0; } .brand img { flex-shrink: 0; } .brand h1 { font-size: clamp(1.05rem, 5vw, 1.25rem); line-height: 1.2; display: block; overflow-wrap: break-word; }
 .pinbox { display: flex; flex-direction: column; gap: .9rem; outline: none; align-items: stretch; } .hello { font-size: 1.2rem; text-align: center; }
 .pinbox .muted { text-align: center; }
 .dots { display: flex; gap: .8rem; justify-content: center; } .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent); } .dot.on { background: var(--accent); }
