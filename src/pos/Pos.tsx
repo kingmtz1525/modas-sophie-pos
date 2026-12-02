@@ -85,7 +85,16 @@ export default function Pos() {
     return groups.filter((g) => (!cat || g.categoryId === cat)
       && g.variants.some((r) => tokens.every((t) => r.haystack.includes(t))))
   }, [groups, q, cat])
-  const cats = useMemo(() => data.categories.filter((c) => groups.some((g) => g.categoryId === c.id)), [data.categories, groups])
+  // Categorías posibles según lo que se está buscando: solo aparecen al escribir,
+  // con el conteo de productos que coinciden; tocar una filtra, tocarla otra vez la quita.
+  const matchCats = useMemo(() => {
+    const tokens = norm(q).split(/\s+/).filter(Boolean)
+    if (tokens.length === 0) return []
+    const matched = groups.filter((g) => g.variants.some((r) => tokens.every((t) => r.haystack.includes(t))))
+    return data.categories
+      .map((c) => ({ ...c, count: matched.filter((g) => g.categoryId === c.id).length }))
+      .filter((c) => c.count > 0)
+  }, [data.categories, groups, q])
 
   const add = (v: VariantRow) => {
     setCart((c) => {
@@ -128,19 +137,19 @@ export default function Pos() {
         </div>
         <div className="row row-search">
           <input className="search grow" inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q}
-            onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
+            onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
           <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
-        {cats.length > 0 && (
-          <div className="cat-chips">
-            <button type="button" className={cat === '' ? 'cat-chip on' : 'cat-chip'} onClick={() => setCat('')}>Todo</button>
-            {cats.map((c) => (
-              <button key={c.id} type="button" className={cat === c.id ? 'cat-chip on' : 'cat-chip'} onClick={() => setCat(c.id)}>{c.name}</button>
+        {matchCats.length > 0 && (
+          <div className="cat-chips pos-cats">
+            <span className="pos-cats-label">Categorías</span>
+            {matchCats.map((c) => (
+              <button key={c.id} type="button" className={cat === c.id ? 'cat-chip on' : 'cat-chip'} onClick={() => setCat(cat === c.id ? '' : c.id)}>{c.name} · {c.count}</button>
             ))}
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe en el buscador para ver los productos que coinciden.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar un producto.</p>}
         {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
         <div className="prod-grid">
           {shownGroups.map((g) => (
@@ -179,10 +188,7 @@ export default function Pos() {
             onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
         )}
         {cart.lines.length === 0 && (
-          <div className="stack">
-            <p className="muted">Agrega productos para empezar, o cobra algo que no está en el catálogo.</p>
-            <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
-          </div>
+          <p className="muted">Agrega productos para empezar, o cobra algo que no está en el catálogo con Venta rápida.</p>
         )}
         <div className="lines">
           {cart.lines.map((l) => {

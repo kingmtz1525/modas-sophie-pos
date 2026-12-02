@@ -375,7 +375,10 @@ button.inv-row:active { transform: scale(.995); }
 
 /* Catálogo boutique en el POS: buscador, cápsulas por categoría y cuadrícula de prendas */
 .pos-brand { display: flex; justify-content: center; padding: .1rem 0 .2rem; }
-.pos-logo { height: 58px; width: auto; max-width: 210px; object-fit: contain; }
+.pos-logo { height: 44px; width: auto; max-width: 180px; object-fit: contain; }
+/* Categorías en Venta: solo aparecen al buscar, con su conteo */
+.pos-cats { align-items: center; }
+.pos-cats-label { font-size: .78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
 .pos-catalog .search { border-radius: 16px; }
 /* El buscador y Venta rápida siempre van en una sola fila, sin saltar de línea en el celular */
 .row-search { flex-wrap: nowrap; }
