@@ -19,7 +19,7 @@ interface ProdGroup {
 }
 
 export default function Pos() {
-  const { profile, branch, canDiscount } = useAuth()
+  const { profile, branch, business, canDiscount } = useAuth()
   const data = usePosData()
   const { err, ok } = useUi()
   const cartKey = profile && branch ? branchKey(profile.id, branch.id, 'cart') : null
@@ -31,9 +31,17 @@ export default function Pos() {
   const [pick, setPick] = useState<ProdGroup | null>(null)
   const [quick, setQuick] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [showDisc, setShowDisc] = useState(false)
+  const [payMethod, setPayMethod] = useState<string | null>(null)
   const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null } | null>(null)
   // Descuento por línea: solo se abre el campo de la línea que se toca, el resto del carrito queda en una sola fila por producto
   const [discId, setDiscId] = useState<string | null>(null)
+  // Método de pago del resumen: efectivo por defecto, si no el primero disponible
+  useEffect(() => {
+    if (payMethod === null && data.methods.length > 0) {
+      setPayMethod(data.methods.find((m) => m.kind === 'cash')?.id ?? data.methods[0].id)
+    }
+  }, [data.methods, payMethod])
 
   const results = useMemo(() => {
     const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -87,6 +95,8 @@ export default function Pos() {
 
   const subtotal = round2(cart.lines.reduce((s, l) => s + l.qty * l.unitPrice - l.discount, 0))
   const total = round2(subtotal - (canDiscount ? cart.discount : 0))
+  const gross = round2(cart.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0))
+  const discountTotal = round2(gross - total)
   const count = cart.lines.reduce((s, l) => s + l.qty, 0)
 
   if (data.loading) return <p className="muted">Cargando…</p>
@@ -142,7 +152,22 @@ export default function Pos() {
       </section>
 
       <aside className="pos-cart card">
-        <div className="row between"><h2>Venta actual</h2>{cart.lines.length > 0 && <button className="link" onClick={() => setCart(newCart())}>Vaciar</button>}</div>
+        <div className="row between cart-head">
+          <h2>Venta <span className="cart-count">{count}</span></h2>
+          <div className="cart-actions">
+            {canDiscount && (
+              <button type="button" className={showDisc || cart.discount > 0 ? 'cart-action on' : 'cart-action'} onClick={() => setShowDisc(!showDisc)}>
+                Descuento{cart.discount > 0 ? ` −${money(cart.discount)}` : ''}
+              </button>
+            )}
+            {business?.allow_exchanges && <Link className="cart-action" to="/cambios">Cambio</Link>}
+            {cart.lines.length > 0 && <button type="button" className="link" onClick={() => setCart(newCart())}>Vaciar</button>}
+          </div>
+        </div>
+        {showDisc && canDiscount && cart.lines.length > 0 && (
+          <label className="mini">Descuento general $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" autoFocus
+            onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
+        )}
         {cart.lines.length === 0 && (
           <div className="stack">
             <p className="muted">Agrega productos para empezar, o cobra algo que no está en el catálogo.</p>
@@ -152,22 +177,27 @@ export default function Pos() {
         <div className="lines">
           {cart.lines.map((l) => {
             const st = l.variantId ? data.stock[l.variantId] ?? 0 : null
+            const parts = l.description.split(' · ')
+            const name = parts.length >= 2 ? parts[0] : l.description
+            const detail = parts.length >= 2 ? parts.slice(1).join(' · ') : ''
             return (
-              <div key={l.id} className="line">
-                <div className="line-main">
+              <div key={l.id} className="cart-line">
+                <span className="cart-photo"><Icon name="shirt" size={26} /></span>
+                <span className="cart-info">
+                  <strong>{name}</strong>
+                  {detail && <small className="muted">{detail}</small>}
+                  <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : 'descuento'}</button></>}</small>
+                  {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
                   <div className="qty">
                     <button onClick={() => patch(l.id, { qty: Math.max(1, l.qty - 1) })} aria-label="Menos">−</button>
                     <input inputMode="numeric" value={l.qty} onChange={(e) => patch(l.id, { qty: Math.max(1, Math.min(100000, Number(e.target.value.replace(/\D/g, '')) || 1)) })} aria-label="Cantidad" />
                     <button onClick={() => patch(l.id, { qty: l.qty + 1 })} aria-label="Más">+</button>
                   </div>
-                  <span className="line-info">
-                    <strong>{l.description}</strong>
-                    <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : 'descuento'}</button></>}</small>
-                    {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
-                  </span>
-                  <span className="line-total"><strong>{money(l.qty * l.unitPrice - l.discount)}</strong></span>
+                </span>
+                <span className="cart-right">
                   <button type="button" className="line-x" aria-label="Quitar" onClick={() => setCart((c) => ({ ...c, lines: c.lines.filter((x) => x.id !== l.id) }))}>✕</button>
-                </div>
+                  <strong className="cart-subtotal">{money(l.qty * l.unitPrice - l.discount)}</strong>
+                </span>
                 {discId === l.id && canDiscount && (
                   <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0" autoFocus
                     onChange={(e) => patch(l.id, { discount: Math.min(l.qty * l.unitPrice, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) })} /></label>
@@ -176,12 +206,24 @@ export default function Pos() {
             )
           })}
         </div>
-        {canDiscount && cart.lines.length > 0 && (
-          <label className="mini">Descuento general $<input inputMode="decimal" value={cart.discount || ''} placeholder="0"
-            onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
+        {cart.lines.length > 0 && (
+          <div className="sum-box">
+            <div className="sum-row"><span>Subtotal</span><strong>{money(gross)}</strong></div>
+            {discountTotal > 0 && <div className="sum-row sum-disc"><span>Descuento</span><strong>−{money(discountTotal)}</strong></div>}
+            <div className="sum-row sum-total"><span>Total</span><strong>{money(total)}</strong></div>
+          </div>
         )}
-        <div className="total-box"><span>{count} artículo(s)</span><strong>{money(total)}</strong></div>
-        <Button disabled={cart.lines.length === 0 || total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>Cobrar {money(total)}</Button>
+        {data.methods.length > 0 && cart.lines.length > 0 && (
+          <div className="stack">
+            <h3>Método de pago</h3>
+            <div className="pay-chips">
+              {data.methods.map((m) => (
+                <button key={m.id} type="button" className={payMethod === m.id ? 'pay-chip on' : 'pay-chip'} onClick={() => setPayMethod(m.id)}>{m.name}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        <Button disabled={cart.lines.length === 0 || total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>Confirmar y Cobrar · {money(total)}</Button>
       </aside>
 
       {pick && (
@@ -190,7 +232,7 @@ export default function Pos() {
       )}
       {quick && <QuickModal onClose={() => setQuick(false)} onAdd={(line) => { setCart((c) => ({ ...c, lines: [...c.lines, line] })); setQuick(false) }} />}
       {paying && data.session && (
-        <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id}
+        <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id} initialMethodId={payMethod ?? undefined}
           onCustomer={(id) => setCart((c) => ({ ...c, customerId: id }))} onNewCustomer={(c) => data.setCustomers((x) => [...x, c])}
           onClose={() => setPaying(false)}
           onDone={(saleId) => {
