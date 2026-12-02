@@ -400,6 +400,15 @@ button.inv-row:active { transform: scale(.995); }
 /* Gastos: el total conserva su ancho y el Mes toma el resto, para que el nombre
    del mes se vea completo y no se corte */
 .expenses-head > .sum-box { flex: 0 0 auto; }
+/* Reportes: filtros de período en una sola fila deslizable y datos clave
+   destacados en dos bloques lado a lado */
+.report-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.report-tabs::-webkit-scrollbar { display: none; }
+.report-tabs .tab { flex-shrink: 0; }
+.kpi { flex: 1 1 0; min-width: 0; background: var(--summary-bg); border: 1px solid var(--summary-line); border-radius: 14px; padding: .6rem .75rem; display: flex; flex-direction: column; gap: .1rem; }
+.kpi span { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.kpi strong { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kpi small { font-size: .8rem; color: var(--muted); }
 .product-foot .link { align-self: center; }
 .danger-link { color: var(--err); }
 
