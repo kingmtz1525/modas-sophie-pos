@@ -65,10 +65,14 @@ fieldset { border: 0; background: var(--tonal); border-radius: 12px; padding: .7
 .check { display: flex; align-items: center; gap: .6rem; font-weight: 500; min-height: 34px; } .check input { width: 20px; min-height: 20px; accent-color: var(--accent); flex: none; }
 details > summary { cursor: pointer; list-style: none; } details > summary::-webkit-details-marker { display: none; }
 @media (max-width: 520px) {
-  .row > .field { flex: 1 1 100%; min-width: 0; }
+  .row:not(.row-2) > .field { flex: 1 1 100%; min-width: 0; }
   .row > input.search { flex: 1 1 100%; max-width: none; }
   .search { max-width: none; }
 }
+/* Filas que se quedan en dos columnas también en celular (formularios compactos: talla/color, precio/costo) */
+.row-2 { flex-wrap: nowrap; }
+.row-2 > .field { flex: 1 1 0; min-width: 0; }
+.row-2 > .check { flex: 1 1 0; min-width: 0; align-self: flex-end; min-height: 44px; }
 
 /* Tarjetas y listas */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow); min-width: 0; overflow-wrap: break-word; }

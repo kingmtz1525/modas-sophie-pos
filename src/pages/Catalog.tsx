@@ -189,15 +189,15 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
       <div className="stack-lg">
         <section className="stack">
           <h3>{editIndex === null ? 'Nueva variante' : 'Editar variante'}</h3>
-          <div className="row">
+          <div className="row row-2">
             <Field label="Talla"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} autoFocus /></Field>
             <Field label="Color"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
           </div>
-          <div className="row">
+          <div className="row row-2">
             <Field label="Costo venta"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
             <Field label="Costo compra"><input inputMode="decimal" placeholder={defaults.cost || '0.00'} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
           </div>
-          <div className="row">
+          <div className="row row-2">
             <Field label={branchName ? `Stock en ${branchName}` : 'Stock'}><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
             <Field label="Stock mínimo"><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
           </div>
@@ -351,11 +351,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
           {categoryField}
           {!currentId && (
             <>
-              <div className="row">
+              <div className="row row-2">
                 <Field label="Costo venta" hint="Lo que paga el cliente"><input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
                 <Field label="Costo compra" hint="Lo que te cuesta (solo lo ves tú)"><input inputMode="decimal" placeholder="0.00" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
               </div>
-              <div className="row">
+              <div className="row row-2">
                 <Field label={branch ? `Stock en ${branch.name}` : 'Stock'} hint={hasVariants ? 'Con variantes, el stock se captura en cada una' : undefined}>
                   <input inputMode="numeric" placeholder="0" value={hasVariants ? String(rows.reduce((s, r) => s + (Number(r.qty) || 0), 0)) : qty} disabled={hasVariants || !branch} onChange={(e) => setQty(e.target.value)} />
                 </Field>
@@ -467,20 +467,24 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
   return (
     <Modal title="Editar variante" onClose={onClose}>
       <div className="stack">
-        <Field label="SKU / código de barras" hint="Único en este negocio. Si usas lector de códigos, escribe aquí el mismo código que lee.">
+        <Field label="SKU / código de barras" hint="Único en este negocio.">
           <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} autoFocus />
         </Field>
-        <div className="row">
+        <div className="row row-2">
           <Field label="Talla (opcional)"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} /></Field>
           <Field label="Color (opcional)"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
         </div>
-        <div className="row">
+        <div className="row row-2">
           <Field label="Precio de venta"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
           <Field label="Costo" hint="Solo lo ve el dueño"><input inputMode="decimal" value={costStr} onChange={(e) => setCostStr(e.target.value)} /></Field>
         </div>
-        <Field label="Existencia mínima (aviso de stock bajo)"><input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-        <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Variante activa</label>
-        <p className="muted">Cambiar el precio o el costo no altera ventas ya hechas: cada venta conserva el precio y costo de ese momento.</p>
+        <div className="row row-2">
+          <Field label="Existencia mínima"><input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+          <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Variante activa</label>
+        </div>
+        <p className="muted">Cambiar precio o costo no altera ventas ya hechas.</p>
+      </div>
+      <div className="modal-foot">
         <Button onClick={save} busy={busy}>Guardar variante</Button>
       </div>
     </Modal>
