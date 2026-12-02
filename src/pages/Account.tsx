@@ -58,15 +58,17 @@ function QuickAccess() {
       <h2>Acceso rápido con PIN</h2>
       <p className="muted">
         {device ? 'Este teléfono está vinculado: puedes entrar solo con tu PIN.' : 'Vincula este teléfono para entrar con un PIN de 4 dígitos.'}
-        {' '}El PIN solo funciona en teléfonos vinculados; tras varios intentos fallidos se bloquea.
+        {' '}Solo funciona en teléfonos vinculados y se bloquea tras varios intentos fallidos.
       </p>
       <form onSubmit={save} className="stack">
-        <Field label={device ? 'Nuevo PIN' : hasPin ? 'Elige tu propio PIN' : 'Crea tu PIN'}>
-          <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
-        </Field>
-        <Field label="Repite el PIN">
-          <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
-        </Field>
+        <div className="row row-2">
+          <Field label={device ? 'Nuevo PIN' : hasPin ? 'Elige tu propio PIN' : 'Crea tu PIN'}>
+            <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+          </Field>
+          <Field label="Repite el PIN">
+            <input inputMode="numeric" pattern="[0-9]*" maxLength={4} type="password" autoComplete="off" value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} />
+          </Field>
+        </div>
         <Button type="submit" busy={busy}>{device ? 'Cambiar PIN' : 'Activar PIN en este teléfono'}</Button>
       </form>
       {device && <Button variant="ghost" onClick={unlink}>Desvincular este teléfono</Button>}
@@ -105,8 +107,7 @@ export default function Account() {
     <div className="stack-lg narrow">
       <h1>Mi cuenta</h1>
       <div className="card">
-        <p className="big">{profile?.full_name || 'Usuario'}</p>
-        <p><span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span></p>
+        <div className="row between"><p className="big">{profile?.full_name || 'Usuario'}</p><span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span></div>
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       {!isOwner && <QuickAccess />}

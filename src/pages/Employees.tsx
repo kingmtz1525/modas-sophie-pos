@@ -64,15 +64,18 @@ export default function Employees() {
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “Nuevo empleado”.' : 'Sin resultados.'}</p></div>
       ) : (
-        <div className="grid">
+        <div className="stack">
           {shown.map((e) => {
             const pin = pins[e.id]
             const mine = assign.filter((a) => a.user_id === e.id && a.is_active)
             return (
-              <button key={e.id} className="card card-btn" onClick={() => setSelected(e.id)}>
-                <div className="row between"><strong>{e.full_name}</strong><span className={e.is_active ? 'badge on' : 'badge'}>{e.is_active ? 'Activo' : 'Inactivo'}</span></div>
-                <small className="muted">{emails[e.id] ?? ''}</small>
-                <small>{mine.length} sucursal(es) · PIN {pin ? (pin.disabled ? <span className="amt-bad">bloqueado</span> : 'asignado') : 'sin asignar'}</small>
+              <button key={e.id} className="card card-btn prod-row" onClick={() => setSelected(e.id)}>
+                <span className="prod-body">
+                  <strong>{e.full_name}</strong>
+                  <small className="muted">{emails[e.id] ?? ''}</small>
+                  <small>{mine.length} sucursal(es) · PIN {pin ? (pin.disabled ? <span className="amt-bad">bloqueado</span> : 'asignado') : 'sin asignar'}</small>
+                </span>
+                <span className="prod-stock"><span className={e.is_active ? 'badge on' : 'badge'}>{e.is_active ? 'Activo' : 'Inactivo'}</span></span>
               </button>
             )
           })}
@@ -115,9 +118,11 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
 
   return (
     <Modal title="Nuevo empleado" onClose={onClose}>
-      <form className="stack" onSubmit={submit}>
-        <Field label="Nombre"><input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Correo"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+      <form id="create-emp" className="stack" onSubmit={submit}>
+        <div className="row row-2">
+          <Field label="Nombre"><input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Correo"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        </div>
         <Field label="Contraseña inicial" hint="Anótala y entrégala en persona; el empleado puede cambiarla en Mi cuenta.">
           <div className="row"><input required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
             <Button type="button" variant="ghost" onClick={() => setPassword(genPassword())}>Generar</Button></div>
@@ -144,8 +149,10 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
             </div>
           ))}
         </fieldset>
-        <Button type="submit" busy={busy}>Crear empleado</Button>
       </form>
+      <div className="modal-foot">
+        <Button type="submit" form="create-emp" busy={busy}>Crear empleado</Button>
+      </div>
     </Modal>
   )
 }

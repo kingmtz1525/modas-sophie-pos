@@ -68,13 +68,13 @@ export default function Audit() {
   return (
     <div className="stack-lg">
       <h1>Auditoría</h1>
-      <p className="muted">Registro de operaciones importantes. Nadie puede modificarlo ni borrarlo, ni siquiera el dueño.</p>
+      <p className="muted">Registro de operaciones importantes, que nadie puede modificar ni borrar.</p>
       <div className="card stack">
-        <div className="row">
+        <div className="row row-2">
           <Field label="Acción"><select value={action} onChange={(e) => setAction(e.target.value)}><option value="">Todas</option>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           <Field label="Sobre"><select value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">Todo</option>{Object.entries(ENTITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
         </div>
-        <div className="row">
+        <div className="row row-2">
           <Field label="Desde"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Hasta"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
@@ -84,8 +84,7 @@ export default function Audit() {
           {rows.map((l) => (
             <details key={l.id} className="assign">
               <summary>
-                <strong className={ALERT_ACTIONS.has(l.action) ? 'amt-bad' : undefined}>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity}
-                <br /><small className="muted">{dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
+                <strong className={ALERT_ACTIONS.has(l.action) ? 'amt-bad' : undefined}>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity} <small className="muted">· {dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
               </summary>
               {summary(l) && <p>{summary(l)}</p>}
               <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: 0 }}>{JSON.stringify(l.detail, null, 1)}</pre>

@@ -64,6 +64,7 @@ export default function Sales() {
   })
   const creditCount = (rows ?? []).filter((r) => r.credit_amount > 0).length
   const total = shown.reduce((s, r) => s + r.total, 0)
+  const creditTotal = shown.reduce((s, r) => s + r.credit_amount, 0)
   return (
     <div className="stack-lg">
       <div className="row between">
@@ -82,10 +83,13 @@ export default function Sales() {
       </div>
       {rows === null ? <p className="muted">Cargando…</p> : shown.length === 0 ? <div className="card"><p>{rows.length === 0 ? 'No hay ventas ese día.' : 'Sin resultados.'}</p></div> : (
         <>
-          <div className="total-box"><span>{shown.length} venta(s)</span><strong>{money(total)}</strong></div>
+          <div className="row row-2">
+            <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{shown.length} venta(s)</small></div>
+            <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{creditCount} venta(s) a crédito</small></div>
+          </div>
           <div className="stack">
             {shown.map((r) => (
-              <div key={r.id} className="card sale-card">
+              <div key={r.id} className="assign">
                 <button className="card-btn sale-btn" onClick={() => setOpen(r)}>
                   <span className="sale-main">
                     <strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}

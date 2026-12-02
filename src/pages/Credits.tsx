@@ -30,22 +30,29 @@ export default function Credits() {
     return rows.filter((r) => !t || norm(r.customer_name).includes(t) || r.phone.includes(t))
   }, [rows, q])
   const total = shown.reduce((s, r) => s + Number(r.balance), 0)
+  const original = shown.reduce((s, r) => s + Number(r.original_amount), 0)
 
   if (!branch) return null
   return (
     <div className="stack-lg">
       <h1>Créditos pendientes · {branch.name}</h1>
-      <div className="sum-box"><div className="sum-row"><span>Por cobrar ({shown.length} crédito{shown.length === 1 ? '' : 's'})</span><strong className="amt-bad">{money(total)}</strong></div></div>
+      <div className="row row-2">
+        <div className="kpi"><span>Por cobrar</span><strong className="amt-bad">{money(total)}</strong><small>{shown.length} crédito(s) pendiente(s)</small></div>
+        <div className="kpi"><span>Original otorgado</span><strong>{money(original)}</strong><small>en los créditos pendientes</small></div>
+      </div>
       <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{rows.length === 0 ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'Sin resultados.'}</p></div>
       ) : (
-        <div className="grid">
+        <div className="stack">
           {shown.map((r) => (
-            <button key={r.credit_id} className="card card-btn" onClick={() => setOpen(r)}>
-              <div className="row between"><strong>{r.customer_name}</strong><strong className="amt-bad">{money(r.balance)}</strong></div>
-              <small className="muted">{r.phone || 'Sin teléfono'}</small>
-              <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
+            <button key={r.credit_id} className="card card-btn prod-row" onClick={() => setOpen(r)}>
+              <span className="prod-body">
+                <strong>{r.customer_name}</strong>
+                <small className="muted">{r.phone || 'Sin teléfono'}</small>
+                <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
+              </span>
+              <span className="prod-stock"><strong className="big amt-bad">{money(r.balance)}</strong></span>
             </button>
           ))}
         </div>
