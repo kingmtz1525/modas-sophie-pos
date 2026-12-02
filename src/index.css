@@ -210,6 +210,30 @@ nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 .key-aux { font-size: .95rem; color: var(--muted); }
 .links { display: flex; justify-content: space-between; flex-wrap: wrap; }
 
+/* Inventario: lista compacta y práctica, en vez de tarjetas gigantes de una por pantalla */
+.inv-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; }
+.inv-stat { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: .7rem .8rem; display: flex; flex-direction: column; gap: .05rem; box-shadow: var(--shadow); min-width: 0; }
+.inv-stat strong { font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.inv-stat small { color: var(--muted); font-weight: 600; font-size: .82rem; line-height: 1.3; }
+.inv-stat.low strong { color: var(--warn); }
+.inv-list { display: flex; flex-direction: column; gap: .5rem; }
+.inv-row { display: flex; align-items: center; gap: .8rem; width: 100%; min-height: 78px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: .65rem .85rem; box-shadow: var(--shadow); font: inherit; color: inherit; cursor: pointer; }
+div.inv-row { cursor: default; }
+button.inv-row:hover { box-shadow: var(--shadow-lg); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
+button.inv-row:active { transform: scale(.995); }
+.inv-stock { width: 58px; flex-shrink: 0; text-align: center; border-radius: 12px; padding: .45rem 0 .35rem; background: var(--tonal); }
+.inv-stock strong { display: block; font-size: 1.4rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.inv-stock small { display: block; font-size: .66rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.inv-stock.ok { background: #dcfce7; } .inv-stock.ok strong, .inv-stock.ok small { color: var(--ok); }
+.inv-stock.low { background: #fef3c7; } .inv-stock.low strong, .inv-stock.low small { color: var(--warn); }
+.inv-stock.out { background: #fee2e2; } .inv-stock.out strong, .inv-stock.out small { color: var(--err); }
+.inv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1rem; }
+.inv-main strong { font-size: 1.02rem; font-weight: 750; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-main small { color: var(--muted); font-size: .87rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-side { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; flex-shrink: 0; }
+.inv-price { font-weight: 800; font-size: 1.05rem; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.inv-chev { color: #b3a6ac; font-size: 1.5rem; font-weight: 700; line-height: 1; flex-shrink: 0; }
+
 /* Punto de venta, caja y tickets */
 .grow { flex: 1; min-width: 0; } .right { text-align: right; }
 .ok { color: var(--ok); } .bad { color: var(--err); } .warn { color: var(--warn); }

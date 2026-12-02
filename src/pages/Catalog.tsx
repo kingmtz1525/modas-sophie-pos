@@ -396,7 +396,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
                     <span>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> <small className="muted">(mínimo {v.min_stock})</small></span>
                     <div className="row">
                       <Button variant="ghost" onClick={() => setVariantId(v.id)}>Editar</Button>
-                      {branch && <Button variant="ghost" onClick={() => setMoving({ id: v.id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, active: v.is_active })}>Stock</Button>}
+                      {branch && <Button variant="ghost" onClick={() => setMoving({ id: v.id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, price: v.sale_price, active: v.is_active })}>Stock</Button>}
                     </div>
                   </div>
                 </div>

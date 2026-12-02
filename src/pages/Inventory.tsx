@@ -3,12 +3,12 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
 import { errText } from '../lib/errors'
-import { dateTime } from '../lib/money'
+import { dateTime, money } from '../lib/money'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 
-interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }
+interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; sale_price: number; is_active: boolean }
 interface P { id: string; name: string }
-export interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; active: boolean }
+export interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean }
 interface Mov { id: string; variant_id: string; movement_type: string; quantity_delta: number; quantity_after: number; note: string; created_by: string | null; created_at: string }
 
 const TYPES: Record<string, string> = {
@@ -22,7 +22,7 @@ export default function Inventory() {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
-  const [lowOnly, setLowOnly] = useState(false)
+  const [filter, setFilter] = useState<'all' | 'low' | 'out'>('all')
   const [tab, setTab] = useState<'stock' | 'moves'>('stock')
   const [action, setAction] = useState<Row | null>(null)
   const [moves, setMoves] = useState<Mov[]>([])
@@ -32,7 +32,7 @@ export default function Inventory() {
     if (!business || !branch) return
     try {
       const [v, p, s] = await Promise.all([
-        fetchAll<V>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+        fetchAll<V>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,sale_price,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
         fetchAll<P>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
       ])
@@ -40,7 +40,7 @@ export default function Inventory() {
       const sm = new Map(s.map((x) => [x.variant_id, x.quantity]))
       setRows(v.map((x) => ({
         id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku,
-        stock: sm.get(x.id) ?? 0, min: x.min_stock, active: x.is_active,
+        stock: sm.get(x.id) ?? 0, min: x.min_stock, price: x.sale_price ?? 0, active: x.is_active,
       })))
       if (isOwner) {
         const [m, pr] = await Promise.all([
@@ -55,11 +55,15 @@ export default function Inventory() {
   }, [business, branch, isOwner, err])
   useEffect(() => { void load() }, [load])
 
+  const baseRows = useMemo(() => rows.filter((r) => isOwner || r.active), [rows, isOwner])
+  const lowCount = useMemo(() => baseRows.filter((r) => r.stock > 0 && r.stock <= r.min).length, [baseRows])
+  const outCount = useMemo(() => baseRows.filter((r) => r.stock <= 0).length, [baseRows])
+  const units = useMemo(() => baseRows.reduce((s, r) => s + r.stock, 0), [baseRows])
   const shown = useMemo(() => {
     const terms = norm(q).split(/\s+/).filter(Boolean)
-    return rows.filter((r) => (isOwner || r.active) && (!lowOnly || r.stock <= r.min)
+    return baseRows.filter((r) => (filter === 'low' ? r.stock > 0 && r.stock <= r.min : filter === 'out' ? r.stock <= 0 : true)
       && terms.every((t) => norm(`${r.name} ${r.detail} ${r.sku}`).includes(t)))
-  }, [rows, q, lowOnly, isOwner])
+  }, [baseRows, q, filter])
   const labelOf = (id: string) => { const r = rows.find((x) => x.id === id); return r ? `${r.name}${r.detail ? ` · ${r.detail}` : ''}` : '—' }
 
   if (!business || !branch) return null
@@ -77,34 +81,48 @@ export default function Inventory() {
 
       {tab === 'stock' ? (
         <>
-          <div className="row">
+          <div className="inv-summary">
+            <div className="inv-stat"><strong>{baseRows.length}</strong><small>variantes</small></div>
+            <div className="inv-stat"><strong>{units}</strong><small>piezas en total</small></div>
+            <div className="inv-stat low"><strong>{lowCount + outCount}</strong><small>por reponer</small></div>
+          </div>
+          <div className="stack">
             <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
-            <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Solo existencias bajas</label>
+            <div className="tabs">
+              <button className={filter === 'all' ? 'tab on' : 'tab'} onClick={() => setFilter('all')}>Todos · {baseRows.length}</button>
+              <button className={filter === 'low' ? 'tab on' : 'tab'} onClick={() => setFilter('low')}>Bajos · {lowCount}</button>
+              <button className={filter === 'out' ? 'tab on' : 'tab'} onClick={() => setFilter('out')}>Sin existencias · {outCount}</button>
+            </div>
           </div>
           {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
             <div className="card"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></div>
           ) : (
-            <div className="grid">
+            <div className="inv-list">
               {shown.map((r) => {
                 const level = r.stock <= 0 ? 'out' : r.stock <= r.min ? 'low' : 'ok'
                 const inner = (
                   <>
-                    <div className="row between"><strong>{r.name}</strong>{!r.active && <span className="badge">Inactiva</span>}</div>
-                    <small className="muted">{r.detail || 'Única'} · {r.sku}</small>
-                    <div className="row between">
-                      <span className="big">{r.stock}</span>
+                    <span className={`inv-stock ${level}`}><strong>{r.stock}</strong><small>{level === 'out' ? 'Agotado' : level === 'low' ? 'Bajo' : 'Disponible'}</small></span>
+                    <span className="inv-main">
+                      <strong>{r.name}{!r.active && ' · Inactiva'}</strong>
+                      <small>{r.detail || 'Única'} · {r.sku} · Mín. {r.min}</small>
+                    </span>
+                    <span className="inv-side">
+                      <span className="inv-price">{money(r.price)}</span>
                       <span className={level === 'ok' ? 'chip on' : 'chip'} style={level === 'out' ? { background: '#fee2e2', color: 'var(--err)' } : level === 'low' ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>
-                        {level === 'out' ? 'Sin existencias' : level === 'low' ? `Bajo (mín. ${r.min})` : 'Disponible'}
+                        {level === 'out' ? 'Sin existencias' : level === 'low' ? 'Existencia baja' : 'Disponible'}
                       </span>
-                    </div>
+                    </span>
+                    {isOwner && <span className="inv-chev" aria-hidden="true">›</span>}
                   </>
                 )
                 return isOwner
-                  ? <button key={r.id} className="card card-btn" onClick={() => setAction(r)}>{inner}</button>
-                  : <div key={r.id} className="card">{inner}</div>
+                  ? <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
+                  : <div key={r.id} className="inv-row">{inner}</div>
               })}
             </div>
           )}
+          {isOwner && shown.length > 0 && <p className="fine">Toca una variante para registrar una entrada, ajustar por conteo o hacer un traspaso.</p>}
         </>
       ) : (
         <div className="stack">
