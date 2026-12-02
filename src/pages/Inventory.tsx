@@ -195,15 +195,16 @@ export default function Inventory() {
                   <span className="inv-photo"><Icon name={productIcon(g.name)} size={22} /></span>
                   <span className="inv-main">
                     <strong>{g.name}</strong>
-                    <small className="inv-meta">
-                      {g.colors.length > 0 && (
+                    <small>{g.rows.length} {g.rows.length === 1 ? 'variante' : 'variantes'}{g.sizes.length > 0 && ` · Tallas ${g.sizes.join(' · ')}`}</small>
+                    {g.colors.length > 0 && (
+                      <span className="inv-colors-row">
+                        <span className="inv-colors-label">Colores</span>
                         <span className="inv-colors">
-                          {g.colors.slice(0, 5).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
-                          {g.colors.length > 5 && <span className="muted">+{g.colors.length - 5}</span>}
+                          {g.colors.slice(0, 8).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
+                          {g.colors.length > 8 && <span className="muted">+{g.colors.length - 8}</span>}
                         </span>
-                      )}
-                      <span>{g.rows.length} {g.rows.length === 1 ? 'variante' : 'variantes'}{g.sizes.length > 0 && ` · Tallas ${g.sizes.join(' · ')}`}</span>
-                    </small>
+                      </span>
+                    )}
                     <span className="inv-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `${money(g.priceMin)} – ${money(g.priceMax)}`}</span>
                   </span>
                   <span className="inv-side">

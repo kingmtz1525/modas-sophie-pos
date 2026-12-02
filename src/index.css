@@ -325,9 +325,11 @@ button.inv-row:hover { box-shadow: var(--shadow-lg); border-color: color-mix(in 
 button.inv-row:active { transform: scale(.995); }
 .inv-photo { width: 48px; height: 48px; border-radius: 10px; background: linear-gradient(135deg, var(--photo-a), var(--photo-b)); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }
 .inv-break { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.inv-meta { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-.inv-meta .color-dot { width: 12px; height: 12px; }
-.inv-colors { display: inline-flex; align-items: center; gap: .25rem; }
+/* Los puntos de color van en su propia línea, con aire para que quepan más colores */
+.inv-colors-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-height: 18px; }
+.inv-colors-row .color-dot { width: 14px; height: 14px; }
+.inv-colors-label { font-size: .78rem; font-weight: 600; color: var(--muted); }
+.inv-colors { display: inline-flex; align-items: center; gap: .3rem; flex-wrap: wrap; }
 .inv-count { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; }
 .inv-count strong { font-size: 1.15rem; font-weight: 750; font-variant-numeric: tabular-nums; }
 .inv-count small { font-size: .68rem; font-weight: 700; color: var(--muted); }
@@ -351,7 +353,7 @@ button.inv-row:active { transform: scale(.995); }
 .inv-stock.ok { background: #E6F2EC; } .inv-stock.ok strong, .inv-stock.ok small { color: #2E7D5B; }
 .inv-stock.low { background: #FDECEA; } .inv-stock.low strong, .inv-stock.low small { color: #C0392B; }
 .inv-stock.out { background: #FDECEA; } .inv-stock.out strong, .inv-stock.out small { color: #C0392B; }
-.inv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .05rem; }
+.inv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .12rem; }
 .inv-main strong { font-size: .95rem; font-weight: 700; line-height: 1.3; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .inv-main small { color: var(--muted); font-size: .82rem; line-height: 1.4; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .inv-main .inv-price { font-size: .92rem; }
