@@ -27,7 +27,7 @@ export default function Pos() {
   const cartKey = profile && branch ? branchKey(profile.id, branch.id, 'cart') : null
   // El carrito vive por empleado y sucursal; sobrevive a bloqueos y recargas, y se borra al cambiar de sucursal o cerrar sesión.
   const [cart, setCart] = useState<Cart>(() => (cartKey && readJson<Cart>(cartKey)) || newCart())
-  useEffect(() => { if (cartKey) writeJson(cartKey, cart); window.dispatchEvent(new Event('pos-cart-changed')) }, [cart, cartKey])
+  useEffect(() => { if (cartKey) writeJson(cartKey, cart) }, [cart, cartKey])
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('') // '' = todas las categorías
   const [pick, setPick] = useState<ProdGroup | null>(null)

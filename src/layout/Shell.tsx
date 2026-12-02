@@ -1,8 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
-import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
 import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
@@ -121,29 +120,6 @@ export default function Shell() {
   }, [business, techTheme])
   useEffect(() => { setDrawer(false) }, [location.pathname])
 
-  // Contador de la pestaña Venta: artículos del carrito guardado (se actualiza al vender y al navegar)
-  const [cartCount, setCartCount] = useState(0)
-  useEffect(() => {
-    const read = () => {
-      if (!profile || !branch) { setCartCount(0); return }
-      const c = readJson<{ lines?: { qty: number }[] }>(branchKey(profile.id, branch.id, 'cart'))
-      setCartCount((c?.lines ?? []).reduce((s, l) => s + (l.qty || 0), 0))
-    }
-    read()
-    window.addEventListener('pos-cart-changed', read)
-    return () => window.removeEventListener('pos-cart-changed', read)
-  }, [profile, branch, location.pathname])
-
-  // Barra inferior: las 3 pantallas principales. El resto (Caja, Ventas, Clientes…) sigue en el menú ☰ de arriba.
-  // Catálogo es la gestión de productos del dueño; el cajero ve ahí su lista de productos (Inventario).
-  const tabs = [
-    { to: isOwner ? '/catalogo' : '/inventario', label: 'Catálogo', icon: 'tag', badge: 0 },
-    { to: '/venta', label: 'Venta', icon: 'cart', badge: cartCount },
-    { to: '/inventario', label: 'Inventario', icon: 'box', badge: 0 },
-  ]
-  // Si dos pestañas apuntan a la misma pantalla, se marca la última (Inventario antes que Catálogo)
-  const activeTo = [...tabs].reverse().find((t) => location.pathname === t.to || location.pathname.startsWith(`${t.to}/`))?.to
-
   return (
     <div className="app">
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
@@ -200,17 +176,6 @@ export default function Shell() {
           <Suspense fallback={<div className="page-loading"><span className="spinner" />Cargando…</div>}><Outlet /></Suspense>
         </main>
       </div>
-      <nav className="bottom-nav" aria-label="Navegación principal">
-        {tabs.map((t) => (
-          <Link key={t.label} to={t.to} className={t.to === activeTo ? 'bnav-item on' : 'bnav-item'}>
-            <span className="bnav-ico">
-              <Icon name={t.icon} size={24} />
-              {t.badge > 0 && <span className="bnav-badge">{t.badge > 99 ? '99+' : t.badge}</span>}
-            </span>
-            <span>{t.label}</span>
-          </Link>
-        ))}
-      </nav>
       {sheet && <WorkspaceSheet onClose={() => setSheet(false)} />}
     </div>
   )

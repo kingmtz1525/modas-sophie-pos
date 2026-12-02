@@ -195,18 +195,6 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
   .menu-btn { display: none; } .scrim { display: none; }
 }
 
-/* Barra inferior fija: Catálogo, Venta (con contador) e Inventario, para usar la app con una mano */
-.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: row; flex-wrap: nowrap; flex: none; gap: .25rem; background: #fff; border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(35, 31, 32, .10); padding: .4rem .6rem calc(.5rem + env(safe-area-inset-bottom)); }
-.bnav-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .45rem 0 .4rem; border-radius: 16px; color: var(--muted); text-decoration: none; font-size: .78rem; font-weight: 700; line-height: 1.1; }
-.bnav-item.on { color: var(--accent); background: var(--accent-soft); }
-.bnav-ico { position: relative; display: grid; place-items: center; }
-.bnav-badge { position: absolute; top: -7px; right: -12px; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .7rem; font-weight: 800; display: grid; place-items: center; border: 2px solid #fff; }
-@media (min-width: 1000px) { .bottom-nav { display: none; } }
-@media (max-width: 999px) {
-  .content { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
-  .toasts { bottom: calc(6rem + env(safe-area-inset-bottom)); }
-}
-
 /* Inicio por secciones */
 .hero { background: var(--hero-bg); color: #fff; border-radius: 18px; padding: 1.1rem 1.2rem 1rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow-lg); min-width: 0; }
 .hero strong { font-family: 'Fraunces', Georgia, serif; font-size: clamp(1.5rem, 7vw, 1.8rem); font-weight: 600; letter-spacing: 0; line-height: 1.15; overflow-wrap: break-word; } .hero small, .hero span { opacity: .95; font-size: .95rem; font-weight: 500; }
