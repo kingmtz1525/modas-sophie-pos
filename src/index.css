@@ -241,17 +241,18 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 
 /* Teclado abierto (navegadores que no achican el área solos): la ventana no puede
    medir más que el área visible, así el campo y el botón quedan arriba del teclado */
-.keyboard-open .modal { max-height: calc(100dvh - 12px); }
+.keyboard-open .modal { max-height: calc(100dvh - 1.8rem); }
 .keyboard-open .overlay { align-items: flex-end; }
 html { scroll-padding-bottom: 1rem; }
 
-/* Hojas inferiores (ventanas) y avisos */
-.overlay { position: fixed; inset: 0; background: rgba(35, 31, 32, .42); display: flex; align-items: flex-end; justify-content: center; z-index: 50; animation: fade .15s; overscroll-behavior: contain; }
-.modal { background: #fff; width: 100%; max-width: 640px; max-height: 94vh; max-height: 94dvh; overflow: auto; scroll-padding-bottom: 1rem; border-radius: 28px 28px 0 0; animation: sheet .22s ease-out; box-shadow: 0 16px 48px rgba(0, 0, 0, .28); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+/* Hojas inferiores (ventanas) y avisos: tarjeta flotante con márgenes a los lados,
+   arriba y abajo, para que no toque los bordes de la pantalla */
+.overlay { position: fixed; inset: 0; background: rgba(35, 31, 32, .42); display: flex; align-items: flex-end; justify-content: center; z-index: 50; animation: fade .15s; overscroll-behavior: contain; padding: .9rem .8rem calc(.9rem + env(safe-area-inset-bottom)); }
+.modal { background: #fff; width: 100%; max-width: 640px; max-height: calc(100vh - 1.8rem); max-height: calc(100dvh - 1.8rem); overflow: auto; scroll-padding-bottom: 1rem; border-radius: 24px; animation: sheet .22s ease-out; box-shadow: 0 24px 64px rgba(12, 27, 42, .30), 0 2px 10px rgba(12, 27, 42, .10); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .modal::before { content: ''; display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 10px auto 0; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .45rem .6rem .45rem 1.1rem; position: sticky; top: 0; background: #fff; z-index: 3; border-bottom: 1px solid var(--line); } .modal-head h2 { margin: 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -.015em; line-height: 1.25; min-width: 0; overflow-wrap: break-word; } .modal-head .icon-btn { flex-shrink: 0; background: var(--tonal); }
 .modal-body { padding: .75rem 1.1rem calc(1.25rem + env(safe-area-inset-bottom)); }
-@media (max-width: 480px) { .modal-body { padding: .7rem .85rem calc(1.25rem + env(safe-area-inset-bottom)); } .modal-head { padding-left: .85rem; } }
+@media (max-width: 480px) { .modal-body { padding: .8rem 1rem calc(1.25rem + env(safe-area-inset-bottom)); } .modal-head { padding-left: 1rem; } }
 /* Pie fijo de la ventana: el botón principal siempre visible, sin importar cuánto se baje */
 .modal-foot { position: sticky; bottom: 0; z-index: 2; background: #fff; border-top: 1px solid var(--line); margin: .6rem -1.1rem calc(-1.25rem - env(safe-area-inset-bottom)); padding: .65rem 1.1rem calc(.85rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .4rem; }
 .modal-foot .btn { width: 100%; min-height: 48px; font-size: 1rem; }
@@ -259,7 +260,7 @@ html { scroll-padding-bottom: 1rem; }
 /* El botón principal de cada ventana ocupa todo el ancho, como en un POS */
 .modal-body .stack > .btn-primary, .modal-body .stack-lg > .btn-primary { width: 100%; }
 @media (max-width: 480px) { .modal-foot { margin-left: -1rem; margin-right: -1rem; padding-left: 1rem; padding-right: 1rem; } }
-@media (min-width: 700px) { .overlay { align-items: center; } .modal { border-radius: 28px; } .modal::before { display: none; } }
+@media (min-width: 700px) { .overlay { align-items: center; } .modal { border-radius: 24px; } .modal::before { display: none; } }
 .toasts { position: fixed; bottom: calc(1rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: .5rem; z-index: 60; width: min(92vw, 460px); }
 .toast { padding: .85rem 1rem; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 500; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); border-left: 5px solid; animation: sheet .2s ease-out; }
 .toast-ok { border-color: #4ade80; } .toast-err { border-color: #f87171; }
@@ -396,6 +397,9 @@ button.inv-row:active { transform: scale(.995); }
 .prod-stock { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; flex-shrink: 0; }
 .prod-stock .big { line-height: 1; }
 .row-2 > .cat-col { flex: 1 1 0; min-width: 0; }
+/* Gastos: el total conserva su ancho y el Mes toma el resto, para que el nombre
+   del mes se vea completo y no se corte */
+.expenses-head > .sum-box { flex: 0 0 auto; }
 .product-foot .link { align-self: center; }
 .danger-link { color: var(--err); }
 

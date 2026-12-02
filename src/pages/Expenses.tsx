@@ -47,7 +47,7 @@ export default function Expenses() {
   return (
     <div className="stack-lg">
       <div className="row between"><h1>Gastos · {branch.name}</h1><Button onClick={() => setCreating(true)}>Nuevo gasto</Button></div>
-      <div className="row row-2">
+      <div className="row row-2 expenses-head">
         <Field label="Mes"><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></Field>
         <div className="sum-box grow"><div className="sum-row"><span>Total</span><strong className="amt-bad">{money(total)}</strong></div></div>
       </div>
