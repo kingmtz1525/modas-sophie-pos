@@ -8,7 +8,7 @@ import { Button, Field, Modal, useUi } from '../ui/ui'
 
 interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; sale_price: number; is_active: boolean }
 interface P { id: string; name: string }
-export interface Row { id: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean }
+export interface Row { id: string; productId: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean }
 interface Mov { id: string; variant_id: string; movement_type: string; quantity_delta: number; quantity_after: number; note: string; created_by: string | null; created_at: string }
 
 const TYPES: Record<string, string> = {
@@ -39,7 +39,7 @@ export default function Inventory() {
       const pm = new Map(p.map((x) => [x.id, x.name]))
       const sm = new Map(s.map((x) => [x.variant_id, x.quantity]))
       setRows(v.map((x) => ({
-        id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku,
+        id: x.id, productId: x.product_id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku,
         stock: sm.get(x.id) ?? 0, min: x.min_stock, price: x.sale_price ?? 0, active: x.is_active,
       })))
       if (isOwner) {
@@ -55,15 +55,35 @@ export default function Inventory() {
   }, [business, branch, isOwner, err])
   useEffect(() => { void load() }, [load])
 
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const baseRows = useMemo(() => rows.filter((r) => isOwner || r.active), [rows, isOwner])
-  const lowCount = useMemo(() => baseRows.filter((r) => r.stock > 0 && r.stock <= r.min).length, [baseRows])
-  const outCount = useMemo(() => baseRows.filter((r) => r.stock <= 0).length, [baseRows])
   const units = useMemo(() => baseRows.reduce((s, r) => s + r.stock, 0), [baseRows])
-  const shown = useMemo(() => {
+  // La lista principal agrupa por modelo: una fila por producto, las variantes viven en su propia pantalla
+  interface Group { id: string; name: string; rows: Row[]; stock: number; priceMin: number; priceMax: number; level: 'ok' | 'low' | 'out' }
+  const groups = useMemo(() => {
+    const map = new Map<string, Group>()
+    for (const r of baseRows) {
+      const key = r.productId || r.name
+      const g = map.get(key) ?? { id: key, name: r.name, rows: [], stock: 0, priceMin: Number.POSITIVE_INFINITY, priceMax: 0, level: 'ok' as const }
+      g.rows.push(r); g.stock += r.stock
+      g.priceMin = Math.min(g.priceMin, r.price); g.priceMax = Math.max(g.priceMax, r.price)
+      map.set(key, g)
+    }
+    for (const g of map.values()) {
+      if (g.priceMin === Number.POSITIVE_INFINITY) g.priceMin = 0
+      g.level = g.stock <= 0 ? 'out' : g.rows.some((r) => r.stock <= r.min) ? 'low' : 'ok'
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [baseRows])
+  const selected = selectedId ? groups.find((g) => g.id === selectedId) ?? null : null
+  const shownGroups = useMemo(() => {
     const terms = norm(q).split(/\s+/).filter(Boolean)
-    return baseRows.filter((r) => (filter === 'low' ? r.stock > 0 && r.stock <= r.min : filter === 'out' ? r.stock <= 0 : true)
-      && terms.every((t) => norm(`${r.name} ${r.detail} ${r.sku}`).includes(t)))
-  }, [baseRows, q, filter])
+    return groups.filter((g) => (filter === 'low' ? g.level === 'low' : filter === 'out' ? g.level === 'out' : true)
+      && terms.every((t) => g.rows.some((r) => norm(`${r.name} ${r.detail} ${r.sku}`).includes(t))))
+  }, [groups, q, filter])
+  // Conteos de los filtros, ahora por modelo
+  const lowGroups = groups.filter((g) => g.level === 'low').length
+  const outGroups = groups.filter((g) => g.level === 'out').length
   const labelOf = (id: string) => { const r = rows.find((x) => x.id === id); return r ? `${r.name}${r.detail ? ` · ${r.detail}` : ''}` : '—' }
 
   if (!business || !branch) return null
@@ -79,50 +99,78 @@ export default function Inventory() {
         )}
       </div>
 
-      {tab === 'stock' ? (
+      {tab === 'stock' ? selected ? (
+        <>
+          <button className="link" onClick={() => setSelectedId(null)} style={{ alignSelf: 'flex-start' }}>‹ Volver a Inventario</button>
+          <div className="card">
+            <h2>{selected.name}</h2>
+            <p className="muted">{selected.rows.length} {selected.rows.length === 1 ? 'variante' : 'variantes'} · {selected.stock} piezas en total</p>
+            <p><strong>{selected.priceMin === selected.priceMax ? money(selected.priceMin) : `${money(selected.priceMin)} – ${money(selected.priceMax)}`}</strong></p>
+          </div>
+          <div className="inv-list">
+            {selected.rows.map((r) => {
+              const level = r.stock <= 0 ? 'out' : r.stock <= r.min ? 'low' : 'ok'
+              const inner = (
+                <>
+                  <span className={`inv-stock ${level}`}><strong>{r.stock}</strong></span>
+                  <span className="inv-main">
+                    <strong>{r.detail || 'Única'}{!r.active && ' · Inactiva'}</strong>
+                    <small>{r.sku} · Mín. {r.min}</small>
+                  </span>
+                  <span className="inv-side">
+                    <span className="inv-price">{money(r.price)}</span>
+                    <span className={level === 'ok' ? 'chip on' : 'chip'} style={level === 'out' ? { background: '#fee2e2', color: 'var(--err)' } : level === 'low' ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>
+                      {level === 'out' ? 'Sin existencias' : level === 'low' ? 'Existencia baja' : 'Disponible'}
+                    </span>
+                  </span>
+                  {isOwner && <span className="inv-chev" aria-hidden="true">›</span>}
+                </>
+              )
+              return isOwner
+                ? <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
+                : <div key={r.id} className="inv-row">{inner}</div>
+            })}
+          </div>
+          {isOwner && <p className="fine">Toca una variante para registrar una entrada, ajustar por conteo o hacer un traspaso.</p>}
+        </>
+      ) : (
         <>
           <div className="inv-summary">
-            <div className="inv-stat"><strong>{baseRows.length}</strong><small>variantes</small></div>
-            <div className="inv-stat"><strong>{units}</strong><small>piezas en total</small></div>
-            <div className="inv-stat low"><strong>{lowCount + outCount}</strong><small>por reponer</small></div>
+            <div className="inv-stat"><strong>{groups.length}</strong><small>modelos</small></div>
+            <div className="inv-stat"><strong>{units}</strong><small>piezas</small></div>
+            <div className="inv-stat low"><strong>{lowGroups + outGroups}</strong><small>por reponer</small></div>
           </div>
           <div className="stack">
             <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
             <div className="tabs">
-              <button className={filter === 'all' ? 'tab on' : 'tab'} onClick={() => setFilter('all')}>Todos · {baseRows.length}</button>
-              <button className={filter === 'low' ? 'tab on' : 'tab'} onClick={() => setFilter('low')}>Bajos · {lowCount}</button>
-              <button className={filter === 'out' ? 'tab on' : 'tab'} onClick={() => setFilter('out')}>Sin existencias · {outCount}</button>
+              <button className={filter === 'all' ? 'tab on' : 'tab'} onClick={() => setFilter('all')}>Todos · {groups.length}</button>
+              <button className={filter === 'low' ? 'tab on' : 'tab'} onClick={() => setFilter('low')}>Bajos · {lowGroups}</button>
+              <button className={filter === 'out' ? 'tab on' : 'tab'} onClick={() => setFilter('out')}>Sin existencias · {outGroups}</button>
             </div>
           </div>
-          {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+          {loading ? <p className="muted">Cargando…</p> : shownGroups.length === 0 ? (
             <div className="card"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></div>
           ) : (
             <div className="inv-list">
-              {shown.map((r) => {
-                const level = r.stock <= 0 ? 'out' : r.stock <= r.min ? 'low' : 'ok'
-                const inner = (
-                  <>
-                    <span className={`inv-stock ${level}`}><strong>{r.stock}</strong><small>{level === 'out' ? 'Agotado' : level === 'low' ? 'Bajo' : 'Disponible'}</small></span>
-                    <span className="inv-main">
-                      <strong>{r.name}{!r.active && ' · Inactiva'}</strong>
-                      <small>{r.detail || 'Única'} · {r.sku} · Mín. {r.min}</small>
+              {shownGroups.map((g) => (
+                <button key={g.id} className="inv-row" onClick={() => setSelectedId(g.id)} aria-label={`Ver variantes de ${g.name}`}>
+                  <span className={`inv-stock ${g.level}`}><strong>{g.stock}</strong></span>
+                  <span className="inv-main">
+                    <strong>{g.name}</strong>
+                    <small>{g.rows.length} {g.rows.length === 1 ? 'variante' : 'variantes'}</small>
+                  </span>
+                  <span className="inv-side">
+                    <span className="inv-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `${money(g.priceMin)} – ${money(g.priceMax)}`}</span>
+                    <span className={g.level === 'ok' ? 'chip on' : 'chip'} style={g.level === 'out' ? { background: '#fee2e2', color: 'var(--err)' } : g.level === 'low' ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>
+                      {g.level === 'out' ? 'Sin existencias' : g.level === 'low' ? 'Por reponer' : 'Disponible'}
                     </span>
-                    <span className="inv-side">
-                      <span className="inv-price">{money(r.price)}</span>
-                      <span className={level === 'ok' ? 'chip on' : 'chip'} style={level === 'out' ? { background: '#fee2e2', color: 'var(--err)' } : level === 'low' ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>
-                        {level === 'out' ? 'Sin existencias' : level === 'low' ? 'Existencia baja' : 'Disponible'}
-                      </span>
-                    </span>
-                    {isOwner && <span className="inv-chev" aria-hidden="true">›</span>}
-                  </>
-                )
-                return isOwner
-                  ? <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
-                  : <div key={r.id} className="inv-row">{inner}</div>
-              })}
+                  </span>
+                  <span className="inv-chev" aria-hidden="true">›</span>
+                </button>
+              ))}
             </div>
           )}
-          {isOwner && shown.length > 0 && <p className="fine">Toca una variante para registrar una entrada, ajustar por conteo o hacer un traspaso.</p>}
+          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes.</p>}
         </>
       ) : (
         <div className="stack">
