@@ -95,7 +95,7 @@ export default function Home() {
   const otherSessions = sessions.filter((s) => s.cashier_id !== profile?.id)
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg home">
       <div className="hero">
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
@@ -127,7 +127,7 @@ export default function Home() {
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className="dash-stats">
                   <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
-                  <div className="dash-stat"><small>A crédito hoy</small><strong>{money(creditToday)}</strong><span>por cobrar de hoy</span></div>
+                  <div className="dash-stat"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></div>
                   <div className="dash-stat"><small>Por cobrar</small><strong>{money(creditsTotal)}</strong><span>{creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
                   <div className="dash-stat low"><small>Por reponer</small><strong>{lowCount}</strong><span>variante{lowCount === 1 ? '' : 's'} con stock bajo</span></div>
                 </div>
@@ -137,7 +137,7 @@ export default function Home() {
                 <div className="row between"><h2>Mi caja</h2></div>
                 {mySession ? (
                   <>
-                    <p><span className="badge on">Abierta</span> · desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
+                    <p className="caja-meta"><span className="badge on">Abierta</span> · desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
                     {summary && (
                       <>
                         <div className="row between"><span>Ventas en esta caja ({summary.sales_count})</span><strong>{money(summary.sales_total)}</strong></div>
@@ -154,11 +154,9 @@ export default function Home() {
                 <Link className="btn btn-primary" to="/caja">Ir a Caja</Link>
               </section>
 
-              <section className="stack">
-                <div className="row between"><h2 className="sec-title">{isOwner ? 'Últimas ventas de hoy' : 'Mis últimas ventas'}</h2><Link className="link" to="/ventas">Ver todas</Link></div>
-                {sales.length === 0 ? (
-                  <div className="card"><p>Aún no hay ventas hoy.</p></div>
-                ) : (
+              {sales.length > 0 && (
+                <section className="stack">
+                  <div className="row between"><h2 className="sec-title">{isOwner ? 'Últimas ventas de hoy' : 'Mis últimas ventas'}</h2><Link className="link" to="/ventas">Ver todas</Link></div>
                   <div className="dash-list">
                     {sales.slice(0, 5).map((r) => (
                       <Link key={r.id} className="dash-row" to="/ventas">
@@ -167,14 +165,12 @@ export default function Home() {
                       </Link>
                     ))}
                   </div>
-                )}
-              </section>
+                </section>
+              )}
 
-              <section className="stack">
-                <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink}>Ver inventario</Link></div>
-                {low.length === 0 ? (
-                  <div className="card"><p>Todo en orden: ninguna variante está por debajo de su mínimo.</p></div>
-                ) : (
+              {low.length > 0 && (
+                <section className="stack">
+                  <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink}>Ver inventario</Link></div>
                   <div className="dash-list">
                     {low.map((r) => (
                       <Link key={r.id} className="dash-row" to={stockLink}>
@@ -183,14 +179,12 @@ export default function Home() {
                       </Link>
                     ))}
                   </div>
-                )}
-              </section>
+                </section>
+              )}
 
-              <section className="stack">
-                <div className="row between"><h2 className="sec-title">Por cobrar</h2><Link className="link" to="/creditos">Ver créditos</Link></div>
-                {credits.length === 0 ? (
-                  <div className="card"><p>Sin créditos pendientes.</p></div>
-                ) : (
+              {credits.length > 0 && (
+                <section className="stack">
+                  <div className="row between"><h2 className="sec-title">Por cobrar</h2><Link className="link" to="/creditos">Ver créditos</Link></div>
                   <div className="dash-list">
                     {credits.map((r) => (
                       <Link key={r.credit_id} className="dash-row" to="/creditos">
@@ -199,8 +193,8 @@ export default function Home() {
                       </Link>
                     ))}
                   </div>
-                )}
-              </section>
+                </section>
+              )}
             </>
           )}
         </>
