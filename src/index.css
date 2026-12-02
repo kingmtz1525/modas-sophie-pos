@@ -108,7 +108,7 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .side-head { display: flex; align-items: center; gap: .8rem; padding: calc(1rem + env(safe-area-inset-top)) .6rem 1rem; border-bottom: 1px solid var(--line); margin: 0 -.75rem .25rem; padding-left: 1.35rem; }
 .side-head img { flex-shrink: 0; }
 .who { display: flex; flex-direction: column; min-width: 0; } .who strong { font-size: 1.02rem; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .87rem; } .who small { color: var(--muted); }
-nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
+.sidebar nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 .nav-group { display: flex; flex-direction: column; gap: .15rem; }
 .nav-section { font-size: .78rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .7rem 1rem .25rem; }
 .nav { display: flex; align-items: center; gap: .9rem; min-height: 46px; padding: 0 1rem; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; background: none; border: 0; font-size: .98rem; cursor: pointer; width: 100%; text-align: left; }
@@ -155,7 +155,7 @@ nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 }
 
 /* Barra inferior fija: Catálogo, Venta (con contador) e Inventario, para usar la app con una mano */
-.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: .25rem; background: #fff; border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(35, 31, 32, .10); padding: .4rem .6rem calc(.5rem + env(safe-area-inset-bottom)); }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: row; flex-wrap: nowrap; flex: none; gap: .25rem; background: #fff; border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(35, 31, 32, .10); padding: .4rem .6rem calc(.5rem + env(safe-area-inset-bottom)); }
 .bnav-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .45rem 0 .4rem; border-radius: 16px; color: var(--muted); text-decoration: none; font-size: .78rem; font-weight: 700; line-height: 1.1; }
 .bnav-item.on { color: var(--accent); background: var(--accent-soft); }
 .bnav-ico { position: relative; display: grid; place-items: center; }
@@ -297,6 +297,9 @@ button.inv-row:active { transform: scale(.995); }
 .pos-brand { display: flex; justify-content: center; padding: .1rem 0 .2rem; }
 .pos-logo { height: 58px; width: auto; max-width: 210px; object-fit: contain; }
 .pos-catalog .search { border-radius: 16px; }
+/* El buscador y Venta rápida siempre van en una sola fila, sin saltar de línea en el celular */
+.row-search { flex-wrap: nowrap; }
+.row-search > .search { flex: 1 1 0; min-width: 0; }
 .cat-chips { display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chip { flex-shrink: 0; min-height: 38px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 700; font-size: .9rem; cursor: pointer; white-space: nowrap; }

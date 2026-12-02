@@ -107,7 +107,7 @@ export default function Pos() {
         <div className="pos-brand">
           <img src={LOGO_SOPHIE_DATA_URI} alt="Modas Sophie" className="pos-logo" />
         </div>
-        <div className="row">
+        <div className="row row-search">
           <input className="search grow" autoFocus placeholder="Buscar por nombre o modelo" value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
           <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
