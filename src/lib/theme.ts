@@ -1,4 +1,13 @@
 import type { Business } from '../types'
+import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
+import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
+
+/** Logo según el tema: el de Accesorios Phone para el futurista, el de Modas Sophie para el boutique. */
+export const logoForTheme = (tech: boolean) =>
+  tech ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI
+
+/** Logo del negocio: el de Accesorios Phone para el tema futurista, el de Modas Sophie para el resto. */
+export const businessLogo = (b: Business | null | undefined) => logoForTheme(isTechTheme(b))
 
 /** Tema futurista y elegante para cualquier negocio que no sea Modas Sophie
  * (cuyo color guardado es el fiusha #C81D66). El tema sigue al negocio activo. */

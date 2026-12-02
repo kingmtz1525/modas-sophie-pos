@@ -4,9 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
-import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
-import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
-import { isTechTheme, applyTheme, saveLastTheme } from '../lib/theme'
+import { isTechTheme, businessLogo, applyTheme, saveLastTheme } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -35,32 +33,50 @@ function useOnline() {
 
 /** Hoja inferior para cambiar de negocio o sucursal (solo muestra lo que el usuario tiene autorizado). */
 function WorkspaceSheet({ onClose }: { onClose: () => void }) {
-  const { businesses, business, branch, branchesOfBusiness, selectWorkspace } = useAuth()
+  const { businesses, business, branch, branches, branchesOfBusiness, selectWorkspace } = useAuth()
+  const countBranches = (id: string) => branches.filter((x) => x.business_id === id).length
   return (
     <Modal title="Negocio y sucursal" onClose={onClose}>
       <div className="stack">
         {businesses.length > 1 && (
           <>
             <h3 className="sec-title">Negocio</h3>
-            {businesses.map((b) => (
-              <button key={b.id} className="sheet-item" onClick={() => selectWorkspace(b.id)}>
-                <span className="dot-color" style={{ background: b.accent_color }} />
-                <span className="grow">{b.name}</span>
-                {b.id === business?.id && <Icon name="check" size={20} />}
-              </button>
-            ))}
+            {businesses.map((b) => {
+              const active = b.id === business?.id
+              const n = countBranches(b.id)
+              return (
+                <button key={b.id} className={active ? 'biz-item on' : 'biz-item'}
+                  style={active ? { borderColor: b.accent_color } : undefined}
+                  onClick={() => { selectWorkspace(b.id); if (n <= 1) onClose() }}>
+                  <img src={businessLogo(b)} alt={b.name} className="biz-logo" />
+                  <span className="biz-main grow">
+                    <strong>{b.name}</strong>
+                    <small className="muted">{n === 1 ? '1 sucursal' : `${n} sucursales`}</small>
+                  </span>
+                  <span className="biz-check" style={active ? { background: b.accent_color, borderColor: b.accent_color } : undefined}>
+                    {active && <Icon name="check" size={15} />}
+                  </span>
+                </button>
+              )
+            })}
           </>
         )}
         {branchesOfBusiness.length > 1 && (
           <>
             <h3 className="sec-title">Sucursal</h3>
-            {branchesOfBusiness.map((b) => (
-              <button key={b.id} className="sheet-item" onClick={() => { if (business) selectWorkspace(business.id, b.id); onClose() }}>
-                <Icon name="store" size={20} />
-                <span className="grow">{b.name}</span>
-                {b.id === branch?.id && <Icon name="check" size={20} />}
-              </button>
-            ))}
+            {branchesOfBusiness.map((br) => {
+              const active = br.id === branch?.id
+              return (
+                <button key={br.id} className={active ? 'biz-item on' : 'biz-item'} onClick={() => { if (business) selectWorkspace(business.id, br.id); onClose() }}>
+                  <span className="biz-ico"><Icon name="store" size={20} /></span>
+                  <span className="biz-main grow">
+                    <strong>{br.name}</strong>
+                    {br.address && <small className="muted">{br.address}</small>}
+                  </span>
+                  <span className="biz-check">{active && <Icon name="check" size={15} />}</span>
+                </button>
+              )
+            })}
           </>
         )}
       </div>
@@ -140,7 +156,7 @@ export default function Shell() {
           if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
         }}>
         <div className="side-head">
-          <img src={techTheme ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI} className="side-logo" alt={techTheme ? 'Accesorios Phone' : 'Modas Sophie'} />
+          <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
           <div className="who">
             <strong>{profile?.full_name || 'Usuario'}</strong>
             <span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span>
@@ -172,7 +188,7 @@ export default function Shell() {
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
           {isHome
-            ? <div className="appbar-title"><img src={techTheme ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI} className="appbar-logo" alt={techTheme ? 'Accesorios Phone' : 'Modas Sophie'} /></div>
+            ? <div className="appbar-title"><img src={businessLogo(business)} className="appbar-logo" alt={business?.name ?? 'Modas Sophie'} /></div>
             : <div className="appbar-title">{titleFor(location.pathname)}</div>}
           {place && (canSwitch
             ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>

@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
-import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
-import { applyTheme, readLastTheme } from '../lib/theme'
+import { applyTheme, logoForTheme, readLastTheme } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
 import { clearUserData } from '../lib/storage'
 import { errText } from '../lib/errors'
@@ -25,7 +23,7 @@ export default function Login() {
   // El inicio de sesión muestra el logo del último negocio usado en este teléfono
   // (así, si se bloquea por no usarlo, al volver se ve el negocio que estaba activo).
   const [lastTheme] = useState(readLastTheme)
-  const logo = lastTheme.tech ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI
+  const logo = logoForTheme(lastTheme.tech)
   const brandName = lastTheme.tech ? 'Accesorios Phone' : 'Modas Sophie'
 
   useEffect(() => { applyTheme(lastTheme.tech, lastTheme.accent) }, [lastTheme])
