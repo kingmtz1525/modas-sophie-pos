@@ -5,6 +5,8 @@ import { getIdleMinutes } from '../lib/settings'
 import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
 import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
+import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
+import { isTechTheme } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -90,7 +92,7 @@ export default function Shell() {
   // Cada negocio tiene su propio tema: Modas Sophie usa la paleta boutique
   // (fiucha sobre beige arena); cualquier otro negocio usa el tema futurista,
   // con su color guardado como acento. Al cambiar de negocio el tema cambia solo.
-  const techTheme = !!business && business.accent_color.toLowerCase() !== '#c81d66'
+  const techTheme = isTechTheme(business)
   const isHome = location.pathname === '/'
   const canSwitch = businesses.length > 1 || branchesOfBusiness.length > 1
   const place = [business?.name, branch?.name].filter(Boolean).join(' · ')
@@ -139,7 +141,7 @@ export default function Shell() {
           if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
         }}>
         <div className="side-head">
-          <img src={LOGO_SOPHIE_DATA_URI} className="side-logo" alt="Modas Sophie" />
+          <img src={techTheme ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI} className="side-logo" alt={techTheme ? 'Accesorios Phone' : 'Modas Sophie'} />
           <div className="who">
             <strong>{profile?.full_name || 'Usuario'}</strong>
             <span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span>
@@ -171,7 +173,7 @@ export default function Shell() {
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
           {isHome
-            ? <div className="appbar-title"><img src={LOGO_SOPHIE_DATA_URI} className="appbar-logo" alt="Modas Sophie" /></div>
+            ? <div className="appbar-title"><img src={techTheme ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI} className="appbar-logo" alt={techTheme ? 'Accesorios Phone' : 'Modas Sophie'} /></div>
             : <div className="appbar-title">{titleFor(location.pathname)}</div>}
           {place && (canSwitch
             ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>

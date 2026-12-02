@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
+import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
+import { isTechTheme } from '../lib/theme'
 import { branchKey, readJson, writeJson } from '../lib/storage'
 import { colorHex, colorLabel } from '../lib/colors'
 import { money, round2 } from '../lib/money'
@@ -115,7 +117,7 @@ export default function Pos() {
     <div className="pos">
       <section className="pos-catalog stack">
         <div className="pos-brand">
-          <img src={LOGO_SOPHIE_DATA_URI} alt="Modas Sophie" className="pos-logo" />
+          <img src={isTechTheme(business) ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI} alt={isTechTheme(business) ? 'Accesorios Phone' : 'Modas Sophie'} className="pos-logo" />
         </div>
         <div className="row row-search">
           <input className="search grow" autoFocus placeholder="Buscar por nombre o modelo" value={q}
