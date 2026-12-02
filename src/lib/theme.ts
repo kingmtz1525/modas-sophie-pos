@@ -9,10 +9,20 @@ export const logoForTheme = (tech: boolean) =>
 /** Logo del negocio: el de Accesorios Phone para el tema futurista, el de Modas Sophie para el resto. */
 export const businessLogo = (b: Business | null | undefined) => logoForTheme(isTechTheme(b))
 
-/** Tema futurista y elegante para cualquier negocio que no sea Modas Sophie
- * (cuyo color guardado es el fiusha #C81D66). El tema sigue al negocio activo. */
-export const isTechTheme = (b: Business | null | undefined) =>
-  !!b && b.accent_color.toLowerCase() !== '#c81d66'
+const normName = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Tema futurista y elegante para todo negocio que no sea Modas Sophie.
+ * Se decide por el nombre (y el slug) del negocio, NO por su color guardado:
+ * el fiusha guardado de Modas Sophie no es exactamente #C81D66, así que la
+ * comparación por color la clasificaba mal como futurista y los dos negocios
+ * terminaban con el mismo logo y el mismo tema. */
+export const isTechTheme = (b: Business | null | undefined) => {
+  if (!b) return false
+  if (normName(b.name) === 'modas sophie') return false
+  if (b.slug === 'modas-sophie') return false
+  return true
+}
 
 /** Último tema usado en este teléfono (no es por usuario: sobrevive al bloqueo
  * por inactividad y al cierre de sesión, para que el inicio de sesión muestre
