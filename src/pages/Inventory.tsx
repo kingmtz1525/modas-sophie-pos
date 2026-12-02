@@ -138,12 +138,12 @@ export default function Inventory() {
         <>
           <button className="link" onClick={() => setSelectedId(null)} style={{ alignSelf: 'flex-start' }}>‹ Volver a Inventario</button>
           <div className="card inv-head">
-            <span className="inv-photo"><Icon name={productIcon(selected.name)} size={26} /></span>
+            <span className="inv-photo"><Icon name={productIcon(selected.name)} size={22} /></span>
             <span className="grow">
               <h2>{selected.name}</h2>
               <p className="muted">{selected.rows.length} {selected.rows.length === 1 ? 'variante' : 'variantes'} · {selected.stock} piezas en total</p>
-              <p className="inv-price">{selected.priceMin === selected.priceMax ? money(selected.priceMin) : `${money(selected.priceMin)} – ${money(selected.priceMax)}`}</p>
             </span>
+            <span className="inv-price">{selected.priceMin === selected.priceMax ? money(selected.priceMin) : `${money(selected.priceMin)} – ${money(selected.priceMax)}`}</span>
           </div>
           <div className="inv-list">
             {selected.rows.map((r) => {
@@ -157,15 +157,17 @@ export default function Inventory() {
                   </span>
                   <span className="inv-side">
                     <span className="inv-price">{money(r.price)}</span>
-                    <span className={`stock-chip ${level}`}>
-                      {level === 'out' ? 'Sin existencias' : level === 'low' ? 'Existencia baja' : 'Disponible'}
-                    </span>
+                    {level !== 'ok' && (
+                      <span className={`stock-chip ${level}`}>
+                        {level === 'out' ? 'Sin existencias' : 'Existencia baja'}
+                      </span>
+                    )}
                   </span>
                   {isOwner && !sellMode && <span className="inv-chev" aria-hidden="true">›</span>}
                 </>
               )
               return selling
-                ? <div key={r.id} className="inv-row">{inner}<button type="button" className="btn btn-primary btn-sm" disabled={r.stock <= 0} onClick={() => addToSale(r)} aria-label={`Agregar ${r.name} ${r.detail} a la venta`}>Agregar</button></div>
+                ? <div key={r.id} className="inv-row">{inner}<button type="button" className="btn btn-primary btn-sm inv-add" disabled={r.stock <= 0} onClick={() => addToSale(r)} aria-label={`Agregar ${r.name} ${r.detail} a la venta`}>Agregar</button></div>
                 : <button key={r.id} className="inv-row" onClick={() => setAction(r)} aria-label={`Ajustar existencia de ${r.name} ${r.detail}`}>{inner}</button>
             })}
           </div>

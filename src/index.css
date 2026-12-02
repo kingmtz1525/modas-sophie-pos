@@ -338,17 +338,21 @@ button.inv-row:active { transform: scale(.995); }
 .stock-chip { font-size: .72rem; font-weight: 700; padding: .2rem .55rem; border-radius: 999px; white-space: nowrap; }
 .stock-chip.ok { background: #E6F2EC; color: #2E7D5B; }
 .stock-chip.low, .stock-chip.out { background: #FDECEA; color: #C0392B; }
-.inv-head { display: flex; gap: .8rem; align-items: center; }
-.inv-head h2 { margin: 0; }
-.inv-head p { margin: .15rem 0; }
+/* Encabezado del modelo: una fila horizontal compacta, no una tarjeta alta y centrada */
+.inv-head { display: flex; flex-direction: row; gap: .65rem; align-items: center; padding: .6rem .75rem; }
+.inv-head h2 { margin: 0; font-size: 1.05rem; }
+.inv-head p { margin: .1rem 0 0; font-size: .85rem; }
+.inv-head .inv-price { margin-left: auto; font-size: .95rem; }
 .inv-tools { gap: .45rem; }
 .inv-tools .search { border-radius: 12px; min-height: 40px; font-size: .92rem; }
 .inv-tools .cat-chip { min-height: 32px; padding: 0 .8rem; font-size: .85rem; }
 div.inv-row { cursor: default; }
 button.inv-row:hover { box-shadow: var(--shadow-lg); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 button.inv-row:active { transform: scale(.995); }
-.inv-stock { width: 48px; min-height: 48px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 12px; background: var(--tonal); }
-.inv-stock strong { display: block; font-size: 1.25rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.inv-stock { width: 44px; min-height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; text-align: center; border-radius: 10px; background: var(--tonal); }
+.inv-stock strong { display: block; font-size: 1.1rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.inv-row .inv-side .inv-price { font-size: .9rem; }
+.inv-add { min-height: 34px; padding: .25rem .85rem; font-size: .85rem; border-radius: 999px; box-shadow: none; }
 .inv-stock small { display: block; font-size: .66rem; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
 .inv-stock.ok { background: #E6F2EC; } .inv-stock.ok strong, .inv-stock.ok small { color: #2E7D5B; }
 .inv-stock.low { background: #FDECEA; } .inv-stock.low strong, .inv-stock.low small { color: #C0392B; }
