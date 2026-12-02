@@ -104,7 +104,8 @@ export default function Caja() {
           <div className="card">
             <h2>Caja abierta</h2>
             <p className="muted">Desde {dateTime(session.opened_at)} · Fondo inicial {money(session.opening_amount)}</p>
-            {summary && <Summary s={summary} showExpected={isOwner} />}
+            {summary && isOwner && <div className="caja-hero"><span>Efectivo esperado</span><strong>{money(summary.expected)}</strong></div>}
+            {summary && <Summary s={summary} showExpected={false} hideOpening />}
           </div>
           <form className="card stack" onSubmit={addMove}>
             <h2>Registrar movimiento de efectivo</h2>
@@ -135,14 +136,19 @@ export default function Caja() {
   )
 }
 
-function Summary({ s, showExpected }: { s: CashSummary; showExpected: boolean }) {
-  const rows: [string, number][] = [
-    ['Importe inicial', s.opening], ['Ventas', s.sales_total], ['  de las cuales a crédito', s.credit_given],
-    ['Ingresos', s.income], ['Egresos', s.expense], ['Retiros', s.withdrawal],
+function Summary({ s, showExpected, hideOpening }: { s: CashSummary; showExpected: boolean; hideOpening?: boolean }) {
+  const rows: [string, number, 'in' | 'out' | 'sub' | ''][] = [
+    ['Importe inicial', s.opening, ''],
+    ['Ventas', s.sales_total, 'in'],
+    ['de las cuales a crédito', s.credit_given, 'sub'],
+    ['Ingresos', s.income, 'in'],
+    ['Egresos', s.expense, 'out'],
+    ['Retiros', s.withdrawal, 'out'],
   ]
+  const shown = hideOpening ? rows.filter(([k]) => k !== 'Importe inicial') : rows
   return (
     <div className="caja-sum">
-      {rows.map(([k, v]) => <div key={k} className="caja-sum-row"><span>{k}</span><strong>{money(v)}</strong></div>)}
+      {shown.map(([k, v, tone]) => <div key={k} className={tone ? `caja-sum-row caja-sum-${tone}` : 'caja-sum-row'}><span>{k}</span><strong>{money(v)}</strong></div>)}
       {s.by_method.map((m) => <div key={m.method} className="caja-sum-row"><span>Cobrado en {m.method}</span><strong>{money(m.amount)}</strong></div>)}
       {showExpected && <div className="caja-sum-row caja-sum-total"><span>Efectivo esperado</span><strong>{money(s.expected)}</strong></div>}
       {s.counted != null && <div className="caja-sum-row caja-sum-total"><span>Efectivo contado</span><strong>{money(s.counted)}</strong></div>}

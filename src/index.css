@@ -26,12 +26,21 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
 /* Montos en la paleta boutique: verde salvia para lo positivo y terracota para alertas */
 .amt-ok { color: #2E7D5B; } .amt-bad { color: #C0392B; }
 /* Botones principales anchos y altos en Caja y Cambios */
-.caja-page .btn-primary, .exchange-page .btn-primary { min-height: 52px; border-radius: 14px; font-weight: 800; }
-/* Resumen de Caja: filas limpias con el efectivo esperado destacado en fiusha */
+.caja-page .btn-primary { min-height: 48px; border-radius: 14px; font-weight: 800; }
+.exchange-page .btn-primary { min-height: 52px; border-radius: 14px; font-weight: 800; }
+.caja-page.stack-lg { gap: .7rem; }
+/* Resumen de Caja: efectivo esperado en bloque destacado, filas compactas con color */
+.caja-hero { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; background: var(--summary-bg); border: 1px solid var(--summary-line); border-radius: 16px; padding: .7rem .9rem; }
+.caja-hero span { font-weight: 700; color: var(--muted); font-size: .9rem; }
+.caja-hero strong { font-size: 1.5rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .caja-sum { display: flex; flex-direction: column; }
-.caja-sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.caja-sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
 .caja-sum-row:last-child { border-bottom: 0; }
 .caja-sum-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.caja-sum-in strong { color: #2E7D5B; }
+.caja-sum-out strong { color: #C0392B; }
+.caja-sum-sub span { font-size: .85rem; color: var(--muted); padding-left: .8rem; }
+.caja-sum-sub strong { font-size: .9rem; color: var(--muted); font-weight: 700; }
 .caja-sum-total { font-weight: 700; }
 .caja-sum-total strong { color: var(--accent); }
 .caja-diff.ok { color: #2E7D5B; } .caja-diff.bad { color: #C0392B; }
