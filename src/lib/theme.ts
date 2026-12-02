@@ -1,6 +1,7 @@
 import type { Business } from '../types'
 import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
 import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
+import { LOGO_ACCESORIOS_ICON_DATA_URI } from '../assets/logoAccesoriosIcon'
 
 /** Logo según el tema: el de Accesorios Phone para el futurista, el de Modas Sophie para el boutique. */
 export const logoForTheme = (tech: boolean) =>
@@ -8,6 +9,12 @@ export const logoForTheme = (tech: boolean) =>
 
 /** Logo del negocio: el de Accesorios Phone para el tema futurista, el de Modas Sophie para el resto. */
 export const businessLogo = (b: Business | null | undefined) => logoForTheme(isTechTheme(b))
+
+/** Marca pequeña para el menú de negocios: solo el icono del teléfono para
+ * Accesorios Phone (sin el texto, que se repetiría con el nombre de la
+ * tarjeta) y el logo de Modas Sophie para el resto. */
+export const businessMark = (b: Business | null | undefined) =>
+  isTechTheme(b) ? LOGO_ACCESORIOS_ICON_DATA_URI : LOGO_SOPHIE_DATA_URI
 
 const normName = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()

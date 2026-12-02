@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
-import { isTechTheme, businessLogo, applyTheme, saveLastTheme } from '../lib/theme'
+import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -48,7 +48,7 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
                 <button key={b.id} className={active ? 'biz-item on' : 'biz-item'}
                   style={active ? { borderColor: b.accent_color } : undefined}
                   onClick={() => { selectWorkspace(b.id); if (n <= 1) onClose() }}>
-                  <img src={businessLogo(b)} alt={b.name} className="biz-logo" />
+                  <img src={businessMark(b)} alt={b.name} className="biz-logo" />
                   <span className="biz-main grow">
                     <strong>{b.name}</strong>
                     <small className="muted">{n === 1 ? '1 sucursal' : `${n} sucursales`}</small>
