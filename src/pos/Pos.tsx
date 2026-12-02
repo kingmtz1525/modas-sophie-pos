@@ -151,20 +151,21 @@ export default function Pos() {
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
         {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar un producto.</p>}
         {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
-        <div className="prod-grid">
+        <div className="prod-list">
           {shownGroups.map((g) => (
             <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>
               <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={26} /></span>
               <span className="prod-body">
                 <strong>{g.name}</strong>
-                <span className="prod-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `desde ${money(g.priceMin)}`}</span>
+                <small className="muted">{[catName(g.categoryId), `${g.variants.length} variante${g.variants.length === 1 ? '' : 's'}`, `${g.totalStock} disp.`].filter(Boolean).join(' · ')}</small>
                 {g.colors.length > 0 && (
                   <span className="prod-colors">
-                    {g.colors.slice(0, 5).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
-                    {g.colors.length > 5 && <small className="muted">+{g.colors.length - 5}</small>}
+                    {g.colors.slice(0, 8).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
+                    {g.colors.length > 8 && <small className="muted">+{g.colors.length - 8}</small>}
                   </span>
                 )}
               </span>
+              <span className="prod-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `desde ${money(g.priceMin)}`}</span>
             </button>
           ))}
         </div>
