@@ -16,6 +16,13 @@ interface VRow { sku: string; size: string; color: string; price: string; cost: 
 const NEW_CAT = '__new'
 const saveError = (e: unknown) =>
   e instanceof Error && /duplicate key|already exists/i.test(e.message) ? 'Ese SKU o nombre ya existe en este negocio' : errText(e)
+/** Si la migración 0006 aún no se aplicó en Supabase, el servidor no conoce la función de borrado: avisar con el paso a seguir. */
+const MIGRATION_MSG = 'Falta aplicar la actualización de la base de datos: en Supabase abre el Editor SQL, pega el archivo supabase/migrations/0006_delete_product_category.sql y ejecútalo, luego vuelve a intentar.'
+const deleteError = (e: unknown) => {
+  const m = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : ''
+  const code = e && typeof e === 'object' && 'code' in e ? String((e as { code: unknown }).code) : ''
+  return code === 'PGRST202' || /could not find the function/i.test(m) ? MIGRATION_MSG : errText(e)
+}
 const varLabel = (v: Var) => [v.size, v.color].filter(Boolean).join(' · ') || 'Única'
 const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
 const autoSku = (name: string, size: string, color: string) =>
@@ -240,7 +247,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   businessId: string; onClose: () => void; reload: () => Promise<void>
 }) {
   const { branch } = useAuth()
-  const { err, ok } = useUi()
+  const { err, ok, confirm } = useUi()
   const currentId = id
   const product = prods.find((p) => p.id === currentId) ?? null
   const [name, setName] = useState(product?.name ?? '')
@@ -313,6 +320,17 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       if (error) throw error
       ok('Producto actualizado'); await reload()
     } catch (e) { err(saveError(e)) } finally { setBusy(false) }
+  }
+
+  const deleteProduct = async () => {
+    if (!currentId) return
+    const label = name.trim() || product?.name || 'este producto'
+    if (!(await confirm(`¿Eliminar «${label}» para siempre? Se borran sus variantes, costos y existencias. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_product', { p_business: businessId, p_product: currentId })
+    setBusy(false)
+    if (error) return err(deleteError(error))
+    ok('Producto eliminado'); await reload(); onClose()
   }
 
   const addVariants = async () => {
@@ -405,6 +423,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 
       <div className="modal-foot product-foot">
         <Button onClick={currentId ? saveProduct : create} busy={busy}>Guardar producto</Button>
+        {currentId && <button type="button" className="link danger-link" disabled={busy} onClick={deleteProduct}>Eliminar producto</button>}
       </div>
 
       {variantsOpen && (
@@ -493,10 +512,18 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
 }
 
 function CategoriesModal({ cats, businessId, onClose, reload }: { cats: Cat[]; businessId: string; onClose: () => void; reload: () => Promise<void> }) {
-  const { err, ok } = useUi()
+  const { err, ok, confirm } = useUi()
   const [name, setName] = useState('')
   const [edits, setEdits] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const deleteCat = async (c: Cat) => {
+    if (!(await confirm(`¿Eliminar la categoría «${c.name}»? Solo se puede si ya no tiene productos. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_category', { p_business: businessId, p_category: c.id })
+    setBusy(false)
+    if (error) return err(deleteError(error))
+    ok('Categoría eliminada'); await reload()
+  }
   const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>, done: string) => {
     setBusy(true)
     const { error } = await fn()
@@ -522,6 +549,7 @@ function CategoriesModal({ cats, businessId, onClose, reload }: { cats: Cat[]; b
               <button className="link" disabled={busy} onClick={() => run(() => supabase.from('categories').update({ is_active: !c.is_active }).eq('id', c.id), c.is_active ? 'Categoría desactivada' : 'Categoría reactivada')}>
                 {c.is_active ? 'Desactivar' : 'Reactivar'}
               </button>
+              <button className="link danger-link" disabled={busy} onClick={() => deleteCat(c)}>Eliminar</button>
             </div>
           </div>
         ))}

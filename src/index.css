@@ -381,6 +381,8 @@ button.inv-row:active { transform: scale(.995); }
 .product-modal input, .product-modal select { min-height: 42px; font-size: .95rem; }
 .product-modal .row.between > .btn { min-height: 36px; padding: .3rem .9rem; font-size: .88rem; }
 .product-foot .btn-primary { min-height: 46px; font-size: .98rem; border-radius: 999px; box-shadow: none; }
+.product-foot .link { align-self: center; }
+.danger-link { color: var(--err); }
 
 /* Catálogo boutique en el POS: buscador, cápsulas por categoría y cuadrícula de prendas */
 .pos-brand { display: flex; justify-content: center; padding: .1rem 0 .2rem; }
