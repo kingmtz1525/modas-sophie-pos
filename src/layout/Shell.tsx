@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
+import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -93,9 +94,9 @@ export default function Shell() {
   const place = [business?.name, branch?.name].filter(Boolean).join(' · ')
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
 
-  useEffect(() => { // el color de la barra del teléfono sigue al negocio elegido
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', accent)
-  }, [accent])
+  useEffect(() => { // el color de la barra del teléfono sigue al fondo claro de la app
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#FAF6F2')
+  }, [])
   useEffect(() => { setDrawer(false) }, [location.pathname])
 
   // Contador de la pestaña Venta: artículos del carrito guardado (se actualiza al vender y al navegar)
@@ -133,8 +134,11 @@ export default function Shell() {
           if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
         }}>
         <div className="side-head">
-          <img src="/icon.svg" alt="" width="40" height="40" />
-          <div className="who"><strong>{profile?.full_name || 'Usuario'}</strong></div>
+          <img src={LOGO_SOPHIE_DATA_URI} className="side-logo" alt="Modas Sophie" />
+          <div className="who">
+            <strong>{profile?.full_name || 'Usuario'}</strong>
+            <span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span>
+          </div>
         </div>
         <nav>
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
@@ -161,7 +165,9 @@ export default function Shell() {
           {isHome
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
-          <div className="appbar-title">{isHome ? 'Inicio' : titleFor(location.pathname)}</div>
+          {isHome
+            ? <div className="appbar-title"><img src={LOGO_SOPHIE_DATA_URI} className="appbar-logo" alt="Modas Sophie" /></div>
+            : <div className="appbar-title">{titleFor(location.pathname)}</div>}
           {place && (canSwitch
             ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>
             : <div className="ws-chip static" title={place}><Icon name="store" size={16} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></div>)}

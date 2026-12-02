@@ -126,15 +126,15 @@ export default function Home() {
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className="dash-stats">
-                  <div className="dash-stat"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
+                  <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
                   <div className="dash-stat"><small>A crédito hoy</small><strong>{money(creditToday)}</strong><span>por cobrar de hoy</span></div>
                   <div className="dash-stat"><small>Por cobrar</small><strong>{money(creditsTotal)}</strong><span>{creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
-                  <div className="dash-stat"><small>Por reponer</small><strong>{lowCount}</strong><span>variante{lowCount === 1 ? '' : 's'} con stock bajo</span></div>
+                  <div className="dash-stat low"><small>Por reponer</small><strong>{lowCount}</strong><span>variante{lowCount === 1 ? '' : 's'} con stock bajo</span></div>
                 </div>
               </section>
 
-              <section className="card stack">
-                <div className="row between"><h2>Mi caja</h2><Link className="link" to="/caja">Ir a Caja</Link></div>
+              <section className="caja-block stack">
+                <div className="row between"><h2>Mi caja</h2></div>
                 {mySession ? (
                   <>
                     <p><span className="badge on">Abierta</span> · desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
@@ -151,6 +151,7 @@ export default function Home() {
                 {isOwner && otherSessions.length > 0 && (
                   <p className="muted">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
                 )}
+                <Link className="btn btn-primary" to="/caja">Ir a Caja</Link>
               </section>
 
               <section className="stack">
