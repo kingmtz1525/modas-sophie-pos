@@ -5,7 +5,8 @@ import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
 import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { productIcon } from '../lib/productIcon'
 import { MoveModal, type Row as StockRow } from './Inventory'
 
 interface Cat { id: string; name: string; is_active: boolean }
@@ -103,17 +104,19 @@ export default function Catalog() {
     <div className="stack-lg">
       <div className="row between">
         <h1>Productos e inventario · {business.name}</h1>
-        <div className="row">
-          <Link className="btn btn-ghost" to="/inventario">Historial de movimientos</Link>
+        <div className="row catalog-actions">
+          <Link className="btn btn-ghost" to="/inventario">Historial</Link>
           <Button variant="ghost" onClick={() => setCatsOpen(true)}>Categorías</Button>
           <Button onClick={() => setEditing('new')}>Nuevo producto</Button>
         </div>
       </div>
-      <p className="muted">Las existencias que ves son las de {branch ? <strong>{branch.name}</strong> : 'la sucursal elegida'}. Cambia de sucursal arriba para ver o cargar otra.</p>
+      <p className="muted">Existencias de {branch ? <strong>{branch.name}</strong> : 'la sucursal elegida'}.</p>
       <div className="row">
-        <input className="search" placeholder="Buscar por nombre, marca, modelo, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} /> Solo existencias bajas</label>
-        <label className="check"><input type="checkbox" checked={inactive} onChange={(e) => setInactive(e.target.checked)} /> Ver inactivos</label>
+        <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="cat-chips">
+        <button type="button" className={lowOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => setLowOnly(!lowOnly)}>Solo existencias bajas</button>
+        <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(!inactive)}>Ver inactivos</button>
       </div>
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{prods.length === 0 ? 'Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.' : 'Sin resultados.'}</p></div>
@@ -123,15 +126,19 @@ export default function Catalog() {
             const pv = vars.filter((v) => v.product_id === p.id && v.is_active)
             const prices = pv.map((v) => v.sale_price)
             const total = totalOf(p.id)
+            const catName = cats.find((c) => c.id === p.category_id)?.name
             return (
-              <button key={p.id} className="card card-btn" onClick={() => setEditing(p.id)}>
-                <div className="row between"><strong>{p.name}</strong>{!p.is_active && <span className="badge">Inactivo</span>}</div>
-                <small className="muted">{[p.brand, cats.find((c) => c.id === p.category_id)?.name].filter(Boolean).join(' · ') || 'Sin marca ni categoría'}</small>
-                <small>{pv.length} variante(s){prices.length ? ` · ${money(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? ` – ${money(Math.max(...prices))}` : ''}` : ''}</small>
-                <div className="row between">
-                  <span className="big">{total}</span>
+              <button key={p.id} className="card card-btn prod-row" onClick={() => setEditing(p.id)}>
+                <span className="prod-photo"><Icon name={productIcon(p.name, catName)} size={26} /></span>
+                <span className="prod-body">
+                  <strong>{p.name}{!p.is_active && ' · Inactivo'}</strong>
+                  <small className="muted">{[p.brand, catName].filter(Boolean).join(' · ') || 'Sin marca ni categoría'}</small>
+                  <small>{pv.length} variante(s){prices.length ? ` · ${money(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? ` – ${money(Math.max(...prices))}` : ''}` : ''}</small>
+                </span>
+                <span className="prod-stock">
+                  <strong className="big">{total}</strong>
                   <span className={isLow(p.id) ? 'chip' : 'chip on'} style={isLow(p.id) ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>{isLow(p.id) ? 'Hay existencias bajas' : 'En existencia'}</span>
-                </div>
+                </span>
               </button>
             )
           })}
@@ -365,8 +372,10 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
     <Modal title={currentId ? 'Producto' : 'Nuevo producto'} onClose={onClose}>
       <div className="stack-lg product-modal">
         <div className="stack">
-          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!currentId} /></Field>
-          {categoryField}
+          <div className="row row-2">
+            <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!currentId} /></Field>
+            <div className="stack cat-col">{categoryField}</div>
+          </div>
           {!currentId && (
             <>
               <div className="row row-2">

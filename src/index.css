@@ -255,7 +255,7 @@ html { scroll-padding-bottom: 1rem; }
 /* Pie fijo de la ventana: el botón principal siempre visible, sin importar cuánto se baje */
 .modal-foot { position: sticky; bottom: 0; z-index: 2; background: #fff; border-top: 1px solid var(--line); margin: .6rem -1.1rem calc(-1.25rem - env(safe-area-inset-bottom)); padding: .65rem 1.1rem calc(.85rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .4rem; }
 .modal-foot .btn { width: 100%; min-height: 48px; font-size: 1rem; }
-.modal-foot .btn-primary { min-height: 52px; font-size: 1.05rem; font-weight: 800; border-radius: 14px; box-shadow: 0 10px 22px rgba(200, 29, 102, .32); }
+.modal-foot .btn-primary { min-height: 48px; font-size: 1rem; font-weight: 800; border-radius: 14px; box-shadow: 0 10px 22px rgba(200, 29, 102, .32); }
 /* El botón principal de cada ventana ocupa todo el ancho, como en un POS */
 .modal-body .stack > .btn-primary, .modal-body .stack-lg > .btn-primary { width: 100%; }
 @media (max-width: 480px) { .modal-foot { margin-left: -1rem; margin-right: -1rem; padding-left: 1rem; padding-right: 1rem; } }
@@ -389,7 +389,13 @@ button.inv-row:active { transform: scale(.995); }
 .product-modal .stack { gap: .65rem; }
 .product-modal input, .product-modal select { min-height: 42px; font-size: .95rem; }
 .product-modal .row.between > .btn { min-height: 36px; padding: .3rem .9rem; font-size: .88rem; }
-.product-foot .btn-primary { min-height: 46px; font-size: .98rem; border-radius: 999px; box-shadow: none; }
+.product-foot .btn-primary { min-height: 44px; font-size: .95rem; border-radius: 999px; box-shadow: none; }
+/* Catálogo: acciones y tarjetas de producto compactas, en fila */
+.catalog-actions .btn { min-height: 36px; padding: .3rem .85rem; font-size: .85rem; }
+.card.prod-row { flex-direction: row; align-items: center; gap: .7rem; padding: .6rem .75rem; }
+.prod-stock { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; flex-shrink: 0; }
+.prod-stock .big { line-height: 1; }
+.row-2 > .cat-col { flex: 1 1 0; min-width: 0; }
 .product-foot .link { align-self: center; }
 .danger-link { color: var(--err); }
 
