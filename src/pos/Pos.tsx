@@ -22,6 +22,8 @@ export default function Pos() {
   const [quick, setQuick] = useState(false)
   const [paying, setPaying] = useState(false)
   const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null } | null>(null)
+  // Descuento por línea: solo se abre el campo de la línea que se toca, el resto del carrito queda en una sola fila por producto
+  const [discId, setDiscId] = useState<string | null>(null)
 
   const results = useMemo(() => {
     const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -117,18 +119,22 @@ export default function Pos() {
             const st = l.variantId ? data.stock[l.variantId] ?? 0 : null
             return (
               <div key={l.id} className="line">
-                <div className="row between"><strong>{l.description}</strong><button className="icon-btn" aria-label="Quitar" onClick={() => setCart((c) => ({ ...c, lines: c.lines.filter((x) => x.id !== l.id) }))}>✕</button></div>
-                <div className="row between">
+                <div className="line-main">
                   <div className="qty">
                     <button onClick={() => patch(l.id, { qty: Math.max(1, l.qty - 1) })} aria-label="Menos">−</button>
                     <input inputMode="numeric" value={l.qty} onChange={(e) => patch(l.id, { qty: Math.max(1, Math.min(100000, Number(e.target.value.replace(/\D/g, '')) || 1)) })} aria-label="Cantidad" />
                     <button onClick={() => patch(l.id, { qty: l.qty + 1 })} aria-label="Más">+</button>
                   </div>
-                  <span>{money(l.unitPrice)} c/u · <strong>{money(l.qty * l.unitPrice - l.discount)}</strong></span>
+                  <span className="line-info">
+                    <strong>{l.description}</strong>
+                    <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : 'descuento'}</button></>}</small>
+                    {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
+                  </span>
+                  <span className="line-total"><strong>{money(l.qty * l.unitPrice - l.discount)}</strong></span>
+                  <button type="button" className="line-x" aria-label="Quitar" onClick={() => setCart((c) => ({ ...c, lines: c.lines.filter((x) => x.id !== l.id) }))}>✕</button>
                 </div>
-                {st !== null && l.qty > st && <small className="bad">Solo hay {st} disponibles en esta sucursal</small>}
-                {canDiscount && (
-                  <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0"
+                {discId === l.id && canDiscount && (
+                  <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0" autoFocus
                     onChange={(e) => patch(l.id, { discount: Math.min(l.qty * l.unitPrice, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) })} /></label>
                 )}
               </div>
