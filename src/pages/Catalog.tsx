@@ -345,7 +345,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 
   return (
     <Modal title={currentId ? 'Producto' : 'Nuevo producto'} onClose={onClose}>
-      <div className="stack-lg">
+      <div className="stack-lg product-modal">
         <div className="stack">
           <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!currentId} /></Field>
           {categoryField}
@@ -367,7 +367,6 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
               </button>
               <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
               {more && moreFields}
-              <Button onClick={create} busy={busy}>Guardar producto</Button>
               <p className="muted">{hasVariants ? 'Se guarda el producto con todas sus variantes.' : 'Sin variantes se guarda solo este producto. Si lo necesitas, agrega variantes después.'}</p>
             </>
           )}
@@ -376,7 +375,6 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
               <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
               {more && moreFields}
               <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Producto activo (visible para vender)</label>
-              <Button onClick={saveProduct} busy={busy}>Guardar producto</Button>
             </>
           )}
         </div>
@@ -386,13 +384,12 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
             <div className="row between"><h3>Variantes y stock</h3><Button variant="ghost" onClick={() => { setRows([]); setVariantsOpen(true) }}>Agregar variantes</Button></div>
             {myVars.length === 0 && <p className="muted">Sin variantes todavía. Un producto no se puede vender hasta tener al menos una.</p>}
             {myVars.map((v) => {
-              const c = costs[v.id]
               const have = stock[v.id] ?? 0
               return (
                 <div key={v.id} className="var-row">
                   <span className="var-main">
-                    <strong>{varLabel(v)}{!v.is_active && ' · Inactiva'}</strong>
-                    <small>Venta {money(v.sale_price)} · Compra {c === undefined ? 'sin definir' : money(c)}{c !== undefined && v.sale_price > 0 ? ` · Margen ${Math.round(((v.sale_price - c) / v.sale_price) * 100)}%` : ''} · SKU {v.sku}</small>
+                    <span className="row between"><strong>{varLabel(v)}{!v.is_active && ' · Inactiva'}</strong><strong className="var-price">{money(v.sale_price)}</strong></span>
+                    <small>SKU {v.sku}</small>
                     <small>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> (mín. {v.min_stock})</small>
                   </span>
                   <span className="var-actions">
@@ -404,6 +401,10 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
             })}
           </section>
         )}
+      </div>
+
+      <div className="modal-foot product-foot">
+        <Button onClick={currentId ? saveProduct : create} busy={busy}>Guardar producto</Button>
       </div>
 
       {variantsOpen && (
