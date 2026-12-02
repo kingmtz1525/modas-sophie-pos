@@ -20,7 +20,7 @@ const todayLabel = () => new Date().toLocaleDateString('es-MX', { weekday: 'long
 
 /** Inicio ya no repite el menú lateral: es un tablero con lo importante de hoy, según quién lo ve. */
 export default function Home() {
-  const { profile, isOwner, business, branch, branches, canDiscount, canCollectPayments } = useAuth()
+  const { profile, isOwner, business, branch, branches } = useAuth()
   const noAccess = !isOwner && branches.length === 0
   const items = visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges })
   const first = (profile?.full_name || '').split(' ')[0]
@@ -100,12 +100,7 @@ export default function Home() {
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
         {!noAccess && branch && <span>{branch.name}</span>}
-        {!isOwner && !noAccess && (
-          <div className="chips">
-            <span className={canDiscount ? 'chip on' : 'chip'}>Descuentos {canDiscount ? 'sí' : 'no'}</span>
-            <span className={canCollectPayments ? 'chip on' : 'chip'}>Abonos {canCollectPayments ? 'sí' : 'no'}</span>
-          </div>
-        )}
+        {!noAccess && <Link className="hero-cta ghost" to={stockLink}><Icon name="tag" size={20} /> Ver catálogo</Link>}
         {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
       </div>
 

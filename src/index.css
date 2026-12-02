@@ -124,7 +124,6 @@ details > summary { cursor: pointer; list-style: none; } details > summary::-web
 .assign summary { overflow-wrap: break-word; }
 .assign pre { max-width: 100%; overflow: auto; background: #fff; border-radius: 8px; padding: .6rem; }
 .badge { font-size: .78rem; font-weight: 700; padding: .2rem .65rem; border-radius: 999px; background: var(--tonal); color: var(--ink); flex-shrink: 0; white-space: nowrap; } .badge.on { background: #E6F2EC; color: #2E7D5B; } .badge.warn { background: #FDECEA; color: #C0392B; }
-.chips { list-style: none; display: flex; gap: .4rem; padding: 0; margin: .5rem 0 0; flex-wrap: wrap; }
 .chip { font-size: .87rem; font-weight: 700; padding: .3rem .75rem; border-radius: 999px; background: var(--tonal); color: var(--ink); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .chip.on { background: #dcfce7; color: var(--ok); }
 .alert { padding: .65rem .85rem; border-radius: 12px; font-size: .95rem; overflow-wrap: break-word; border: 1px solid transparent; } .alert-err { background: #fde7e5; color: var(--err); border-color: #f5c6c2; } .alert-warn { background: #FDECEA; color: #C0392B; border-color: #F5C6C2; } .alert-ok { background: #E6F2EC; color: #2E7D5B; border-color: #b7e8c8; }
 hr { border: 0; border-top: 1px solid var(--line); margin: .5rem 0; width: 100%; }
@@ -198,10 +197,10 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 /* Inicio por secciones */
 .hero { background: var(--hero-bg); color: #fff; border-radius: 18px; padding: 1.1rem 1.2rem 1rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow-lg); min-width: 0; }
 .hero strong { font-family: 'Fraunces', Georgia, serif; font-size: clamp(1.5rem, 7vw, 1.8rem); font-weight: 600; letter-spacing: 0; line-height: 1.15; overflow-wrap: break-word; } .hero small, .hero span { opacity: .95; font-size: .95rem; font-weight: 500; }
-.hero .chip { background: rgba(255, 255, 255, .2); color: #fff; font-size: .8rem; padding: .25rem .6rem; } .hero .chip.on { background: rgba(255, 255, 255, .92); color: var(--ok); }
 /* Acción principal del POS: vender en un toque, sin buscar la tarjeta entre las demás */
 .hero-cta { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 52px; border-radius: 999px; background: #fff; color: var(--accent); font-weight: 800; font-size: 1.02rem; text-decoration: none; margin-top: .6rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .22); }
 .hero-cta:active { transform: scale(.98); }
+.hero-cta.ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255, 255, 255, .75); box-shadow: none; margin-top: .3rem; }
 /* Atajos rápidos (montos de apertura de caja, etc.): un toque en vez de teclear */
 .quick-chips { display: flex; gap: .4rem; flex-wrap: wrap; }
 .quick-chip { min-height: 38px; padding: 0 .95rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font-weight: 600; font-size: .95rem; cursor: pointer; color: var(--ink); }
