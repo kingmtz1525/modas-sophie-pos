@@ -39,6 +39,7 @@ const ICONS: Record<string, string> = {
   store: 'M4 9l1-5h14l1 5M4 9h16v11H4zM9 20v-6h6v6',
   chevron: 'M9 6l6 6-6 6',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  shirt: 'M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z',
   wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof ICONS | string; size?: number }) {

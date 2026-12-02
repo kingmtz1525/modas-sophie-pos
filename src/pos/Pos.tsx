@@ -2,23 +2,32 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { branchKey, readJson, writeJson } from '../lib/storage'
+import { colorHex, colorLabel } from '../lib/colors'
 import { money, round2 } from '../lib/money'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
 
 const newCart = (): Cart => ({ lines: [], customerId: null, note: '', discount: 0, key: crypto.randomUUID() })
 
+/** Un producto con todas sus variantes, para la cuadrícula del catálogo de venta. */
+interface ProdGroup {
+  id: string; name: string; brand: string; categoryId: string | null
+  variants: VariantRow[]; priceMin: number; priceMax: number; colors: string[]; totalStock: number
+}
+
 export default function Pos() {
   const { profile, branch, canDiscount } = useAuth()
   const data = usePosData()
-  const { err } = useUi()
+  const { err, ok } = useUi()
   const cartKey = profile && branch ? branchKey(profile.id, branch.id, 'cart') : null
   // El carrito vive por empleado y sucursal; sobrevive a bloqueos y recargas, y se borra al cambiar de sucursal o cerrar sesión.
   const [cart, setCart] = useState<Cart>(() => (cartKey && readJson<Cart>(cartKey)) || newCart())
   useEffect(() => { if (cartKey) writeJson(cartKey, cart); window.dispatchEvent(new Event('pos-cart-changed')) }, [cart, cartKey])
   const [q, setQ] = useState('')
+  const [cat, setCat] = useState('') // '' = todas las categorías
+  const [pick, setPick] = useState<ProdGroup | null>(null)
   const [quick, setQuick] = useState(false)
   const [paying, setPaying] = useState(false)
   const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null } | null>(null)
@@ -30,11 +39,35 @@ export default function Pos() {
     if (tokens.length === 0) return []
     return data.rows.filter((r) => tokens.every((t) => r.haystack.includes(t))).slice(0, 30)
   }, [q, data.rows])
-  // Sin buscar nada, muestra los primeros productos con existencias para vender en un toque
-  const suggested = useMemo(() => {
-    const inStock = data.rows.filter((r) => (data.stock[r.id] ?? 0) > 0)
-    return (inStock.length > 0 ? inStock : data.rows).slice(0, 8)
-  }, [data.rows, data.stock])
+  // Catálogo agrupado por prenda: una tarjeta por producto con sus colores y su precio
+  const groups = useMemo(() => {
+    const byId = new Map(data.products.map((p) => [p.id, p]))
+    const map = new Map<string, ProdGroup>()
+    for (const r of data.rows) {
+      const p = byId.get(r.product_id)
+      if (!p) continue
+      let g = map.get(p.id)
+      if (!g) { g = { id: p.id, name: p.name, brand: p.brand, categoryId: p.category_id, variants: [], priceMin: Number.POSITIVE_INFINITY, priceMax: 0, colors: [], totalStock: 0 }; map.set(p.id, g) }
+      g.variants.push(r)
+      g.priceMin = Math.min(g.priceMin, r.sale_price)
+      g.priceMax = Math.max(g.priceMax, r.sale_price)
+    }
+    for (const g of map.values()) {
+      if (g.priceMin === Number.POSITIVE_INFINITY) g.priceMin = 0
+      const withStock = g.variants.filter((v) => (data.stock[v.id] ?? 0) > 0)
+      const pool = withStock.length > 0 ? withStock : g.variants
+      g.colors = [...new Set(pool.map((v) => v.color).filter(Boolean))]
+      g.totalStock = g.variants.reduce((s, v) => s + (data.stock[v.id] ?? 0), 0)
+      g.variants.sort((a, b) => a.label.localeCompare(b.label))
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [data.rows, data.products, data.stock])
+  const shownGroups = useMemo(() => {
+    const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    return groups.filter((g) => (!cat || g.categoryId === cat)
+      && tokens.every((t) => g.variants.some((r) => r.haystack.includes(t))))
+  }, [groups, q, cat])
+  const cats = useMemo(() => data.categories.filter((c) => groups.some((g) => g.categoryId === c.id)), [data.categories, groups])
 
   const add = (v: VariantRow) => {
     setCart((c) => {
@@ -71,38 +104,36 @@ export default function Pos() {
     <div className="pos">
       <section className="pos-catalog stack">
         <div className="row">
-          <input className="search grow" autoFocus placeholder="Buscar por nombre, SKU, marca o modelo (o escanea el código)" value={q}
+          <input className="search grow" autoFocus placeholder="Buscar por nombre o modelo" value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
-          <Button onClick={() => setQuick(true)}>Venta rápida</Button>
+          <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
-        {q.trim() && results.length === 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
-        {!q.trim() && data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {!q.trim() && suggested.length > 0 && (
-          <>
-            <p className="suggest-title">Toca un producto para agregarlo</p>
-            <div className="results">
-              {suggested.map((r) => {
-                const st = data.stock[r.id] ?? 0
-                return (
-                  <button key={r.id} className="result" onClick={() => { add(r); setQ('') }}>
-                    <span><strong>{r.label}</strong><br /><small className="muted">{r.sku}{r.brand ? ` · ${r.brand}` : ''}</small></span>
-                    <span className="right"><strong>{money(r.sale_price)}</strong><br /><small className={st <= 0 ? 'bad' : st <= r.min_stock ? 'warn' : 'muted'}>{st} disp.</small></span>
-                  </button>
-                )
-              })}
-            </div>
-          </>
+        {cats.length > 0 && (
+          <div className="cat-chips">
+            <button type="button" className={cat === '' ? 'cat-chip on' : 'cat-chip'} onClick={() => setCat('')}>Todo</button>
+            {cats.map((c) => (
+              <button key={c.id} type="button" className={cat === c.id ? 'cat-chip on' : 'cat-chip'} onClick={() => setCat(c.id)}>{c.name}</button>
+            ))}
+          </div>
         )}
-        <div className="results">
-          {results.map((r) => {
-            const st = data.stock[r.id] ?? 0
-            return (
-              <button key={r.id} className="result" onClick={() => { add(r); setQ('') }}>
-                <span><strong>{r.label}</strong><br /><small className="muted">{r.sku}{r.brand ? ` · ${r.brand}` : ''}</small></span>
-                <span className="right"><strong>{money(r.sale_price)}</strong><br /><small className={st <= 0 ? 'bad' : st <= r.min_stock ? 'warn' : 'muted'}>{st} disp.</small></span>
-              </button>
-            )
-          })}
+        {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
+        {shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
+        <div className="prod-grid">
+          {shownGroups.map((g) => (
+            <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>
+              <span className="prod-photo"><Icon name="shirt" size={44} /></span>
+              <span className="prod-body">
+                <strong>{g.name}</strong>
+                <span className="prod-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `desde ${money(g.priceMin)}`}</span>
+                {g.colors.length > 0 && (
+                  <span className="prod-colors">
+                    {g.colors.slice(0, 5).map((c) => <span key={c} className="color-dot" style={{ background: colorHex(c) }} title={colorLabel(c)} />)}
+                    {g.colors.length > 5 && <small className="muted">+{g.colors.length - 5}</small>}
+                  </span>
+                )}
+              </span>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -149,6 +180,10 @@ export default function Pos() {
         <Button disabled={cart.lines.length === 0 || total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>Cobrar {money(total)}</Button>
       </aside>
 
+      {pick && (
+        <ProductSheet key={pick.id} group={pick} stock={data.stock} onClose={() => setPick(null)}
+          onAdd={(v) => { add(v); ok(`${v.label} agregada a la venta`); setPick(null) }} />
+      )}
       {quick && <QuickModal onClose={() => setQuick(false)} onAdd={(line) => { setCart((c) => ({ ...c, lines: [...c.lines, line] })); setQuick(false) }} />}
       {paying && data.session && (
         <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id}
@@ -161,6 +196,72 @@ export default function Pos() {
       )}
       {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} onClose={() => setTicket(null)} />}
     </div>
+  )
+}
+
+/** Panel inferior para elegir color y talla de una prenda y agregarla a la venta. */
+function ProductSheet({ group, stock, onClose, onAdd }: {
+  group: ProdGroup; stock: Record<string, number>; onClose: () => void; onAdd: (v: VariantRow) => void
+}) {
+  const colors = useMemo(() => {
+    const withStock = group.variants.filter((v) => v.color && (stock[v.id] ?? 0) > 0)
+    const pool = withStock.length > 0 ? withStock : group.variants.filter((v) => v.color)
+    return [...new Set(pool.map((v) => v.color))]
+  }, [group, stock])
+  const [color, setColor] = useState(colors[0] ?? '')
+  const sizes = useMemo(() => group.variants.filter((v) => !color || v.color === color), [group, color])
+  const [sizeId, setSizeId] = useState<string | null>(null)
+  useEffect(() => {
+    const first = sizes.find((v) => (stock[v.id] ?? 0) > 0) ?? sizes[0] ?? null
+    setSizeId(first?.id ?? null)
+  }, [color, sizes, stock])
+  const selected = sizes.find((v) => v.id === sizeId) ?? null
+  const price = selected?.sale_price ?? group.priceMin
+  const selectedStock = selected ? stock[selected.id] ?? 0 : 0
+  return (
+    <Modal title={group.name} onClose={onClose}>
+      <div className="stack">
+        <div className="sheet-prod">
+          <span className="prod-photo prod-photo-sm"><Icon name="shirt" size={28} /></span>
+          <span className="grow">
+            <strong>{group.name}</strong>
+            {group.brand && <><br /><small className="muted">{group.brand}</small></>}
+          </span>
+          <strong className="sheet-price">{money(price)}</strong>
+        </div>
+        {colors.length > 0 && (
+          <>
+            <h3>Color</h3>
+            <div className="color-opts">
+              {colors.map((c) => (
+                <button key={c} type="button" className={c === color ? 'color-opt on' : 'color-opt'} onClick={() => setColor(c)}>
+                  <span className="color-dot lg" style={{ background: colorHex(c) }} />
+                  {colorLabel(c)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <h3>Talla</h3>
+        <div className="size-opts">
+          {sizes.map((v) => {
+            const st = stock[v.id] ?? 0
+            return (
+              <button key={v.id} type="button" className={v.id === sizeId ? 'size-opt on' : 'size-opt'} disabled={st <= 0} onClick={() => setSizeId(v.id)}>
+                <strong>{v.size || 'Única'}</strong>
+                <small>{st <= 0 ? 'Agotado' : `${st} disp.`}</small>
+              </button>
+            )
+          })}
+        </div>
+        {group.totalStock <= 0 && <p className="muted">Sin existencias de este producto en esta sucursal.</p>}
+      </div>
+      <div className="modal-foot">
+        <Button disabled={!selected || selectedStock <= 0} onClick={() => { if (selected) onAdd(selected) }}>
+          Agregar a la venta · {money(price)}
+        </Button>
+      </div>
+    </Modal>
   )
 }
 
