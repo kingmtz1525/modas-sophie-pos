@@ -6,7 +6,7 @@ import { branchKey, readJson } from '../lib/storage'
 import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
 import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
 import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
-import { isTechTheme } from '../lib/theme'
+import { isTechTheme, applyTheme, saveLastTheme } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void) {
@@ -99,10 +99,9 @@ export default function Shell() {
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
 
   useEffect(() => { // el tema y el color de la barra del teléfono siguen al negocio activo
-    const el = document.documentElement
-    el.dataset.theme = techTheme ? 'tech' : 'boutique'
-    el.style.setProperty('--accent', techTheme ? (business?.accent_color || '#2563EB') : '#C81D66')
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', techTheme ? '#EDF1F7' : '#FAF6F2')
+    const accent = techTheme ? (business?.accent_color || '#2563EB') : '#C81D66'
+    applyTheme(techTheme, accent)
+    saveLastTheme(techTheme, accent) // el inicio de sesión recordará este negocio
   }, [business, techTheme])
   useEffect(() => { setDrawer(false) }, [location.pathname])
 
