@@ -4,6 +4,8 @@ import { useAuth } from '../auth/AuthProvider'
 import { branchKey, readJson, writeJson } from '../lib/storage'
 import { businessLogo } from '../lib/theme'
 import { colorHex, colorLabel } from '../lib/colors'
+import { norm } from '../lib/fetchAll'
+import { productIcon } from '../lib/productIcon'
 import { money, round2 } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
@@ -44,10 +46,14 @@ export default function Pos() {
   }, [data.methods, payMethod])
 
   const results = useMemo(() => {
-    const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const tokens = norm(q).split(/\s+/).filter(Boolean)
     if (tokens.length === 0) return []
     return data.rows.filter((r) => tokens.every((t) => r.haystack.includes(t))).slice(0, 30)
   }, [q, data.rows])
+  const catName = useMemo(() => {
+    const m = new Map(data.categories.map((c) => [c.id, c.name]))
+    return (id: string | null) => (id ? m.get(id) ?? '' : '')
+  }, [data.categories])
   // Catálogo agrupado por prenda: una tarjeta por producto con sus colores y su precio
   const groups = useMemo(() => {
     const byId = new Map(data.products.map((p) => [p.id, p]))
@@ -72,9 +78,10 @@ export default function Pos() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
   }, [data.rows, data.products, data.stock])
   const shownGroups = useMemo(() => {
-    const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+    const tokens = norm(q).split(/\s+/).filter(Boolean)
+    // Solo se muestra el producto cuando UNA variante coincide con toda la búsqueda (no pedazos sueltos de varias variantes)
     return groups.filter((g) => (!cat || g.categoryId === cat)
-      && tokens.every((t) => g.variants.some((r) => r.haystack.includes(t))))
+      && g.variants.some((r) => tokens.every((t) => r.haystack.includes(t))))
   }, [groups, q, cat])
   const cats = useMemo(() => data.categories.filter((c) => groups.some((g) => g.categoryId === c.id)), [data.categories, groups])
 
@@ -87,7 +94,7 @@ export default function Pos() {
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
-    const exact = data.rows.find((r) => r.sku.toLowerCase() === q.trim().toLowerCase()) // lector de código: escribe el SKU y Enter
+    const exact = data.rows.find((r) => norm(r.sku) === norm(q.trim())) // lector de código: escribe el SKU y Enter
     const pick = exact ?? (results.length === 1 ? results[0] : null)
     if (pick) { add(pick); setQ('') } else if (results.length === 0 && q.trim()) err('No se encontró ese producto')
   }
@@ -118,7 +125,7 @@ export default function Pos() {
           <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
         </div>
         <div className="row row-search">
-          <input className="search grow" autoFocus placeholder="Buscar por nombre o modelo" value={q}
+          <input className="search grow" autoFocus placeholder="Buscar producto" value={q}
             onChange={(e) => setQ(e.target.value)} onKeyDown={onSearchKey} />
           <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
@@ -135,7 +142,7 @@ export default function Pos() {
         <div className="prod-grid">
           {shownGroups.map((g) => (
             <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>
-              <span className="prod-photo"><Icon name="shirt" size={44} /></span>
+              <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={34} /></span>
               <span className="prod-body">
                 <strong>{g.name}</strong>
                 <span className="prod-price">{g.priceMin === g.priceMax ? money(g.priceMin) : `desde ${money(g.priceMin)}`}</span>
@@ -182,7 +189,7 @@ export default function Pos() {
             const detail = parts.length >= 2 ? parts.slice(1).join(' · ') : ''
             return (
               <div key={l.id} className="cart-line">
-                <span className="cart-photo"><Icon name="shirt" size={26} /></span>
+                <span className="cart-photo"><Icon name={productIcon(name)} size={26} /></span>
                 <span className="cart-info">
                   <strong>{name}</strong>
                   {detail && <small className="muted">{detail}</small>}
@@ -227,7 +234,7 @@ export default function Pos() {
       </aside>
 
       {pick && (
-        <ProductSheet key={pick.id} group={pick} stock={data.stock} onClose={() => setPick(null)}
+        <ProductSheet key={pick.id} group={pick} categoryName={catName(pick.categoryId)} stock={data.stock} onClose={() => setPick(null)}
           onAdd={(v) => { add(v); ok(`${v.label} agregada a la venta`); setPick(null) }} />
       )}
       {quick && <QuickModal onClose={() => setQuick(false)} onAdd={(line) => { setCart((c) => ({ ...c, lines: [...c.lines, line] })); setQuick(false) }} />}
@@ -246,8 +253,8 @@ export default function Pos() {
 }
 
 /** Panel inferior para elegir color y talla de una prenda y agregarla a la venta. */
-function ProductSheet({ group, stock, onClose, onAdd }: {
-  group: ProdGroup; stock: Record<string, number>; onClose: () => void; onAdd: (v: VariantRow) => void
+function ProductSheet({ group, categoryName, stock, onClose, onAdd }: {
+  group: ProdGroup; categoryName: string; stock: Record<string, number>; onClose: () => void; onAdd: (v: VariantRow) => void
 }) {
   const colors = useMemo(() => {
     const withStock = group.variants.filter((v) => v.color && (stock[v.id] ?? 0) > 0)
@@ -268,7 +275,7 @@ function ProductSheet({ group, stock, onClose, onAdd }: {
     <Modal title={group.name} onClose={onClose}>
       <div className="stack">
         <div className="sheet-prod">
-          <span className="prod-photo prod-photo-sm"><Icon name="shirt" size={28} /></span>
+          <span className="prod-photo prod-photo-sm"><Icon name={productIcon(group.name, categoryName)} size={28} /></span>
           <span className="grow">
             <strong>{group.name}</strong>
             {group.brand && <><br /><small className="muted">{group.brand}</small></>}

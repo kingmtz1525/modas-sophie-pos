@@ -6,6 +6,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { colorHex, colorLabel } from '../lib/colors'
+import { productIcon } from '../lib/productIcon'
 
 interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; sale_price: number; is_active: boolean }
 interface P { id: string; name: string }
@@ -109,7 +110,7 @@ export default function Inventory() {
         <>
           <button className="link" onClick={() => setSelectedId(null)} style={{ alignSelf: 'flex-start' }}>‹ Volver a Inventario</button>
           <div className="card inv-head">
-            <span className="inv-photo"><Icon name="shirt" size={26} /></span>
+            <span className="inv-photo"><Icon name={productIcon(selected.name)} size={26} /></span>
             <span className="grow">
               <h2>{selected.name}</h2>
               <p className="muted">{selected.rows.length} {selected.rows.length === 1 ? 'variante' : 'variantes'} · {selected.stock} piezas en total</p>
@@ -162,7 +163,7 @@ export default function Inventory() {
             <div className="inv-list">
               {shownGroups.map((g) => (
                 <button key={g.id} className="inv-row" onClick={() => setSelectedId(g.id)} aria-label={`Ver variantes de ${g.name}`}>
-                  <span className="inv-photo"><Icon name="shirt" size={26} /></span>
+                  <span className="inv-photo"><Icon name={productIcon(g.name)} size={26} /></span>
                   <span className="inv-main">
                     <strong>{g.name}</strong>
                     <small className="inv-break">

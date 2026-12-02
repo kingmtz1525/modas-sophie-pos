@@ -43,6 +43,17 @@ const ICONS: Record<string, string> = {
   chevron: 'M9 6l6 6-6 6',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   shirt: 'M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z',
+  pants: 'M5 3h14l-1 18h-4.5L12 12l-1.5 9H6zM5 6.5h14',
+  dress: 'M9 3h6l1 5 3.5 13h-15L8 8zM7.5 13h9',
+  skirt: 'M8 3h8l3 18H5zM8 6.5h8',
+  shoes: 'M3 18v-3l3-5 4 2 3.5-4 2.5 3 5-1 1 4v4z',
+  plug: 'M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-10 0zM12 17v5',
+  cable: 'M7 2h4v5H7zM9 7v3a6 6 0 0 0 6 6h1M16 16h4v5h-4z',
+  headphones: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v5H4zM17 14h3v5h-3z',
+  'phone-case': 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2',
+  speaker: 'M4 9.5v5h3.5L12 19V5L7.5 9.5zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11',
+  battery: 'M2 8h16v8H2zM22 11v2M6 11v2M10 11v2',
+  watch: 'M9 2h6M9 22h6M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 10v2l1.5 1',
   wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof ICONS | string; size?: number }) {

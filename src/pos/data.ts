@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
+import { norm } from '../lib/fetchAll'
 import type { CashSession, Customer, PayMethod, Variant } from '../types'
 
 export async function fetchOpenSession(branchId: string, uid: string): Promise<CashSession | null> {
@@ -46,13 +47,15 @@ export function usePosData() {
       const prods = new Map((p.data as PosProduct[]).map((x) => [x.id, x]))
       setProducts(p.data as PosProduct[])
       setCategories(cat.data as PosCategory[])
+      const cats = new Map((cat.data as PosCategory[]).map((x) => [x.id, x.name]))
       const list: VariantRow[] = []
       for (const x of v.data as Variant[]) {
         const pr = prods.get(x.product_id)
         if (!pr) continue
         const label = [pr.name, x.size, x.color].filter(Boolean).join(' · ')
         const models = (pr.compatible_models ?? []).join(' ')
-        list.push({ ...x, label, brand: pr.brand, models, productName: pr.name, haystack: `${pr.name} ${pr.brand} ${x.sku} ${x.size} ${x.color} ${models}`.toLowerCase() })
+        // Búsqueda sin acentos y por categoría: "pantalon" encuentra "PANTALÓN" y "cargadores" encuentra un cargador
+        list.push({ ...x, label, brand: pr.brand, models, productName: pr.name, haystack: norm(`${pr.name} ${pr.brand} ${x.sku} ${x.size} ${x.color} ${models} ${cats.get(pr.category_id ?? '') ?? ''}`) })
       }
       list.sort((a, b) => a.label.localeCompare(b.label))
       setRows(list)
