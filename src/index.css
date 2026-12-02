@@ -155,7 +155,7 @@ nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 }
 
 /* Barra inferior fija: Catálogo, Venta (con contador) e Inventario, para usar la app con una mano */
-.bottom-nav { position: fixed; left: .75rem; right: .75rem; bottom: calc(.6rem + env(safe-area-inset-bottom)); z-index: 15; display: flex; gap: .25rem; background: #fff; border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 8px 24px rgba(35, 31, 32, .14); padding: .35rem; }
+.bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; gap: .25rem; background: #fff; border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -4px 20px rgba(35, 31, 32, .10); padding: .4rem .6rem calc(.5rem + env(safe-area-inset-bottom)); }
 .bnav-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .15rem; padding: .45rem 0 .4rem; border-radius: 16px; color: var(--muted); text-decoration: none; font-size: .78rem; font-weight: 700; line-height: 1.1; }
 .bnav-item.on { color: var(--accent); background: var(--accent-soft); }
 .bnav-ico { position: relative; display: grid; place-items: center; }
@@ -294,6 +294,9 @@ button.inv-row:active { transform: scale(.995); }
 .var-actions { display: flex; gap: .4rem; flex-shrink: 0; }
 
 /* Catálogo boutique en el POS: buscador, cápsulas por categoría y cuadrícula de prendas */
+.pos-brand { display: flex; justify-content: center; padding: .1rem 0 .2rem; }
+.pos-logo { height: 58px; width: auto; max-width: 210px; object-fit: contain; }
+.pos-catalog .search { border-radius: 16px; }
 .cat-chips { display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chip { flex-shrink: 0; min-height: 38px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 700; font-size: .9rem; cursor: pointer; white-space: nowrap; }
