@@ -149,7 +149,7 @@ function PurchaseDetail({ purchase, supplier, options, isOwner, onClose, onVoide
    *  anulada. Si el stock ya se vendió, la anulación falla sin dejar nada
    *  a medias. Los costos de variante no se revierten. */
   const voidPurchase = async () => {
-    if (!(await confirm('¿Anular esta compra? Se descuentan del inventario las unidades que entraron con ella. Los costos de los productos no cambian.', { confirmText: 'Anular compra', danger: true }))) return
+    if (!(await confirm('¿Anular esta compra? Se descuentan del inventario las unidades que entraron con ella y los costos vuelven a los de la compra anterior vigente.', { confirmText: 'Anular compra', danger: true }))) return
     setBusy(true)
     const { error } = await supabase.rpc('void_purchase', { p_purchase: purchase.id })
     setBusy(false)
