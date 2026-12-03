@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { buildTicketPdf, type TicketPdfData } from '../lib/ticketPdf'
+import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
 
@@ -23,6 +24,11 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   const [sending, setSending] = useState(false)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const [smsMsg, setSmsMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  // Impresión directa por Bluetooth (BLE + ESC/POS): nombre de la última
+  // impresora conectada y estado del último intento.
+  const [btBusy, setBtBusy] = useState(false)
+  const [btMsg, setBtMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [btPrinter, setBtPrinter] = useState<string | null>(() => getSavedPrinterName())
   // Ancho del papel de la impresora térmica (58 mm o 80 mm): se guarda en
   // este teléfono para que el ticket quepa en el rollo de la impresora.
   const [width, setWidthState] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
@@ -44,6 +50,21 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     })()
   }, [saleId])
 
+  // Datos del ticket (mismo contenido para el PDF por SMS y para la
+  // impresora Bluetooth): lo que se imprime es lo que quedó registrado.
+  const ticketData = (): TicketPdfData | null => {
+    if (!sale) return null
+    return {
+      businessName: business?.name ?? '', branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
+      ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
+      cashier: profile?.display_name?.trim() || profile?.full_name || '', customerName,
+      items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
+      subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
+      pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
+      received: sale.received_amount, change: sale.change_amount, credit: sale.credit_amount,
+    }
+  }
+
   // Enviar el ticket por SMS: se genera el PDF en el teléfono, se sube al
   // almacenamiento y se abre la app de mensajes con el texto listo
   // (negocio, gracias, TOTAL y link del PDF). El envío usa el plan del
@@ -57,15 +78,8 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       return
     }
     setSending(true); setSmsMsg(null)
-    const data: TicketPdfData = {
-      businessName: business?.name ?? '', branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
-      ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
-      cashier: profile?.display_name?.trim() || profile?.full_name || '', customerName,
-      items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
-      subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
-      pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
-      received: sale.received_amount, change: sale.change_amount, credit: sale.credit_amount,
-    }
+    const data = ticketData()
+    if (!data) { setSending(false); return }
     try {
       const blob = await buildTicketPdf(data)
       const url = await uploadTicketPdf(sale.id, blob)
@@ -84,6 +98,22 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       await navigator.clipboard.writeText(pdfUrl)
       setSmsMsg({ kind: 'ok', text: 'Link del PDF copiado.' })
     } catch { setSmsMsg({ kind: 'err', text: 'No se pudo copiar el link.' }) }
+  }
+
+  // Imprimir directo por Bluetooth (BLE + ESC/POS, por ejemplo la Goojprt
+  // PT-210): conecta con la impresora si hace falta y manda el ticket sin
+  // abrir otra app. Solo funciona en Chrome, la PWA instalada o la APK.
+  const printBluetooth = async () => {
+    const data = ticketData()
+    if (!data) return
+    setBtBusy(true); setBtMsg(null)
+    try {
+      const name = await printTicketBluetooth(data, width)
+      setBtPrinter(name)
+      setBtMsg({ kind: 'ok', text: `Ticket enviado a ${name}.` })
+    } catch (e) {
+      setBtMsg({ kind: 'err', text: errText(e) })
+    } finally { setBtBusy(false) }
   }
 
   return (
@@ -117,11 +147,18 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
           </div>
           <div className="row no-print">
             <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
+            {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={printBluetooth}>Bluetooth</Button>}
             <span className="muted" style={{ alignSelf: 'center' }}>Papel:</span>
             <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
             <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>
             <Button onClick={onClose}>Listo</Button>
           </div>
+          {(btPrinter || btMsg) && (
+            <div className="no-print">
+              {btPrinter && <div className="muted">Impresora Bluetooth: {btPrinter}</div>}
+              {btMsg && <div className={`alert ${btMsg.kind === 'ok' ? 'alert-ok' : 'alert-err'}`}>{btMsg.text}</div>}
+            </div>
+          )}
           <div className="stack no-print">
             <div className="t-line" />
             <Field label="Enviar ticket por SMS">

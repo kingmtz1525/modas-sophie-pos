@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import { buildTicketEscPos, buildTicketLines, chunkBytes, encodeCp850 } from './bluetoothPrint'
+import type { TicketPdfData } from './ticketPdf'
+
+const sample: TicketPdfData = {
+  businessName: 'MODAS SOPHIE',
+  branchName: 'Matriz',
+  branchAddress: 'Calle Hidalgo 123',
+  ticketNo: 42,
+  dateTime: '03/12/2026, 12:30 p.m.',
+  cashier: 'César',
+  customerName: 'Ana María',
+  items: [
+    { description: 'Blusa floreada talla M color rojo', quantity: 2, unitPrice: 150, discount: 0, lineTotal: 300 },
+    { description: 'Pantalón', quantity: 1, unitPrice: 299.5, discount: 20, lineTotal: 279.5 },
+  ],
+  subtotal: 599.5,
+  discount: 20,
+  total: 579.5,
+  pays: [{ method: 'Efectivo', amount: 579.5 }],
+  received: 600,
+  change: 20.5,
+  credit: 0,
+}
+
+describe('encodeCp850', () => {
+  it('deja el ASCII tal cual', () => {
+    expect(Array.from(encodeCp850('ABC 123 $'))).toEqual([65, 66, 67, 32, 49, 50, 51, 32, 36])
+  })
+  it('codifica los acentos en español', () => {
+    expect(Array.from(encodeCp850('César'))).toEqual([0x43, 0x82, 0x73, 0x61, 0x72])
+    expect(Array.from(encodeCp850('Ñoño'))).toEqual([0xa5, 0x6f, 0xa4, 0x6f])
+    expect(Array.from(encodeCp850('¡Gracias!'))).toEqual([0xad, 0x47, 0x72, 0x61, 0x63, 0x69, 0x61, 0x73, 0x21])
+  })
+  it('aproxima lo que no está en CP850', () => {
+    expect(Array.from(encodeCp850('€10'))).toEqual([0x45, 0x55, 0x52, 0x31, 0x30])
+    expect(encodeCp850('→')[0]).toBe(0x3f)
+  })
+})
+
+describe('buildTicketLines', () => {
+  it('en 58 mm ninguna línea pasa de 32 caracteres', () => {
+    for (const op of buildTicketLines(sample, '58')) {
+      if ('left' in op) {
+        expect(op.left.length + 1 + op.right.length).toBeLessThanOrEqual(32)
+      } else {
+        expect(op.text.length).toBeLessThanOrEqual(32)
+      }
+    }
+  })
+  it('en 80 mm ninguna línea pasa de 48 caracteres', () => {
+    for (const op of buildTicketLines(sample, '80')) {
+      if ('left' in op) {
+        expect(op.left.length + 1 + op.right.length).toBeLessThanOrEqual(48)
+      } else {
+        expect(op.text.length).toBeLessThanOrEqual(48)
+      }
+    }
+  })
+  it('incluye el negocio, el total y el cambio', () => {
+    const lines = buildTicketLines(sample, '58')
+    const texts = lines.map((op) => ('left' in op ? `${op.left}${op.right}` : op.text))
+    expect(texts.some((t) => t.includes('MODAS SOPHIE'))).toBe(true)
+    expect(texts.some((t) => t.includes('TOTAL') && t.includes('$579.50'))).toBe(true)
+    expect(texts.some((t) => t.includes('Cambio') && t.includes('$20.50'))).toBe(true)
+  })
+})
+
+describe('buildTicketEscPos', () => {
+  it('empieza con ESC @ y la página CP850, y termina con el corte', () => {
+    const bytes = buildTicketEscPos(sample, '58')
+    expect(Array.from(bytes.slice(0, 2))).toEqual([0x1b, 0x40])
+    expect(Array.from(bytes.slice(2, 5))).toEqual([0x1b, 0x74, 0x02])
+    expect(Array.from(bytes.slice(-4))).toEqual([0x1d, 0x56, 0x42, 0x00])
+  })
+  it('contiene el nombre del negocio y el total codificados', () => {
+    const bytes = buildTicketEscPos(sample, '58')
+    const text = Array.from(bytes)
+    const has = (seq: number[]) => text.some((_, i) => seq.every((b, j) => text[i + j] === b))
+    expect(has(Array.from(encodeCp850('MODAS SOPHIE')))).toBe(true)
+    expect(has(Array.from(encodeCp850('TOTAL')))).toBe(true)
+    expect(has(Array.from(encodeCp850('$579.50')))).toBe(true)
+  })
+})
+
+describe('chunkBytes', () => {
+  it('parte en trozos del tamaño pedido', () => {
+    const data = new Uint8Array(250).map((_, i) => i % 256)
+    const chunks = chunkBytes(data, 100)
+    expect(chunks.map((c) => c.length)).toEqual([100, 100, 50])
+    expect(chunks[2][0]).toBe(200)
+  })
+  it('no parte si cabe en un trozo', () => {
+    expect(chunkBytes(new Uint8Array(10), 100)).toHaveLength(1)
+  })
+})
