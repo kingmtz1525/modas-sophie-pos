@@ -10,10 +10,10 @@ interface Log { id: number; at: string; user_id: string | null; business_id: str
 
 const ACTIONS: Record<string, string> = {
   insert: 'Creó', update: 'Modificó', return: 'Devolución', cancel: 'Cancelación', exchange: 'Cambio de prenda', purchase: 'Compra', expense: 'Gasto',
-  sale: 'Venta', cash_open: 'Apertura de caja', cash_close: 'Cierre de caja', cash_movement: 'Movimiento de caja', credit_payment: 'Abono a crédito',
-  transfer: 'Traspaso de existencias', adjust: 'Ajuste de existencias', void_purchase: 'Anulación de compra', update_expense: 'Corrección de gasto',
+  sale: 'Venta', open_cash_session: 'Apertura de caja', close_cash_session: 'Cierre de caja', cash_movement: 'Movimiento de caja', credit_payment: 'Abono a crédito',
+  transfer_stock: 'Traspaso de existencias', adjust_stock: 'Ajuste de existencias', void_purchase: 'Anulación de compra', update_expense: 'Corrección de gasto',
   delete_expense: 'Eliminación de gasto', unlock_pin: 'Desbloqueo de PIN', enroll_device: 'Registro de teléfono', reset_password: 'Restableció contraseña',
-  change_password: 'Cambió su contraseña',
+  change_password: 'Cambió su contraseña', create_product: 'Creó producto', delete: 'Eliminó', delete_category: 'Eliminó categoría', delete_product: 'Eliminó producto',
   set_pin: 'Asignó PIN', reset_pin_lock: 'Desbloqueó PIN', clear_pin: 'Quitó PIN', pin_locked: 'PIN bloqueado (intentos)', pin_disabled: 'PIN desactivado (intentos)',
 }
 const ENTITIES: Record<string, string> = {
@@ -54,7 +54,12 @@ export default function Audit() {
     return q
   }, [action, entity, from, to])
 
+  // AUD-75: sin validación, "desde > hasta" devolvía una lista vacía sin
+  // explicar nada. Ahora se avisa y no se consulta.
+  const badRange = from !== '' && to !== '' && from > to
+
   const load = useCallback(async () => {
+    if (badRange) { setRows([]); setMore(false); setLoading(false); return }
     setLoading(true)
     try {
       const [r, p] = await Promise.all([build(0), supabase.from('profiles').select('id,full_name')])
@@ -62,7 +67,7 @@ export default function Audit() {
       setRows(r.data as Log[]); setMore((r.data as Log[]).length === PAGE)
       setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
-  }, [build, err])
+  }, [build, err, badRange])
   useEffect(() => { void load() }, [load])
 
   const loadMore = async () => {
@@ -87,6 +92,7 @@ export default function Audit() {
           <Field label="Desde"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Hasta"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
+        {badRange && <p className="bad">La fecha "Desde" no puede ser mayor que "Hasta".</p>}
       </div>
       {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
         <div className="stack">

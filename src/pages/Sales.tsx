@@ -71,11 +71,13 @@ export default function Sales() {
   })
   // AUD-01: las ventas canceladas se muestran con su distintivo, pero no
   // cuentan en los totales del día.
-  const active = shown.filter((r) => r.status !== 'cancelled')
-  const cancelledCount = shown.length - active.length
-  const creditCount = active.filter((r) => r.credit_amount > 0).length
-  const total = active.reduce((s, r) => s + r.total, 0)
-  const creditTotal = active.reduce((s, r) => s + r.credit_amount, 0)
+  // AUD-75: los KPI son del DÍA completo, no de la vista filtrada: buscar un
+  // cliente o filtrar "A crédito" ya no cambia lo que dice "Ventas del día".
+  const dayActive = (rows ?? []).filter((r) => r.status !== 'cancelled')
+  const dayCancelledCount = (rows ?? []).length - dayActive.length
+  const dayCreditCount = dayActive.filter((r) => r.credit_amount > 0).length
+  const total = dayActive.reduce((s, r) => s + r.total, 0)
+  const creditTotal = dayActive.reduce((s, r) => s + r.credit_amount, 0)
   const visibleRows = shown.slice(0, visible)
   return (
     <div className="stack-lg">
@@ -90,14 +92,14 @@ export default function Sales() {
         <input className="search" placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar venta por folio o cliente" />
         <div className="cat-chips">
           <button className={f === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('all')}>Todo · {(rows ?? []).length}</button>
-          <button className={f === 'credit' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('credit')}>A crédito · {creditCount}</button>
+          <button className={f === 'credit' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('credit')}>A crédito · {dayCreditCount}</button>
         </div>
       </div>
       {rows === null ? <p className="muted">Cargando…</p> : shown.length === 0 ? <div className="card"><p>{rows.length === 0 ? 'No hay ventas ese día.' : 'Sin resultados.'}</p></div> : (
         <>
           <div className="row row-2">
-            <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{active.length} venta(s){cancelledCount > 0 ? ` · ${cancelledCount} cancelada(s)` : ''}</small></div>
-            <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{creditCount} venta(s) a crédito</small></div>
+            <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{dayActive.length} venta(s){dayCancelledCount > 0 ? ` · ${dayCancelledCount} cancelada(s)` : ''}</small></div>
+            <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{dayCreditCount} venta(s) a crédito</small></div>
           </div>
           <div className="stack">
             {visibleRows.map((r) => (

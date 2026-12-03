@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
 import { UiProvider } from './ui/ui'
@@ -31,9 +31,19 @@ function Gate() {
 }
 
 // La interfaz solo oculta lo que el usuario no debe ver; la seguridad real la imponen el servidor y la base de datos.
+// AUD-75: antes redirigía a Inicio sin decir nada; ahora se explica por qué no se puede entrar.
 function OwnerOnly({ children }: { children: ReactNode }) {
   const { isOwner } = useAuth()
-  return isOwner ? <>{children}</> : <Navigate to="/" replace />
+  if (isOwner) return <>{children}</>
+  return (
+    <div className="stack-lg">
+      <div className="card stack">
+        <h1>Solo para el dueño</h1>
+        <p className="muted">Esta sección solo la puede ver el dueño del negocio. Si necesitas entrar, pídele al dueño que te dé acceso.</p>
+        <Link className="btn btn-ghost" to="/">Volver a Inicio</Link>
+      </div>
+    </div>
+  )
 }
 
 export default function App() {

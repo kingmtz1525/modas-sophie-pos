@@ -17,7 +17,7 @@ export function cartItemCount(cart: Cart | null): number {
  *  Si se pasa `stock` y ya no hay más, no agrega nada y devuelve el carrito sin cambios. */
 export function addToCart(userId: string, branchId: string, line: { variantId: string; description: string; unitPrice: number }, stock?: number | null): Cart {
   const key = branchKey(userId, branchId, 'cart')
-  const cart: Cart = readJson<Cart>(key) ?? { lines: [], customerId: null, note: '', discount: 0, key: crypto.randomUUID() }
+  const cart: Cart = readJson<Cart>(key) ?? { lines: [], customerId: null, discount: 0, key: crypto.randomUUID() }
   const i = cart.lines.findIndex((l) => l.variantId === line.variantId)
   if (i >= 0) {
     if (stock != null && cart.lines[i].qty + 1 > stock) return cart

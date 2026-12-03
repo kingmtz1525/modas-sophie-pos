@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { applyTheme, logoForTheme, readLastTheme, useLogos } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
-import { clearUserData } from '../lib/storage'
 import { errText } from '../lib/errors'
 import { Button, Field, Icon } from '../ui/ui'
 
@@ -62,7 +61,10 @@ export default function Login() {
     try { await signInPassword(email, password) } catch (err) { setError(errText(err)); setBusy(false) }
   }
 
-  const forgetDevice = () => { clearDevice(); clearUserData(); setDevice(null); setMode('password'); setError(null) }
+  // AUD-75: "No soy" solo desvincula el PIN de este teléfono. Antes borraba
+  // además todos los datos temporales de todos los usuarios del equipo
+  // (carritos y formularios ajenos), que no tienen nada que ver con el PIN.
+  const forgetDevice = () => { clearDevice(); setDevice(null); setMode('password'); setError(null) }
 
   /** Envía el correo de restablecimiento de contraseña. */
   const submitForgot = async (e: FormEvent) => {

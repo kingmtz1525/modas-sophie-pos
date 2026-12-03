@@ -9,7 +9,7 @@ import { Button, Field, Modal, useUi } from '../ui/ui'
 import type { Customer, PayMethod } from '../types'
 
 export interface CartLine { id: string; variantId: string | null; description: string; unitPrice: number; qty: number; discount: number }
-export interface Cart { lines: CartLine[]; customerId: string | null; note: string; discount: number; key: string }
+export interface Cart { lines: CartLine[]; customerId: string | null; discount: number; key: string }
 
 interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
@@ -63,6 +63,10 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
     if (!branch) return
     if (hasInvalid) return err('Revisa los importes: hay un valor que no es un número válido')
     if (paid > total) return err('El pago es mayor al total')
+    // AUD-41: si se escribió efectivo recibido y no alcanza para cubrir el
+    // pago en efectivo, el cobro se bloquea: antes la venta se registraba
+    // como si el efectivo completo se hubiera recibido.
+    if (change !== null && change < 0) return err('El efectivo recibido no alcanza para cubrir el pago en efectivo')
     if (credit > 0 && !cart.customerId) return err('Elige un cliente para dejar saldo a crédito')
     setBusy(true)
     const items = cart.lines.map((l) => (l.variantId
@@ -73,7 +77,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
     // AUD-12: si el servidor no responde en 30 s, se avisa en vez de quedarse en "ocupado".
     const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('create_sale', {
       p_branch: branch.id, p_session: sessionId, p_items: items, p_payments: payments,
-      p_customer: cart.customerId, p_discount: cart.discount, p_note: cart.note, p_key: cart.key,
+      p_customer: cart.customerId, p_discount: cart.discount, p_key: cart.key,
       // AUD-41: el efectivo recibido y el cambio quedan guardados en la venta.
       p_received: cashPaid > 0 && receivedAmt !== null ? receivedAmt : null,
       p_change: cashPaid > 0 && change !== null && change > 0 ? change : null,
@@ -96,7 +100,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   const customer = customers.find((c) => c.id === cart.customerId)
   // Si el cliente elegido tiene teléfono, se usa para el ticket por SMS
   // (el cajero puede cambiarlo antes de cobrar).
-  useEffect(() => { if (customer?.phone) setSmsPhone(customer.phone) }, [customer?.id])
+  useEffect(() => { if (customer?.phone) setSmsPhone(customer.phone) }, [customer?.id, customer?.phone])
   return (
     <Modal title="Cobrar" onClose={onClose}>
       <div className="stack-lg">
@@ -125,6 +129,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               <input inputMode="decimal" value={received} onChange={(e) => setReceived(cleanAmountInput(e.target.value))} />
             </Field>
           )}
+          {change !== null && change < 0 && <p className="bad">El efectivo recibido no alcanza para cubrir el pago en efectivo.</p>}
         </section>
 
         <section className="stack">
@@ -157,7 +162,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
         <div className="modal-foot">
           <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
-          <Button busy={busy} disabled={!navigator.onLine || hasInvalid || (paid <= 0 && credit <= 0) || paid > total} onClick={submit}>
+          <Button busy={busy} disabled={!navigator.onLine || hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
             Confirmar y Cobrar
           </Button>
         </div>

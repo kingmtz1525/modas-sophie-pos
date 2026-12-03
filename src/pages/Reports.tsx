@@ -35,6 +35,22 @@ function rangeOf(preset: Preset, from: string, to: string): { from: Date; to: Da
 
 const delta = (cur: number, prev: number) => (prev === 0 ? (cur === 0 ? '' : ' (nuevo)') : ` (${cur >= prev ? '+' : ''}${Math.round(((cur - prev) / Math.abs(prev)) * 100)}% vs. período anterior)`)
 
+// AUD-16: estas piezas viven fuera del componente; definirlas dentro hacía
+// que React las recreara en cada render y perdieran su estado.
+const Line = ({ l, v, strong, tone, slim }: { l: string; v: string; strong?: boolean; tone?: 'accent' | 'ok' | 'bad'; slim?: boolean }) => (
+  <div className={slim ? 'caja-sum-row' : 'row between'} style={strong ? { fontWeight: 700 } : undefined}>
+    <span>{l}</span>
+    <span className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : tone === 'bad' ? 'amt-bad' : undefined}>{v}</span>
+  </div>
+)
+const Kpi = ({ l, v, tone, sub }: { l: string; v: string; tone?: 'accent' | 'ok'; sub?: string }) => (
+  <div className="kpi">
+    <span>{l}</span>
+    <strong className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : undefined}>{v}</strong>
+    {sub ? <small>{sub}</small> : null}
+  </div>
+)
+
 function csvOf(r: Report, label: string) {
   // AUD-67: una celda que empieza con =, +, -, @, tabulador o retorno de carro
   // puede ejecutar fórmulas al abrir el CSV en Excel: se neutraliza con comilla.
@@ -121,19 +137,6 @@ export default function Reports() {
 
   const prevOf = (id: string) => prev?.businesses.find((b) => b.business_id === id)
   const showCombined = report && report.businesses.length > 1
-  const Line = ({ l, v, strong, tone, slim }: { l: string; v: string; strong?: boolean; tone?: 'accent' | 'ok' | 'bad'; slim?: boolean }) => (
-    <div className={slim ? 'caja-sum-row' : 'row between'} style={strong ? { fontWeight: 700 } : undefined}>
-      <span>{l}</span>
-      <span className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : tone === 'bad' ? 'amt-bad' : undefined}>{v}</span>
-    </div>
-  )
-  const Kpi = ({ l, v, tone, sub }: { l: string; v: string; tone?: 'accent' | 'ok'; sub?: string }) => (
-    <div className="kpi">
-      <span>{l}</span>
-      <strong className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : undefined}>{v}</strong>
-      {sub ? <small>{sub}</small> : null}
-    </div>
-  )
 
   return (
     <div className="stack-lg">
@@ -177,6 +180,9 @@ export default function Reports() {
       {shownReport && (
         <>
           <p className="muted">Período: {label}</p>
+          {shownReport.businesses.every((b) => b.sales_count === 0) && (
+            <div className="card"><p>Sin ventas en este período.</p></div>
+          )}
           {showCombined && (
             <div className="card stack">
               <h2>Consolidado de los negocios</h2>

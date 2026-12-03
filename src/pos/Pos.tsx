@@ -13,7 +13,7 @@ import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
 import { clearAmbiguousKey, readAmbiguousKey } from '../lib/cart'
 
-const newCart = (): Cart => ({ lines: [], customerId: null, note: '', discount: 0, key: crypto.randomUUID() })
+const newCart = (): Cart => ({ lines: [], customerId: null, discount: 0, key: crypto.randomUUID() })
 
 /** Un producto con todas sus variantes, para la cuadrícula del catálogo de venta. */
 interface ProdGroup {

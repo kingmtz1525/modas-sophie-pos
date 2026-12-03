@@ -91,7 +91,9 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   const boxRef = useRef<HTMLDivElement>(null)
   const entryRef = useRef<{ close: () => void } | null>(null)
   const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
+  // AUD-16: la referencia al cierre más reciente se actualiza en efecto,
+  // no durante el render, para que el modal no se pierda al re-renderizar.
+  useEffect(() => { onCloseRef.current = onClose })
   useEffect(() => {
     // AUD-24: al abrir, el foco entra al modal; al cerrar, vuelve a donde estaba.
     const prev = document.activeElement as HTMLElement | null
