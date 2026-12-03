@@ -1,4 +1,4 @@
-export interface Profile { id: string; full_name: string; is_owner: boolean; is_active: boolean }
+export interface Profile { id: string; full_name: string; display_name?: string | null; is_owner: boolean; is_active: boolean }
 export interface Business { id: string; name: string; slug: string; accent_color: string; is_active: boolean; allow_exchanges: boolean }
 export interface Branch { id: string; business_id: string; name: string; address: string; is_active: boolean }
 export interface Assignment {

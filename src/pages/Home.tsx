@@ -23,7 +23,7 @@ export default function Home() {
   const { profile, isOwner, business, branch, branches } = useAuth()
   const noAccess = !isOwner && branches.length === 0
   const items = visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges })
-  const first = (profile?.full_name || '').split(' ')[0]
+  const first = profile?.display_name?.trim() || (profile?.full_name || '').split(' ')[0]
   const canSell = !noAccess && items.some((n) => n.to === '/venta')
   const stockLink = isOwner ? '/catalogo' : '/inventario'
   // "Ver catálogo" es para vender: el dueño abre Inventario en modo venta

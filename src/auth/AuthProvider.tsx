@@ -11,6 +11,7 @@ export interface PinResult { ok: boolean; code?: string; attemptsLeft?: number; 
 interface AuthCtx {
   status: Status
   profile: Profile | null
+  refreshProfile: () => Promise<void>
   isOwner: boolean
   businesses: Business[]
   branches: Branch[]
@@ -49,9 +50,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('signedOut')
   }, [])
 
+  // El nombre a mostrar vive en profiles.display_name (migración 0007). Si la
+  // columna aún no existe en la base, se vuelve a pedir el perfil sin ella para
+  // que la app no se rompa: en ese caso se usa el nombre registrado.
+  const loadProfile = useCallback(async (uid: string) => {
+    const withName = await supabase.from('profiles').select('id,full_name,display_name,is_owner,is_active').eq('id', uid).maybeSingle()
+    if (!withName.error) return withName
+    if (/display_name/i.test(withName.error.message)) {
+      return supabase.from('profiles').select('id,full_name,is_owner,is_active').eq('id', uid).maybeSingle()
+    }
+    return withName
+  }, [])
+
   const loadAccess = useCallback(async (uid: string) => {
     const [p, b, br, a] = await Promise.all([
-      supabase.from('profiles').select('id,full_name,is_owner,is_active').eq('id', uid).maybeSingle(),
+      loadProfile(uid),
       supabase.from('businesses').select('id,name,slug,accent_color,is_active,allow_exchanges').order('name'),
       supabase.from('branches').select('id,business_id,name,address,is_active').order('name'),
       supabase.from('assignments').select('id,user_id,business_id,branch_id,is_active,can_discount,can_collect_payments').eq('user_id', uid).eq('is_active', true),
@@ -67,9 +80,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const bs = b.data as Business[]
     const brs = br.data as Branch[]
     // El saludo del PIN usa el nombre guardado en el teléfono: si el perfil ya tiene
-    // nombre registrado, se corrige solo para que diga el nombre de la persona.
+    // nombre a mostrar o registrado, se corrige solo para que diga el nombre de la persona.
     const dev = getDevice()
-    const first = (prof.full_name || '').split(' ')[0]
+    const first = (prof.display_name || prof.full_name || '').split(' ')[0]
     if (dev && first && dev.name !== first) saveDevice({ ...dev, name: first })
     const saved = readJson<Workspace>(userKey(uid, 'workspace'))
     const bizId = saved?.businessId && bs.some((x) => x.id === saved.businessId) ? saved.businessId : bs[0]?.id ?? null
@@ -79,7 +92,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setWorkspace({ businessId: bizId, branchId: brId })
     setNotice(null)
     setStatus('ready')
-  }, [reset])
+  }, [reset, loadProfile])
+
+  const refreshProfile = useCallback(async () => {
+    if (!profile) return
+    await loadAccess(profile.id)
+  }, [profile, loadAccess])
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
@@ -149,13 +167,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const branch = branches.find((b) => b.id === workspace.branchId) ?? null
     const mine = assignments.find((a) => a.branch_id === workspace.branchId)
     return {
-      status, profile, isOwner, businesses, branches, business, branch,
+      status, profile, refreshProfile, isOwner, businesses, branches, business, branch,
       branchesOfBusiness: branches.filter((b) => b.business_id === workspace.businessId),
       canDiscount: isOwner || !!mine?.can_discount,
       canCollectPayments: isOwner || !!mine?.can_collect_payments,
       notice, signInPassword, signInPin, lock, signOut, selectWorkspace,
     }
-  }, [status, profile, businesses, branches, assignments, workspace, notice, signInPassword, signInPin, lock, signOut, selectWorkspace])
+  }, [status, profile, refreshProfile, businesses, branches, assignments, workspace, notice, signInPassword, signInPin, lock, signOut, selectWorkspace])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

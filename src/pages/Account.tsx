@@ -76,6 +76,43 @@ function QuickAccess() {
   )
 }
 
+function DisplayName() {
+  const { profile, refreshProfile } = useAuth()
+  const { ok, err } = useUi()
+  const [name, setName] = useState(profile?.display_name ?? '')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setName(profile?.display_name ?? '') }, [profile?.display_name])
+  if (!profile) return null
+  const registered = (profile.full_name || '').split(' ')[0]
+  const effective = name.trim() || registered
+  const save = async () => {
+    setBusy(true)
+    try {
+      const { error } = await supabase.rpc('set_my_display_name', { p_name: name.trim() })
+      if (error) throw error
+      await refreshProfile()
+      ok('Nombre a mostrar guardado')
+    } catch (e) {
+      const code = (e as { code?: string })?.code
+      const msg = (e as { message?: string })?.message ?? ''
+      if (code === 'PGRST202' || /Could not find the function/i.test(msg)) {
+        err('Falta aplicar la actualización en Supabase: en el Editor SQL, pega el archivo supabase/migrations/0007_display_name.sql y pulsa Run. Mientras tanto se sigue usando tu nombre registrado.')
+      } else err(errText(e))
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="card stack">
+      <h2>Nombre a mostrar</h2>
+      <p className="muted">Así te saludará la app y así aparecerás en Reportes → Ventas por cajero. Si lo dejas vacío, se usa tu nombre registrado.</p>
+      <Field label="Nombre a mostrar">
+        <input maxLength={60} value={name} placeholder={registered} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      {effective ? <p className="muted">Se verá como: Hola, {effective}.</p> : null}
+      <Button onClick={save} busy={busy} disabled={name.trim() === (profile.display_name ?? '')}>Guardar nombre</Button>
+    </div>
+  )
+}
+
 function ChangePassword() {
   const { ok, err } = useUi()
   const [pw, setPw] = useState('')
@@ -110,6 +147,7 @@ export default function Account() {
         <div className="row between"><p className="big">{profile?.full_name || 'Usuario'}</p><span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span></div>
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
+      <DisplayName />
       {!isOwner && <QuickAccess />}
       <div className="card stack">
         <h2>Bloqueo automático</h2>

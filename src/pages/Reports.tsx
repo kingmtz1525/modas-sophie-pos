@@ -61,7 +61,22 @@ export default function Reports() {
   const [prev, setPrev] = useState<Report | null>(null)
   const [loading, setLoading] = useState(false)
   const [label, setLabel] = useState('')
+  const [cashierNames, setCashierNames] = useState<Record<string, string>>({})
   const tz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', [])
+
+  useEffect(() => {
+    // Nombre a mostrar de cada cajero (migración 0007). Si la columna aún no
+    // existe, la consulta falla y se sigue usando el nombre registrado.
+    supabase.from('profiles').select('id,display_name')
+      .then(({ data, error }) => {
+        if (error || !data) return
+        setCashierNames(Object.fromEntries(
+          (data as { id: string; display_name: string | null }[])
+            .filter((x) => x.display_name?.trim())
+            .map((x) => [x.id, (x.display_name as string).trim()]),
+        ))
+      })
+  }, [])
 
   const run = useCallback(async () => {
     const r = rangeOf(preset, from, to)
@@ -79,9 +94,20 @@ export default function Reports() {
   }, [preset, from, to, businessId, branchId, compare, tz, err])
   useEffect(() => { if (preset !== 'custom') void run() }, [preset, businessId, branchId, compare, run])
 
+  const shownReport = useMemo(() => {
+    if (!report) return null
+    return {
+      ...report,
+      businesses: report.businesses.map((b) => ({
+        ...b,
+        by_cashier: b.by_cashier.map((x) => ({ ...x, cashier: cashierNames[x.cashier_id] ?? x.cashier })),
+      })),
+    }
+  }, [report, cashierNames])
+
   const download = () => {
-    if (!report) return
-    const blob = new Blob([csvOf(report, label)], { type: 'text/csv;charset=utf-8' })
+    if (!shownReport) return
+    const blob = new Blob([csvOf(shownReport, label)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob); a.download = `reporte-${label.replace(/ /g, '')}.csv`; a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
@@ -105,7 +131,7 @@ export default function Reports() {
 
   return (
     <div className="stack-lg">
-      <div className="row between"><h1>Reportes</h1>{report && <Button onClick={download}>Exportar CSV</Button>}</div>
+      <div className="row between"><h1>Reportes</h1>{shownReport && <Button onClick={download}>Exportar CSV</Button>}</div>
 
       <div className="card stack">
         <div className="tabs report-tabs">
@@ -142,26 +168,26 @@ export default function Reports() {
       <div className="alert alert-warn">Las ganancias son <strong>estimaciones</strong>: usan el costo de cada producto al momento de la venta.</div>
       {loading && <p className="muted">Calculando…</p>}
 
-      {report && (
+      {shownReport && (
         <>
           <p className="muted">Período: {label}</p>
           {showCombined && (
             <div className="card stack">
               <h2>Consolidado de los negocios</h2>
               <div className="row row-2">
-                <Kpi l="Ventas netas" v={money(report.combined.net_sales)} tone="accent" sub={prev ? delta(report.combined.net_sales, prev.combined.net_sales).trim() : undefined} />
-                <Kpi l="Ganancia operativa" v={money(report.combined.operating_profit_estimated)} tone="ok" />
+                <Kpi l="Ventas netas" v={money(shownReport.combined.net_sales)} tone="accent" sub={prev ? delta(shownReport.combined.net_sales, prev.combined.net_sales).trim() : undefined} />
+                <Kpi l="Ganancia operativa" v={money(shownReport.combined.operating_profit_estimated)} tone="ok" />
               </div>
               <div className="caja-sum">
-                <Line l="Costo de lo vendido" v={money(report.combined.cogs)} slim />
-                <Line l="Ganancia bruta estimada" v={money(report.combined.gross_profit_estimated)} strong tone="accent" slim />
-                <Line l="Gastos" v={money(report.combined.expenses)} slim />
-                <Line l="Por cobrar (a hoy)" v={money(report.combined.credit_pending_now)} tone="bad" slim />
-                <Line l="Diferencias de caja" v={money(report.combined.cash_difference)} slim />
+                <Line l="Costo de lo vendido" v={money(shownReport.combined.cogs)} slim />
+                <Line l="Ganancia bruta estimada" v={money(shownReport.combined.gross_profit_estimated)} strong tone="accent" slim />
+                <Line l="Gastos" v={money(shownReport.combined.expenses)} slim />
+                <Line l="Por cobrar (a hoy)" v={money(shownReport.combined.credit_pending_now)} tone="bad" slim />
+                <Line l="Diferencias de caja" v={money(shownReport.combined.cash_difference)} slim />
               </div>
             </div>
           )}
-          {report.businesses.map((b) => {
+          {shownReport.businesses.map((b) => {
             const p = prevOf(b.business_id)
             return (
               <div key={b.business_id} className="card stack">
