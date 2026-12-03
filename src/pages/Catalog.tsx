@@ -296,6 +296,10 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       p_variants: built.variants, p_product: productId, p_key: key.current,
     })
     if (error) { err(saveError(error)); return false }
+    // La clave se rota tras cada envío exitoso: si no, un segundo lote de
+    // variantes al mismo producto sin cerrar el modal reusaría la clave y el
+    // servidor lo trataría como reintento (no insertaría nada, con éxito falso).
+    key.current = crypto.randomUUID()
     return true
   }
 

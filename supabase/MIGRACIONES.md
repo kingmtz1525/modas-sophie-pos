@@ -6,42 +6,43 @@
 2. Crea una consulta nueva, pega el archivo completo de `supabase/migrations/XXXX_*.sql` y pulsa **Run**.
 3. Si dice **"Success. No rows returned"**, la migración quedó aplicada.
 4. Aplica las migraciones **en orden** (0008, 0009, 0010, 0011, 0012…): cada una puede depender de la anterior.
+5. Ojo: el editor de Supabase a veces inserta un paréntesis de cierre de más al pegar; si Run falla con un error de sintaxis en un `)`, revisa el texto pegado antes de concluir que el archivo está mal.
 
 Estado (diciembre 2026):
 
 - `0006_delete_product_category.sql` — aplicada.
 - `0007_display_name.sql` — aplicada.
-- `0008_cancelled_sales.sql` — **pendiente de aplicar**.
-- `0009_audit_and_rls.sql` — **pendiente de aplicar**.
-- `0010_exchange_and_dates.sql` — **pendiente de aplicar**.
-- `0011_void_purchase_expense.sql` — **pendiente de aplicar**.
-- `0012_received_change_deletes_variant.sql` — **pendiente de aplicar**.
-
-> Las funciones nuevas de la app (anular compra, editar/eliminar gasto,
-> eliminar variante/cliente/proveedor, efectivo recibido y cambio, créditos
-> liquidados) solo funcionan después de aplicar estas migraciones. Si la app
-> muestra "Falta aplicar la actualización de la base de datos", es por esto.
+- `0008_cancelled_sales.sql` — aplicada el 2026-12-02 (en 3 partes: process_return, owner_report, backfill; 0 filas que corregir).
+- `0009_audit_and_rls.sql` — aplicada el 2026-12-02.
+- `0010_exchange_and_dates.sql` — aplicada el 2026-12-02.
+- `0011_void_purchase_expense.sql` — aplicada el 2026-12-02.
+- `0012_received_change_deletes_variant.sql` — aplicada el 2026-12-02.
+- `0013_unique_indexes.sql` — aplicada el 2026-12-02.
+- `0014_delete_product_initial_movements.sql` — **pendiente de aplicar** (corrige AUD-25: delete_product debe borrar los movimientos 'initial' para que la FK no impida el borrado de un producto con stock; hallazgo de la segunda auditoría).
 
 ## schema.sql (AUD-28)
 
 `supabase/schema.sql` es una copia de la estructura que quedó desactualizada:
-no contiene las migraciones 0006–0012. Para regenerarla hace falta la
+no contiene las migraciones 0006–0014. Para regenerarla hace falta la
 contraseña de la base de datos (o `pg_dump` desde un equipo con acceso).
 Hasta entonces, las migraciones numeradas son la fuente de verdad de los
 cambios: no se edita `schema.sql` a mano.
 
 ## Pendientes que no se resuelven con código (auditoría 2026-12-02)
 
-- **AUD-34 (MFA):** activar el segundo factor para la cuenta del dueño en el
-  panel de Supabase → Authentication → MFA. Es configuración, no código.
+- **AUD-31 (offline):** la app no vende sin conexión, por diseño. Cuando no
+  hay internet aparece un banner y las ventas y operaciones quedan
+  desactivadas. No hay cola de ventas offline; implementarla es un cambio
+  grande y queda como decisión pendiente.
+- **AUD-34 (MFA):** verificado en el panel el 2026-12-02 — el segundo factor
+  TOTP está activado para la cuenta del dueño. Sin acción pendiente.
 - **AUD-43 (respaldo):** probar restaurar un respaldo en un proyecto de
   prueba de Supabase. No se puede probar en el proyecto real sin riesgo.
 - **AUD-52 (dueño por negocio):** hoy el dueño lo es de todos los negocios.
   Si se quiere un dueño distinto por negocio, es una decisión de producto
   que cambia permisos en toda la app.
-- **AUD-65 (registro):** verificar en el panel de Supabase →
-  Authentication → Providers → Email que el registro de cuentas nuevas
-  está desactivado (que nadie pueda crear una cuenta solo).
+- **AUD-65 (registro):** verificado en el panel el 2026-12-02 — el registro
+  de cuentas nuevas está desactivado (nadie puede crear una cuenta solo).
 - **AUD-68 (venta rápida):** el cajero puede poner cualquier precio en una
   venta rápida, incluso $0.01. Es una decisión de negocio: si se quiere un
   precio mínimo, hay que decirlo y se agrega.
@@ -49,3 +50,21 @@ cambios: no se edita `schema.sql` a mano.
   propósito fallando muchas veces. El bloqueo es temporal y el dueño puede
   desbloquearlo; no hay forma de evitarlo sin quitar el bloqueo por
   intentos, que es lo que protege contra adivinar el PIN.
+
+## Segunda auditoría (2026-12-02/03)
+
+Puntuación: **86/100** (antes 67/100). De los 78 hallazgos reales de la
+primera auditoría (la cifra "66" del primer informe era un error de suma:
+24 altos + 42 medios + 12 bajos = 78): **47 corregidos, 24 parciales,
+7 pendientes**. Módulos funcionales: 13 de 22 (antes 5 de 22). Funcionalidad
+real estimada: ~90% (antes ~75%).
+
+Pendientes tras la segunda auditoría: AUD-31 (offline, decisión), AUD-40
+(devolución desde caja ajena), AUD-43 (prueba de respaldo), AUD-45 (editar
+empleado), AUD-49 (paginación de movimientos de inventario), AUD-68
+(precio mínimo, decisión) y AUD-75 (detalles menores). Parciales más
+importantes: AUD-19 (cambio de contraseña solo con control de cliente, sin
+enforcement de servidor), AUD-03 (ediciones directas de categorías/clientes
+sin auditar), AUD-04 (anular compra no revierte costos), AUD-36 (crédito de
+cliente desactivado invisible para el cajero), AUD-39 (el efectivo esperado
+sigue siendo derivable por el cajero).

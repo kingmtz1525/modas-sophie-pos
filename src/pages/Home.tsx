@@ -54,10 +54,11 @@ export default function Home() {
     try {
       // Ventas de hoy: el servidor solo devuelve lo que cada rol puede ver
       // (el dueño ve toda la sucursal, el cajero solo las suyas).
-      const s = await supabase.from('sales').select('id,ticket_no,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
-        .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).limit(200)
-      if (s.error) setLoadError('No se pudieron cargar las ventas de hoy.')
-      else setSales(s.data as SaleRow[])
+      try {
+        const rows = await fetchAll<SaleRow>((a, b) => supabase.from('sales').select('id,ticket_no,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
+          .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b))
+        setSales(rows)
+      } catch { setLoadError('No se pudieron cargar las ventas de hoy.') }
       // Cajas abiertas en la sucursal
       const cs = await supabase.from('cash_sessions').select('id,cashier_id,opened_at,opening_amount').eq('branch_id', branch.id).eq('status', 'open')
       if (cs.error) {
