@@ -114,14 +114,17 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   // Imprimir directo por Bluetooth (BLE + ESC/POS, por ejemplo la Goojprt
   // PT-210): conecta con la impresora si hace falta y manda el ticket sin
   // abrir otra app. Solo funciona en Chrome, la PWA instalada o la APK.
-  const printBluetooth = async () => {
+  // Con `withDelivery` imprime el ticket + el bloque de nota de entrega
+  // para firmar (igual que el botón "Nota de entrega" de la impresión
+  // normal, pero directo a la impresora Bluetooth).
+  const printBluetooth = async (withDelivery: boolean) => {
     const data = ticketData()
     if (!data) return
     setBtBusy(true); setBtMsg(null)
     try {
-      const name = await printTicketBluetooth(data, width)
+      const name = await printTicketBluetooth(data, width, withDelivery)
       setBtPrinter(name)
-      setBtMsg({ kind: 'ok', text: `Ticket enviado a ${name}.` })
+      setBtMsg({ kind: 'ok', text: withDelivery ? `Nota de entrega enviada a ${name}.` : `Ticket enviado a ${name}.` })
     } catch (e) {
       setBtMsg({ kind: 'err', text: errText(e) })
     } finally { setBtBusy(false) }
@@ -170,7 +173,8 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
           <div className="row no-print">
             <Button variant="ghost" onClick={printTicket}>Imprimir</Button>
             <Button variant="ghost" onClick={printDelivery}>Nota de entrega</Button>
-            {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={printBluetooth}>Bluetooth</Button>}
+            {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(false)}>Bluetooth</Button>}
+            {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(true)}>Nota por Bluetooth</Button>}
             <span className="muted" style={{ alignSelf: 'center' }}>Papel:</span>
             <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
             <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>

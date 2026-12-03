@@ -87,6 +87,35 @@ describe('buildTicketEscPos', () => {
   })
 })
 
+describe('nota de entrega por Bluetooth', () => {
+  it('no sale por defecto', () => {
+    const texts = buildTicketLines(sample, '58').map((op) => ('left' in op ? `${op.left}${op.right}` : op.text))
+    expect(texts.some((t) => t.includes('NOTA DE ENTREGA'))).toBe(false)
+  })
+  it('sale con el bloque de firma cuando se pide, sin pasar el ancho', () => {
+    for (const width of ['58', '80'] as const) {
+      const cols = width === '58' ? 32 : 48
+      const lines = buildTicketLines(sample, width, true)
+      const texts = lines.map((op) => ('left' in op ? `${op.left}${op.right}` : op.text))
+      expect(texts.some((t) => t.includes('NOTA DE ENTREGA') && t.includes('Folio #42'))).toBe(true)
+      expect(texts.some((t) => t.startsWith('Entregó: '))).toBe(true)
+      expect(texts.some((t) => t.startsWith('Recibí conforme: '))).toBe(true)
+      expect(texts.some((t) => t.startsWith('Nombre y firma: '))).toBe(true)
+      expect(texts.some((t) => t.includes('Fecha: ___/___/___'))).toBe(true)
+      for (const op of lines) {
+        if ('left' in op) expect(op.left.length + 1 + op.right.length).toBeLessThanOrEqual(cols)
+        else expect(op.text.length).toBeLessThanOrEqual(cols)
+      }
+    }
+  })
+  it('los bytes ESC/POS incluyen la nota cuando se pide', () => {
+    const bytes = buildTicketEscPos(sample, '58', true)
+    const text = Array.from(bytes)
+    const seq = Array.from(encodeCp850('NOTA DE ENTREGA'))
+    expect(text.some((_, i) => seq.every((b, j) => text[i + j] === b))).toBe(true)
+  })
+})
+
 describe('chunkBytes', () => {
   it('parte en trozos del tamaño pedido', () => {
     const data = new Uint8Array(250).map((_, i) => i % 256)

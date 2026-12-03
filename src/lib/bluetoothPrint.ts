@@ -125,8 +125,10 @@ interface Line { text: string; center?: boolean; bold?: boolean; big?: boolean }
 interface Row { left: string; right: string; bold?: boolean }
 
 /** Las líneas del ticket (mismo contenido que el ticket en pantalla y el
- *  PDF): el ancho 58 mm usa 32 columnas y el de 80 mm usa 48. */
-export function buildTicketLines(d: TicketPdfData, width: TicketWidth): (Line | Row)[] {
+ *  PDF): el ancho 58 mm usa 32 columnas y el de 80 mm usa 48. Con
+ *  `delivery` se agrega al final el bloque de nota de entrega (firma de
+ *  quien entrega la mercancía), igual que en la impresión normal. */
+export function buildTicketLines(d: TicketPdfData, width: TicketWidth, delivery = false): (Line | Row)[] {
   const cols = COLS[width]
   const out: (Line | Row)[] = []
   const sep: Line = { text: '-'.repeat(cols) }
@@ -164,6 +166,15 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth): (Line | 
   out.push(sep)
   addText('¡Gracias por su compra!', { center: true })
   for (const line of EXCHANGE_POLICY) addText(line, { center: true })
+  if (delivery) {
+    out.push(sep)
+    addText(`NOTA DE ENTREGA - Folio #${d.ticketNo}`, { center: true, bold: true })
+    const fill = (label: string) => `${label}${'_'.repeat(Math.max(0, cols - label.length))}`
+    addText(fill('Entregó: '))
+    addText(fill('Recibí conforme: '))
+    addText(fill('Nombre y firma: '))
+    addText('Fecha: ___/___/___')
+  }
   return out
 }
 
@@ -172,7 +183,7 @@ const GS = 0x1d
 const LF = 0x0a
 
 /** Convierte el ticket a bytes ESC/POS listos para mandar a la impresora. */
-export function buildTicketEscPos(d: TicketPdfData, width: TicketWidth): Uint8Array {
+export function buildTicketEscPos(d: TicketPdfData, width: TicketWidth, delivery = false): Uint8Array {
   const cols = COLS[width]
   const parts: Uint8Array[] = []
   const push = (...bytes: number[]) => parts.push(new Uint8Array(bytes))
@@ -181,7 +192,7 @@ export function buildTicketEscPos(d: TicketPdfData, width: TicketWidth): Uint8Ar
 
   push(ESC, 0x40) // Inicializar
   push(ESC, 0x74, 0x02) // Página de códigos CP850 (acentos en español)
-  for (const op of buildTicketLines(d, width)) {
+  for (const op of buildTicketLines(d, width, delivery)) {
     if ('left' in op) {
       const left = op.left
       const gap = Math.max(1, cols - left.length - op.right.length)
@@ -296,12 +307,13 @@ function btErrorMessage(e: unknown): string {
 }
 
 /** Imprime el ticket por Bluetooth: conecta si hace falta y manda los
- *  bytes en trozos con una pausa corta entre cada uno. */
-export async function printTicketBluetooth(d: TicketPdfData, width: TicketWidth): Promise<string> {
+ *  bytes en trozos con una pausa corta entre cada uno. Con `delivery`
+ *  imprime el ticket + el bloque de nota de entrega para firmar. */
+export async function printTicketBluetooth(d: TicketPdfData, width: TicketWidth, delivery = false): Promise<string> {
   const run = async (): Promise<string> => {
     const name = await connectPrinter()
     if (!cached) throw new Error('No se pudo conectar con la impresora.')
-    const bytes = buildTicketEscPos(d, width)
+    const bytes = buildTicketEscPos(d, width, delivery)
     for (const chunk of chunkBytes(bytes, 100)) {
       const char = cached.char
       if (char.properties.writeWithoutResponse && char.writeValueWithoutResponse) {
