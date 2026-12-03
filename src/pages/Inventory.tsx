@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
+import { bustCatalogCache } from '../lib/catalogCache'
 import { addToCart, cartItemCount, readCart } from '../lib/cart'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
@@ -182,7 +183,7 @@ export default function Inventory() {
             <div className="inv-stat low"><strong>{lowGroups + outGroups}</strong><small>Por agotarse</small></div>
           </div>
           <div className="stack inv-tools">
-            <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
             <div className="cat-chips">
               <button className={filter === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('all')}>Todo · {groups.length}</button>
               <button className={filter === 'low' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('low')}>Stock bajo · {lowGroups + outGroups}</button>
@@ -281,6 +282,8 @@ export function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => v
         if (error) throw error
         ok(`Traspaso registrado: ${n}`)
       }
+      // AUD-17: las existencias cambiaron; la caché del punto de venta se vacía.
+      bustCatalogCache()
       await reload(); onClose()
     } catch (e) { err(errText(e)); setBusy(false) }
   }
@@ -311,7 +314,7 @@ export function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => v
           </Field>
         )}
         <Field label={mode === 'in' ? 'Cantidad que entra' : mode === 'adjust' ? 'Cantidad contada (total real)' : 'Cantidad a enviar'}>
-          <input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} autoFocus />
+          <input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} />
         </Field>
         <Field label={mode === 'adjust' ? 'Motivo (obligatorio)' : 'Nota (opcional)'}><input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <Button onClick={submit} busy={busy}>{mode === 'in' ? 'Registrar entrada' : mode === 'adjust' ? 'Aplicar ajuste' : 'Registrar traspaso'}</Button>

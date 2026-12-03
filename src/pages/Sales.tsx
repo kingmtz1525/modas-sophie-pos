@@ -3,11 +3,12 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
+import { fetchAll } from '../lib/fetchAll'
 import { useUi } from '../ui/ui'
 import Ticket from '../pos/Ticket'
 import ReturnModal from '../returns/ReturnModal'
 
-interface Row { id: string; ticket_no: number; kind: string; total: number; credit_amount: number; created_at: string; customer_id: string | null }
+interface Row { id: string; ticket_no: number; kind: string; status: string; total: number; credit_amount: number; created_at: string; customer_id: string | null }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 export default function Sales() {
@@ -22,6 +23,8 @@ export default function Sales() {
   const [open, setOpen] = useState<Row | null>(null)
   const [returning, setReturning] = useState<Row | null>(null)
   const [version, setVersion] = useState(0)
+  const [visible, setVisible] = useState(100)
+  useEffect(() => { setVisible(100) }, [day, q, f])
 
   useEffect(() => {
     if (!branch) return
@@ -29,27 +32,31 @@ export default function Sales() {
     const from = new Date(`${day}T00:00:00`)
     const to = new Date(from); to.setDate(to.getDate() + 1)
     void (async () => {
+      // AUD-30: sin .limit(200). Se traen todas las ventas del día (paginado
+      // en el servidor con fetchAll); los totales se calculan sobre el día
+      // completo y solo la lista se pagina en pantalla.
       const [s, c] = await Promise.all([
-        supabase.from('sales').select('id,ticket_no,kind,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
-          .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).limit(200),
-        supabase.from('customers').select('id,name').eq('branch_id', branch.id).limit(1000),
-      ])
-      if (s.error) { err(errText(s.error)); setRows([]); return }
-      const list = s.data as Row[]
+        fetchAll<Row>((a, b) => supabase.from('sales').select('id,ticket_no,kind,status,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
+          .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b)),
+        fetchAll<{ id: string; name: string }>((a, b) => supabase.from('customers').select('id,name').eq('branch_id', branch.id).order('name').order('id').range(a, b)),
+      ]).catch((e: unknown) => { err(errText(e)); setRows([]); return [null, null] as const })
+      if (!s || !c) return
+      const list = s
       setRows(list)
-      setNames(Object.fromEntries(((c.data ?? []) as { id: string; name: string }[]).map((x) => [x.id, x.name])))
-      // Método de pago de cada ticket (puede ser combinado)
+      setNames(Object.fromEntries((c as { id: string; name: string }[]).map((x) => [x.id, x.name])))
+      // Método de pago de cada ticket (puede ser combinado), en lotes de 200.
       if (list.length > 0 && business) {
-        const [p, m] = await Promise.all([
-          supabase.from('sale_payments').select('sale_id,payment_method_id').in('sale_id', list.map((r) => r.id)),
-          supabase.from('payment_methods').select('id,name').eq('business_id', business.id),
-        ])
-        if (!p.error && !m.error) {
+        const m = await supabase.from('payment_methods').select('id,name').eq('business_id', business.id)
+        if (!m.error) {
           const mn = Object.fromEntries(((m.data ?? []) as { id: string; name: string }[]).map((x) => [x.id, x.name]))
           const by: Record<string, string[]> = {}
-          for (const r of (p.data ?? []) as { sale_id: string; payment_method_id: string }[]) {
-            const n = mn[r.payment_method_id]
-            if (n && !(by[r.sale_id] ?? []).includes(n)) (by[r.sale_id] ??= []).push(n)
+          for (let i = 0; i < list.length; i += 200) {
+            const p = await supabase.from('sale_payments').select('sale_id,payment_method_id').in('sale_id', list.slice(i, i + 200).map((r) => r.id))
+            if (p.error) break
+            for (const r of (p.data ?? []) as { sale_id: string; payment_method_id: string }[]) {
+              const n = mn[r.payment_method_id]
+              if (n && !(by[r.sale_id] ?? []).includes(n)) (by[r.sale_id] ??= []).push(n)
+            }
           }
           setPayNames(Object.fromEntries(Object.entries(by).map(([k, v]) => [k, v.join(' + ')])))
         }
@@ -62,9 +69,14 @@ export default function Sales() {
     const t = q.trim().toLowerCase()
     return !t || String(r.ticket_no).includes(t) || (r.customer_id ? (names[r.customer_id] ?? '').toLowerCase().includes(t) : false)
   })
-  const creditCount = (rows ?? []).filter((r) => r.credit_amount > 0).length
-  const total = shown.reduce((s, r) => s + r.total, 0)
-  const creditTotal = shown.reduce((s, r) => s + r.credit_amount, 0)
+  // AUD-01: las ventas canceladas se muestran con su distintivo, pero no
+  // cuentan en los totales del día.
+  const active = shown.filter((r) => r.status !== 'cancelled')
+  const cancelledCount = shown.length - active.length
+  const creditCount = active.filter((r) => r.credit_amount > 0).length
+  const total = active.reduce((s, r) => s + r.total, 0)
+  const creditTotal = active.reduce((s, r) => s + r.credit_amount, 0)
+  const visibleRows = shown.slice(0, visible)
   return (
     <div className="stack-lg">
       <div className="row between">
@@ -75,7 +87,7 @@ export default function Sales() {
         </div>
       </div>
       <div className="stack tools">
-        <input className="search" placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar venta por folio o cliente" />
         <div className="cat-chips">
           <button className={f === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('all')}>Todo · {(rows ?? []).length}</button>
           <button className={f === 'credit' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('credit')}>A crédito · {creditCount}</button>
@@ -84,15 +96,15 @@ export default function Sales() {
       {rows === null ? <p className="muted">Cargando…</p> : shown.length === 0 ? <div className="card"><p>{rows.length === 0 ? 'No hay ventas ese día.' : 'Sin resultados.'}</p></div> : (
         <>
           <div className="row row-2">
-            <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{shown.length} venta(s)</small></div>
+            <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{active.length} venta(s){cancelledCount > 0 ? ` · ${cancelledCount} cancelada(s)` : ''}</small></div>
             <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{creditCount} venta(s) a crédito</small></div>
           </div>
           <div className="stack">
-            {shown.map((r) => (
+            {visibleRows.map((r) => (
               <div key={r.id} className="assign">
                 <button className="card-btn sale-btn" onClick={() => setOpen(r)}>
                   <span className="sale-main">
-                    <strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}
+                    <strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}{r.status === 'cancelled' ? <span className="badge"> Cancelada</span> : ''}
                     <small className="muted">{dateTime(r.created_at)}{payNames[r.id] ? ` · ${payNames[r.id]}` : r.credit_amount > 0 ? ' · A crédito' : ''}{r.customer_id && names[r.customer_id] ? ` · ${names[r.customer_id]}` : ''}</small>
                   </span>
                   <span className="right">
@@ -100,9 +112,12 @@ export default function Sales() {
                     {r.credit_amount > 0 && <><br /><small className="sale-credit">Crédito {money(r.credit_amount)}</small></>}
                   </span>
                 </button>
-                {isOwner && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setReturning(r)}>Devolución o cancelación</button>}
+                {isOwner && r.status !== 'cancelled' && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setReturning(r)}>Devolución o cancelación</button>}
               </div>
             ))}
+            {shown.length > visibleRows.length && (
+              <button className="btn btn-ghost" onClick={() => setVisible((v) => v + 100)}>Mostrar más ({shown.length - visibleRows.length} restantes)</button>
+            )}
           </div>
         </>
       )}

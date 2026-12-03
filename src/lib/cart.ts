@@ -13,19 +13,39 @@ export function cartItemCount(cart: Cart | null): number {
   return (cart?.lines ?? []).reduce((s, l) => s + l.qty, 0)
 }
 
-/** Agrega una unidad de la variante (o suma 1 si ya está en el carrito) y lo guarda. */
-export function addToCart(userId: string, branchId: string, line: { variantId: string; description: string; unitPrice: number }): Cart {
+/** Agrega una unidad de la variante (o suma 1 si ya está en el carrito) y lo guarda.
+ *  Si se pasa `stock` y ya no hay más, no agrega nada y devuelve el carrito sin cambios. */
+export function addToCart(userId: string, branchId: string, line: { variantId: string; description: string; unitPrice: number }, stock?: number | null): Cart {
   const key = branchKey(userId, branchId, 'cart')
   const cart: Cart = readJson<Cart>(key) ?? { lines: [], customerId: null, note: '', discount: 0, key: crypto.randomUUID() }
   const i = cart.lines.findIndex((l) => l.variantId === line.variantId)
   if (i >= 0) {
+    if (stock != null && cart.lines[i].qty + 1 > stock) return cart
     const lines = [...cart.lines]
     lines[i] = { ...lines[i], qty: lines[i].qty + 1 }
     cart.lines = lines
   } else {
+    if (stock != null && stock < 1) return cart
     const l: CartLine = { id: crypto.randomUUID(), variantId: line.variantId, description: line.description, unitPrice: line.unitPrice, qty: 1, discount: 0 }
     cart.lines = [...cart.lines, l]
   }
   writeJson(key, cart)
   return cart
+}
+
+/**
+ * Cobro ambiguo (AUD-07): la clave del carrito cuyo cobro falló por un error de
+ * red. La venta pudo haberse registrado en el servidor aunque el teléfono no
+ * lo sepa, así que "Vaciar" no debe descartar esa clave sin avisar: reintentar
+ * el cobro con la misma clave es seguro (la idempotencia del servidor evita
+ * duplicarla), pero reconstruir la venta con una clave nueva no lo es.
+ */
+export function readAmbiguousKey(userId: string, branchId: string): string | null {
+  return readJson<string>(branchKey(userId, branchId, 'ambiguous-checkout'))
+}
+export function writeAmbiguousKey(userId: string, branchId: string, key: string) {
+  writeJson(branchKey(userId, branchId, 'ambiguous-checkout'), key)
+}
+export function clearAmbiguousKey(userId: string, branchId: string) {
+  writeJson(branchKey(userId, branchId, 'ambiguous-checkout'), null)
 }

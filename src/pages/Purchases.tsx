@@ -2,17 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
+import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney, round2 } from '../lib/money'
+import { todayLocal } from '../lib/dates'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 
 interface Supplier { id: string; name: string; phone: string; notes: string; is_active: boolean }
-interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; created_at: string }
+interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; status: string; created_at: string }
 interface Item { id: string; variant_id: string; quantity: number; unit_cost: number; line_total: number }
 interface Opt { id: string; label: string; sku: string; cost: number | null }
 
 export default function Purchases() {
-  const { business, branch } = useAuth()
+  const { business, branch, isOwner } = useAuth()
   const { err } = useUi()
   const [tab, setTab] = useState<'purchases' | 'suppliers'>('purchases')
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
@@ -28,16 +30,15 @@ export default function Purchases() {
     try {
       const [s, p, v, pr, k] = await Promise.all([
         fetchAll<Supplier>((a, b) => supabase.from('suppliers').select('id,name,phone,notes,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
-        supabase.from('purchases').select('id,supplier_id,invoice_ref,purchase_date,total,note,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).limit(100),
+        fetchAll<Purchase>((a, b) => supabase.from('purchases').select('id,supplier_id,invoice_ref,purchase_date,total,note,status,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b)),
         fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
         fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<{ variant_id: string; cost_price: number }>((a, b) => supabase.from('variant_costs').select('variant_id,cost_price').eq('business_id', business.id).order('variant_id').range(a, b)),
       ])
-      if (p.error) throw p.error
       const names = new Map(pr.map((x) => [x.id, x.name]))
       const costs = new Map(k.map((x) => [x.variant_id, Number(x.cost_price)]))
       setSuppliers(s)
-      setPurchases((p.data as Purchase[]).map((x) => ({ ...x, total: Number(x.total) })))
+      setPurchases(p.map((x) => ({ ...x, total: Number(x.total) })))
       setOptions(v.filter((x) => x.is_active).map((x) => ({
         id: x.id, sku: x.sku, cost: costs.get(x.id) ?? null,
         label: `${names.get(x.product_id) ?? ''}${[x.size, x.color].filter(Boolean).length ? ` · ${[x.size, x.color].filter(Boolean).join(' · ')}` : ''}`,
@@ -64,7 +65,7 @@ export default function Purchases() {
           <div className="stack">
             {purchases.map((p) => (
               <button key={p.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => setDetail(p)}>
-                <div className="row between"><strong>{supplierName(p.supplier_id)}</strong><strong className="amt-accent">{money(p.total)}</strong></div>
+                <div className="row between"><strong>{supplierName(p.supplier_id)}{p.status === 'voided' ? <span className="badge"> Anulada</span> : ''}</strong><strong className="amt-accent">{money(p.total)}</strong></div>
                 <small className="muted">{p.purchase_date}{p.invoice_ref ? ` · Factura ${p.invoice_ref}` : ''} · registrada {dateTime(p.created_at)}</small>
               </button>
             ))}
@@ -83,14 +84,15 @@ export default function Purchases() {
       )}
 
       {newPurchase && <NewPurchase branchId={branch.id} suppliers={suppliers.filter((s) => s.is_active)} options={options} onClose={() => setNewPurchase(false)} onDone={() => { setNewPurchase(false); void load() }} />}
-      {detail && <PurchaseDetail purchase={detail} supplier={supplierName(detail.supplier_id)} options={options} onClose={() => setDetail(null)} />}
+      {detail && <PurchaseDetail purchase={detail} supplier={supplierName(detail.supplier_id)} options={options} isOwner={isOwner} onClose={() => setDetail(null)} onVoided={() => { setDetail(null); void load() }} />}
       {editSupplier && <SupplierModal supplier={suppliers.find((s) => s.id === editSupplier) ?? null} businessId={business.id} onClose={() => setEditSupplier(null)} reload={load} />}
     </div>
   )
 }
 
 function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Supplier | null; businessId: string; onClose: () => void; reload: () => Promise<void> }) {
-  const { err, ok } = useUi()
+  const { isOwner } = useAuth()
+  const { err, ok, confirm } = useUi()
   const [name, setName] = useState(supplier?.name ?? '')
   const [phone, setPhone] = useState(supplier?.phone ?? '')
   const [notes, setNotes] = useState(supplier?.notes ?? '')
@@ -107,11 +109,21 @@ function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Su
     if (error) return err(/duplicate/i.test(error.message) ? 'Ya existe un proveedor con ese nombre' : errText(error))
     ok('Proveedor guardado'); await reload(); onClose()
   }
+  /** AUD-44: eliminar el proveedor (solo el dueño, solo sin compras). */
+  const deleteSupplier = async () => {
+    if (!supplier) return
+    if (!(await confirm(`¿Eliminar al proveedor «${supplier.name}»? Solo se puede si no tiene compras registradas. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_supplier', { p_business: businessId, p_supplier: supplier.id })
+    setBusy(false)
+    if (error) return err(errText(error))
+    ok('Proveedor eliminado'); await reload(); onClose()
+  }
   return (
     <Modal title={supplier ? 'Proveedor' : 'Nuevo proveedor'} onClose={onClose}>
       <div className="stack">
         <div className="row row-2">
-          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+          <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         </div>
         <Field label="Notas"><input maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
@@ -119,22 +131,37 @@ function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Su
       </div>
       <div className="modal-foot">
         <Button onClick={save} busy={busy}>Guardar proveedor</Button>
+        {isOwner && supplier && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteSupplier()}>Eliminar proveedor</button>}
       </div>
     </Modal>
   )
 }
 
-function PurchaseDetail({ purchase, supplier, options, onClose }: { purchase: Purchase; supplier: string; options: Opt[]; onClose: () => void }) {
-  const { err } = useUi()
+function PurchaseDetail({ purchase, supplier, options, isOwner, onClose, onVoided }: { purchase: Purchase; supplier: string; options: Opt[]; isOwner: boolean; onClose: () => void; onVoided: () => void }) {
+  const { err, ok, confirm } = useUi()
   const [items, setItems] = useState<Item[] | null>(null)
+  const [busy, setBusy] = useState(false)
   useEffect(() => {
     supabase.from('purchase_items').select('id,variant_id,quantity,unit_cost,line_total').eq('purchase_id', purchase.id).order('id')
       .then(({ data, error }) => { if (error) err(errText(error)); else setItems(data as Item[]) })
   }, [purchase.id, err])
+  /** AUD-04: anular la compra revierte el stock y marca la compra como
+   *  anulada. Si el stock ya se vendió, la anulación falla sin dejar nada
+   *  a medias. Los costos de variante no se revierten. */
+  const voidPurchase = async () => {
+    if (!(await confirm('¿Anular esta compra? Se descuentan del inventario las unidades que entraron con ella. Los costos de los productos no cambian.', { confirmText: 'Anular compra', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('void_purchase', { p_purchase: purchase.id })
+    setBusy(false)
+    if (error) return err(errText(error))
+    bustCatalogCache()
+    ok('Compra anulada: el inventario ya se actualizó')
+    onVoided()
+  }
   return (
     <Modal title="Detalle de compra" onClose={onClose}>
       <div className="stack">
-        <p><strong>{supplier}</strong> · {purchase.purchase_date}{purchase.invoice_ref ? ` · Factura ${purchase.invoice_ref}` : ''}</p>
+        <p><strong>{supplier}</strong> · {purchase.purchase_date}{purchase.invoice_ref ? ` · Factura ${purchase.invoice_ref}` : ''}{purchase.status === 'voided' ? <span className="badge"> Anulada</span> : ''}</p>
         {purchase.note && <p className="muted">{purchase.note}</p>}
         {!items ? <p className="muted">Cargando…</p> : items.map((i) => (
           <div key={i.id} className="assign">
@@ -143,6 +170,9 @@ function PurchaseDetail({ purchase, supplier, options, onClose }: { purchase: Pu
           </div>
         ))}
         <div className="trow total"><span>Total</span><span>{money(purchase.total)}</span></div>
+        {isOwner && purchase.status !== 'voided' && (
+          <button type="button" className="link" style={{ color: 'var(--err)', alignSelf: 'flex-start' }} onClick={() => void voidPurchase()} disabled={busy}>Anular compra</button>
+        )}
       </div>
     </Modal>
   )
@@ -155,7 +185,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
 }) {
   const { err, ok } = useUi()
   const [supplier, setSupplier] = useState('')
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10))
+  const [date, setDate] = useState(todayLocal())
   const [ref, setRef] = useState('')
   const [note, setNote] = useState('')
   const [updateCosts, setUpdateCosts] = useState(true)
@@ -184,6 +214,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
     })
     setBusy(false)
     if (error) return err(errText(error))
+    bustCatalogCache()
     ok('Compra registrada: las existencias ya se actualizaron'); onDone()
   }
 
@@ -197,7 +228,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
-          <Field label="Fecha"><input type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Fecha"><input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
         <div className="row row-2">
           <Field label="Factura o referencia"><input maxLength={60} value={ref} onChange={(e) => setRef(e.target.value)} /></Field>
@@ -205,7 +236,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
         </div>
 
         <h3>Productos comprados</h3>
-        <input className="search" placeholder="Buscar producto o SKU" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Buscar producto o SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre o SKU" />
         {found.map((o) => (
           <button key={o.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => {
             if (!lines.some((l) => l.variantId === o.id)) setLines([...lines, { variantId: o.id, label: o.label, qty: '1', cost: o.cost === null ? '' : String(o.cost) }])

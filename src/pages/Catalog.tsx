@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
+import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { productIcon } from '../lib/productIcon'
+import { runOp } from '../lib/run'
 import { MoveModal, type Row as StockRow } from './Inventory'
 
 interface Cat { id: string; name: string; is_active: boolean }
@@ -105,14 +107,14 @@ export default function Catalog() {
       <div className="row between">
         <h1>Productos e inventario · {business.name}</h1>
         <div className="row catalog-actions">
-          <Link className="btn btn-ghost" to="/inventario">Historial</Link>
+          <Link className="btn btn-ghost" to="/inventario">Inventario</Link>
           <Button variant="ghost" onClick={() => setCatsOpen(true)}>Categorías</Button>
           <Button onClick={() => setEditing('new')}>Nuevo producto</Button>
         </div>
       </div>
       <p className="muted">Existencias de {branch ? <strong>{branch.name}</strong> : 'la sucursal elegida'}.</p>
       <div className="row">
-        <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
       </div>
       <div className="cat-chips">
         <button type="button" className={lowOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => setLowOnly(!lowOnly)}>Solo existencias bajas</button>
@@ -204,11 +206,11 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
         <section className="stack">
           <h3>{editIndex === null ? 'Nueva variante' : 'Editar variante'}</h3>
           <div className="row row-2">
-            <Field label="Talla"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} autoFocus /></Field>
+            <Field label="Talla"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} /></Field>
             <Field label="Color"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
           </div>
           <div className="row row-2">
-            <Field label="Costo venta"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+            <Field label="Precio de venta"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
             <Field label="Costo compra"><input inputMode="decimal" placeholder={defaults.cost || '0.00'} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
           </div>
           <div className="row row-2">
@@ -291,7 +293,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       p_category: !productId && categoryId && categoryId !== NEW_CAT ? categoryId : null,
       p_new_category: !productId && categoryId === NEW_CAT ? newCat.trim() : '',
       p_models: productId ? null : modelsArr, p_description: productId ? null : description.trim(),
-      p_variants: built.variants, p_product: productId, p_key: productId ? crypto.randomUUID() : key.current,
+      p_variants: built.variants, p_product: productId, p_key: key.current,
     })
     if (error) { err(saveError(error)); return false }
     return true
@@ -307,7 +309,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
     setBusy(true)
     const done = await send(list, null)
     setBusy(false)
-    if (done) { ok(hasVariants ? 'Producto guardado con sus variantes' : 'Producto guardado'); await reload(); onClose() }
+    if (done) { bustCatalogCache(); ok(hasVariants ? 'Producto guardado con sus variantes' : 'Producto guardado'); await reload(); onClose() }
   }
 
   const saveProduct = async () => {
@@ -325,7 +327,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       }
       const { error } = await supabase.from('products').update({ name: name.trim(), brand: brand.trim(), category_id: cat, description: description.trim(), is_active: active, compatible_models: modelsArr }).eq('id', currentId)
       if (error) throw error
-      ok('Producto actualizado'); await reload()
+      bustCatalogCache(); ok('Producto actualizado'); await reload()
     } catch (e) { err(saveError(e)) } finally { setBusy(false) }
   }
 
@@ -337,7 +339,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
     const { error } = await supabase.rpc('delete_product', { p_business: businessId, p_product: currentId })
     setBusy(false)
     if (error) return err(deleteError(error))
-    ok('Producto eliminado'); await reload(); onClose()
+    bustCatalogCache(); ok('Producto eliminado'); await reload(); onClose()
   }
 
   const addVariants = async () => {
@@ -345,7 +347,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
     setBusy(true)
     const done = await send(rows, currentId)
     setBusy(false)
-    if (done) { ok('Variantes agregadas'); setRows([]); setVariantsOpen(false); await reload() }
+    if (done) { bustCatalogCache(); ok('Variantes agregadas'); setRows([]); setVariantsOpen(false); await reload() }
   }
 
   const categoryField = (
@@ -357,7 +359,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
           <option value={NEW_CAT}>➕ Nueva categoría…</option>
         </select>
       </Field>
-      {categoryId === NEW_CAT && <Field label="Nombre de la categoría nueva"><input maxLength={80} value={newCat} onChange={(e) => setNewCat(e.target.value)} autoFocus /></Field>}
+      {categoryId === NEW_CAT && <Field label="Nombre de la categoría nueva"><input maxLength={80} value={newCat} onChange={(e) => setNewCat(e.target.value)} /></Field>}
     </>
   )
   const moreFields = (
@@ -373,13 +375,13 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       <div className="stack-lg product-modal">
         <div className="stack">
           <div className="row row-2">
-            <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!currentId} /></Field>
+            <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
             <div className="stack cat-col">{categoryField}</div>
           </div>
           {!currentId && (
             <>
               <div className="row row-2">
-                <Field label="Costo venta" hint="Lo que paga el cliente"><input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+                <Field label="Precio de venta" hint="Lo que paga el cliente"><input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
                 <Field label="Costo compra" hint="Lo que te cuesta (solo lo ves tú)"><input inputMode="decimal" placeholder="0.00" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
               </div>
               <div className="row row-2">
@@ -452,8 +454,8 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 function VariantModal({ productId, businessId, variant, cost, onClose, reload }: {
   productId: string; businessId: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
 }) {
-  const { profile } = useAuth()
-  const { err, ok } = useUi()
+  const { profile, isOwner } = useAuth()
+  const { err, ok, confirm } = useUi()
   const [sku, setSku] = useState(variant?.sku ?? '')
   const [size, setSize] = useState(variant?.size ?? '')
   const [color, setColor] = useState(variant?.color ?? '')
@@ -473,31 +475,52 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
     if (!Number.isInteger(m) || m < 0) return err('El mínimo debe ser un número entero (0 o más)')
     setBusy(true)
     try {
-      const row = { sku: sku.trim(), size: size.trim(), color: color.trim(), sale_price: p, min_stock: m, is_active: active }
-      let vid = variant?.id
-      if (vid) {
-        const { error } = await supabase.from('product_variants').update(row).eq('id', vid)
+      if (variant?.id) {
+        // AUD-73: variante y costo se guardan en una sola llamada (una sola
+        // transacción en el servidor). Si el SKU choca, el servidor le agrega
+        // -2, -3… y devuelve el SKU final.
+        const { data, error } = await supabase.rpc('update_variant', {
+          p_business: businessId, p_variant: variant.id, p_sku: sku.trim(), p_size: size.trim(),
+          p_color: color.trim(), p_price: p, p_cost: c, p_min: m, p_active: active,
+        })
         if (error) throw error
+        if (data && data !== sku.trim()) ok(`Variante guardada. El SKU quedó como ${data} porque ya existía.`)
+        else ok('Variante guardada')
       } else {
+        // Variante nueva (sin id): se crea con su costo en dos llamadas, como
+        // antes; el flujo de agregar varias variantes ya usa create_product.
+        const row = { sku: sku.trim(), size: size.trim(), color: color.trim(), sale_price: p, min_stock: m, is_active: active }
         const { data, error } = await supabase.from('product_variants').insert({ business_id: businessId, product_id: productId, ...row }).select('id').single()
         if (error) throw error
-        vid = (data as { id: string }).id
+        const vid = (data as { id: string }).id
+        if (c !== null) {
+          const { error: costError } = await supabase.from('variant_costs').upsert(
+            { variant_id: vid, business_id: businessId, cost_price: c, updated_by: profile?.id ?? null, updated_at: new Date().toISOString() },
+            { onConflict: 'variant_id' })
+          if (costError) throw new Error(`La variante se guardó, pero no el costo: ${errText(costError)}`)
+        }
+        ok('Variante guardada')
       }
-      if (c !== null && c !== cost) {
-        const { error } = await supabase.from('variant_costs').upsert(
-          { variant_id: vid, business_id: businessId, cost_price: c, updated_by: profile?.id ?? null, updated_at: new Date().toISOString() },
-          { onConflict: 'variant_id' })
-        if (error) throw new Error(`La variante se guardó, pero no el costo: ${errText(error)}`)
-      }
-      ok('Variante guardada'); await reload(); onClose()
+      await reload(); onClose()
     } catch (e) { err(saveError(e)); setBusy(false); void reload() }
+  }
+
+  /** AUD-44: eliminar la variante (solo el dueño, solo sin historial). */
+  const deleteVariant = async () => {
+    if (!variant?.id) return
+    if (!(await confirm(`¿Eliminar la variante ${variant.sku}? Solo se puede si no tiene historial (ventas, compras o movimientos). No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_variant', { p_business: businessId, p_variant: variant.id })
+    setBusy(false)
+    if (error) return err(saveError(error))
+    bustCatalogCache(); ok('Variante eliminada'); await reload(); onClose()
   }
 
   return (
     <Modal title="Editar variante" onClose={onClose}>
       <div className="stack">
         <Field label="SKU / código de barras" hint="Único en este negocio.">
-          <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} autoFocus />
+          <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} />
         </Field>
         <div className="row row-2">
           <Field label="Talla (opcional)"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} /></Field>
@@ -515,6 +538,7 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
       </div>
       <div className="modal-foot">
         <Button onClick={save} busy={busy}>Guardar variante</Button>
+        {isOwner && variant?.id && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteVariant()}>Eliminar variante</button>}
       </div>
     </Modal>
   )
@@ -533,19 +557,14 @@ function CategoriesModal({ cats, businessId, onClose, reload }: { cats: Cat[]; b
     if (error) return err(deleteError(error))
     ok('Categoría eliminada'); await reload()
   }
-  const run = async (fn: () => PromiseLike<{ error: { message: string } | null }>, done: string) => {
-    setBusy(true)
-    const { error } = await fn()
-    setBusy(false)
-    if (error) return err(saveError(error))
-    ok(done); await reload()
-  }
+  const run = (fn: () => PromiseLike<{ error: { message: string } | null }>, done: string) =>
+    runOp(fn, done, { setBusy, err, ok, after: reload, explain: saveError })
   return (
     <Modal title="Categorías" onClose={onClose}>
       <div className="stack">
         <div className="row">
           <input placeholder="Nueva categoría (ej. Blusas, Fundas)" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button disabled={!name.trim()} busy={busy} onClick={async () => { await run(() => supabase.from('categories').insert({ business_id: businessId, name: name.trim() }), 'Categoría creada'); setName('') }}>Agregar</Button>
+          <Button disabled={!name.trim()} busy={busy} onClick={async () => { if (await run(() => supabase.from('categories').insert({ business_id: businessId, name: name.trim() }), 'Categoría creada')) setName('') }}>Agregar</Button>
         </div>
         {cats.length === 0 && <p className="muted">Todavía no hay categorías.</p>}
         {cats.map((c) => (

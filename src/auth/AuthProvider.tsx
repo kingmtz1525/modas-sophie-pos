@@ -21,6 +21,10 @@ interface AuthCtx {
   canDiscount: boolean
   canCollectPayments: boolean
   notice: string | null
+  recovering: boolean
+  hasPasswordSession: () => Promise<boolean>
+  recoverPassword: (email: string) => Promise<void>
+  resetPassword: (password: string) => Promise<void>
   signInPassword: (email: string, password: string) => Promise<void>
   signInPin: (pin: string) => Promise<PinResult>
   lock: () => Promise<void>
@@ -39,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [workspace, setWorkspace] = useState<Workspace>({ businessId: null, branchId: null })
   const [notice, setNotice] = useState<string | null>(null)
+  const [recovering, setRecovering] = useState(false)
   const loadedFor = useRef<string | null>(null)
 
   /** Vacía todo el contexto en memoria. Con keepData=true se conservan carritos/formularios (bloqueo); si no, se borran. */
@@ -72,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (p.error || b.error || br.error || a.error) throw new Error('No se pudo cargar tu acceso. Revisa tu conexión.')
     const prof = p.data as Profile | null
     if (!prof || !prof.is_active) {
-      await supabase.auth.signOut({ scope: 'local' })
+      await supabase.auth.signOut({ scope: 'global' })
       reset(false)
       setNotice('Tu cuenta no está activa. Habla con el dueño.')
       return
@@ -104,12 +109,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // No se llaman APIs de Supabase dentro del callback (evita bloqueos); se difiere.
       setTimeout(() => {
         if (!session) { reset(true); return }
-        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'PASSWORD_RECOVERY') {
           if (loadedFor.current === session.user.id) return
           if (loadedFor.current && loadedFor.current !== session.user.id) clearUserData() // cambio de empleado
           loadedFor.current = session.user.id
           loadAccess(session.user.id).catch((e: unknown) => {
-            setNotice(e instanceof Error ? e.message : 'No se pudo cargar tu acceso')
+            // AUD-47: si la sesión expiró, se dice tal cual en vez de un error genérico.
+            const m = e instanceof Error ? e.message : ''
+            setNotice(/jwt|expir|token|sesión/i.test(m) ? 'Tu sesión expiró. Vuelve a entrar.' : (m || 'No se pudo cargar tu acceso'))
             loadedFor.current = null
             setStatus('signedOut')
           })
@@ -130,13 +138,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!dev) return { ok: false, code: 'invalid' }
     setNotice(null)
     let res: Response
+    // AUD-12: el inicio con PIN no se queda colgado si el servidor no responde.
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 30000)
     try {
       res = await fetch(`${SUPABASE_URL}/functions/v1/pin-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
         body: JSON.stringify({ device_id: dev.deviceId, device_secret: dev.secret, pin }),
+        signal: ctrl.signal,
       })
-    } catch { return { ok: false, code: 'network' } }
+    } catch { return { ok: false, code: 'network' } } finally { clearTimeout(timer) }
     const j = await res.json().catch(() => null)
     if (res.ok && j?.ok && typeof j.token_hash === 'string') {
       const { error } = await supabase.auth.verifyOtp({ token_hash: j.token_hash, type: 'magiclink' })
@@ -146,10 +158,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: false, code: j?.code ?? 'error', attemptsLeft: j?.attempts_left, retryAfter: j?.retry_after, message: j?.message }
   }, [])
 
-  /** Bloqueo: cierra la sesión local pero conserva carritos y formularios del empleado. */
+  /** Bloqueo: cierra la sesión local pero conserva carritos y formularios del empleado.
+   *  Se mantiene scope 'local' a propósito: el bloqueo es temporal y el PIN
+   *  sigue protegiendo el equipo; solo el cierre de sesión explícito revoca. */
   const lock = useCallback(async () => { await supabase.auth.signOut({ scope: 'local' }); reset(true) }, [reset])
-  /** Cierre de sesión: además borra todos los datos temporales del equipo. */
-  const signOut = useCallback(async () => { clearUserData(); await supabase.auth.signOut({ scope: 'local' }); reset(false) }, [reset])
+  /** Cierre de sesión (AUD-18): revoca el token en el servidor, no solo en el
+   *  teléfono. Antes un token robado seguía válido después de cerrar sesión. */
+  const signOut = useCallback(async () => { clearUserData(); await supabase.auth.signOut({ scope: 'global' }); reset(false) }, [reset])
+
+  /** ¿La sesión actual se abrió con contraseña? (AUD-19) Se lee el claim `amr`
+   *  del token, igual que hace private.has_password_session() en el servidor.
+   *  Una sesión abierta con PIN no debe poder cambiar la contraseña. */
+  const hasPasswordSession = useCallback(async () => {
+    const { data } = await supabase.auth.getSession()
+    const token = data.session?.access_token
+    if (!token) return false
+    try {
+      const part = token.split('.')[1] ?? ''
+      const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
+      const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
+      const amr: unknown = payload.amr
+      return Array.isArray(amr) && amr.includes('password')
+    } catch { return false }
+  }, [])
+
+  /** Recuperación de contraseña (AUD-33): envía el correo de restablecimiento.
+   *  Sin redirectTo: Supabase usa la URL del sitio configurada en el panel. */
+  const recoverPassword = useCallback(async (email: string) => {
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase())
+    if (error) throw error
+  }, [])
+  /** Nueva contraseña tras abrir el enlace de recuperación. */
+  const resetPassword = useCallback(async (password: string) => {
+    const { error } = await supabase.auth.updateUser({ password })
+    if (error) throw error
+    setRecovering(false)
+  }, [])
 
   const selectWorkspace = useCallback((businessId: string, branchId?: string | null) => {
     if (!profile) return
@@ -171,9 +215,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       branchesOfBusiness: branches.filter((b) => b.business_id === workspace.businessId),
       canDiscount: isOwner || !!mine?.can_discount,
       canCollectPayments: isOwner || !!mine?.can_collect_payments,
-      notice, signInPassword, signInPin, lock, signOut, selectWorkspace,
+      notice, recovering, hasPasswordSession, recoverPassword, resetPassword,
+      signInPassword, signInPin, lock, signOut, selectWorkspace,
     }
-  }, [status, profile, refreshProfile, businesses, branches, assignments, workspace, notice, signInPassword, signInPin, lock, signOut, selectWorkspace])
+  }, [status, profile, refreshProfile, businesses, branches, assignments, workspace, notice, recovering, hasPasswordSession, recoverPassword, resetPassword, signInPassword, signInPin, lock, signOut, selectWorkspace])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

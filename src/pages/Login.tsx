@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useAuth } from '../auth/AuthProvider'
-import { applyTheme, logoForTheme, readLastTheme } from '../lib/theme'
+import { applyTheme, logoForTheme, readLastTheme, useLogos } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
 import { clearUserData } from '../lib/storage'
 import { errText } from '../lib/errors'
@@ -9,7 +9,8 @@ import { Button, Field, Icon } from '../ui/ui'
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 export default function Login() {
-  const { signInPassword, signInPin, notice } = useAuth()
+  const { signInPassword, signInPin, notice, recovering, recoverPassword, resetPassword } = useAuth()
+  useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const [device, setDevice] = useState(getDevice())
   const [mode, setMode] = useState<'pin' | 'password'>(device ? 'pin' : 'password')
   const [pin, setPin] = useState('')
@@ -19,6 +20,11 @@ export default function Login() {
   const [logoOk, setLogoOk] = useState(true) // si el logo no carga, se muestra el nombre en texto
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Recuperación de contraseña (AUD-33)
+  const [forgot, setForgot] = useState(false)
+  const [forgotSent, setForgotSent] = useState(false)
+  const [newPw, setNewPw] = useState('')
+  const [newPw2, setNewPw2] = useState('')
   const padRef = useRef<HTMLDivElement>(null)
   // El inicio de sesión muestra el logo del último negocio usado en este teléfono
   // (así, si se bloquea por no usarlo, al volver se ve el negocio que estaba activo).
@@ -58,11 +64,28 @@ export default function Login() {
 
   const forgetDevice = () => { clearDevice(); clearUserData(); setDevice(null); setMode('password'); setError(null) }
 
+  /** Envía el correo de restablecimiento de contraseña. */
+  const submitForgot = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true); setError(null)
+    try { await recoverPassword(email); setForgotSent(true) } catch (err) { setError(errText(err)) }
+    setBusy(false)
+  }
+
+  /** Nueva contraseña tras abrir el enlace del correo. */
+  const submitReset = async (e: FormEvent) => {
+    e.preventDefault()
+    if (newPw.length < 6) return setError('La contraseña debe tener al menos 6 caracteres')
+    if (newPw !== newPw2) return setError('Las contraseñas no coinciden')
+    setBusy(true); setError(null)
+    try { await resetPassword(newPw) } catch (err) { setError(errText(err)); setBusy(false) }
+  }
+
   return (
     <div className="login">
       <div className="login-wrap">
         <div className="brand">
-          {logoOk
+          {logo && logoOk
             ? <img src={logo} className="brand-logo" alt={brandName} onError={() => setLogoOk(false)} />
             : <span className="brand-word">{brandName.toUpperCase()}</span>}
           <p className="brand-sub">PUNTO DE VENTA</p>
@@ -71,7 +94,38 @@ export default function Login() {
           {notice && <div className="alert alert-err">{notice}</div>}
           {error && <div className="alert alert-err" role="alert">{error}</div>}
 
-          {mode === 'pin' && device ? (
+          {recovering ? (
+            <form onSubmit={submitReset} className="stack">
+              <p className="hello">Crea tu nueva contraseña</p>
+              <p className="muted">Después de guardarla entrarás con ella.</p>
+              <Field label="Nueva contraseña">
+                <input type="password" autoComplete="new-password" required value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+              </Field>
+              <Field label="Repite la nueva contraseña">
+                <input type="password" autoComplete="new-password" required value={newPw2} onChange={(e) => setNewPw2(e.target.value)} />
+              </Field>
+              <Button type="submit" busy={busy} disabled={!navigator.onLine}>Guardar contraseña</Button>
+            </form>
+          ) : forgot ? (
+            <form onSubmit={submitForgot} className="stack">
+              <p className="hello">Recuperar contraseña</p>
+              {forgotSent ? (
+                <>
+                  <p>Te enviamos un correo a <strong>{email}</strong>. Ábrelo y sigue el enlace para crear una contraseña nueva.</p>
+                  <button type="button" className="link" onClick={() => { setForgot(false); setForgotSent(false); setError(null) }}>Volver a entrar</button>
+                </>
+              ) : (
+                <>
+                  <p className="muted">Te enviaremos un enlace para crear una contraseña nueva.</p>
+                  <Field label="Correo">
+                    <input type="email" inputMode="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                  </Field>
+                  <Button type="submit" busy={busy} disabled={!navigator.onLine}>Enviar enlace</Button>
+                  <button type="button" className="link" onClick={() => { setForgot(false); setError(null) }}>Volver a entrar</button>
+                </>
+              )}
+            </form>
+          ) : mode === 'pin' && device ? (
             <div className="pinbox" ref={padRef} tabIndex={0} onKeyDown={onKey}>
               <p className="hello">Hola, <strong>{device.name}</strong></p>
               <p className="muted">Escribe tu PIN</p>
@@ -108,6 +162,7 @@ export default function Login() {
                 </span>
               </Field>
               <Button type="submit" busy={busy} disabled={!navigator.onLine}>Entrar</Button>
+              <button type="button" className="link" onClick={() => { setForgot(true); setError(null) }}>Olvidé mi contraseña</button>
               {device && <button type="button" className="link" onClick={() => { setMode('pin'); setError(null) }}>Entrar con PIN</button>}
             </form>
           )}

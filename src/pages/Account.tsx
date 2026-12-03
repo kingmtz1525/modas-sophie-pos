@@ -115,12 +115,21 @@ function DisplayName() {
 
 function ChangePassword() {
   const { ok, err } = useUi()
+  const { hasPasswordSession } = useAuth()
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (pw.length < 10) return err('La contraseña debe tener al menos 10 caracteres')
     setBusy(true)
+    // AUD-19: desde una sesión abierta con PIN no se puede cambiar la
+    // contraseña. Quien tenga el teléfono y el PIN no debe poder hacerse
+    // con una credencial persistente. Se comprueba el claim `amr` del token,
+    // igual que hace private.has_password_session() en el servidor.
+    if (!(await hasPasswordSession())) {
+      setBusy(false)
+      return err('Para cambiar la contraseña debes entrar con tu contraseña (no con PIN). Cierra sesión y vuelve a entrar con tu correo y contraseña.')
+    }
     const { error } = await supabase.auth.updateUser({ password: pw })
     setBusy(false)
     if (error) return err(errText(error))

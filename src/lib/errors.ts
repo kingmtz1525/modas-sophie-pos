@@ -1,5 +1,13 @@
 const TECH = /violates|constraint|relation|column|function|syntax|JWT|schema|permission denied|policy/i
 
+/** ¿El error es un fallo de red (el servidor no respondió)? En ese caso la
+ *  operación pudo haberse registrado aunque no lo sepamos: nunca reintentarla
+ *  a ciegas ni reconstruirla como si no hubiera pasado. */
+export function isNetworkError(e: unknown): boolean {
+  const m = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : ''
+  return /Failed to fetch|NetworkError|Load failed|tardó demasiado/i.test(m)
+}
+
 /** Convierte errores técnicos en mensajes claros. Los mensajes propios del servidor (en español) se muestran tal cual. */
 export function errText(e: unknown, fallback = 'No se pudo completar la operación. Intenta de nuevo.'): string {
   const m = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : ''

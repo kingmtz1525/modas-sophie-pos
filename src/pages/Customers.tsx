@@ -46,7 +46,7 @@ export default function Customers() {
     <div className="stack-lg">
       <div className="row between"><h1>Clientes · {branch.name}</h1><Button onClick={() => setEditing('new')}>Nuevo cliente</Button></div>
       <div className="row">
-        <input className="search" placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
         {isOwner && <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(!inactive)}>Ver inactivos</button>}
       </div>
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
@@ -69,7 +69,7 @@ export default function Customers() {
 
 function CustomerModal({ id, list, onClose, reload }: { id: string | null; list: Cust[]; onClose: () => void; reload: () => Promise<void> }) {
   const { business, branch, isOwner } = useAuth()
-  const { err, ok } = useUi()
+  const { err, ok, confirm } = useUi()
   const [currentId, setCurrentId] = useState(id)
   const cust = list.find((c) => c.id === currentId) ?? null
   const [name, setName] = useState(cust?.name ?? '')
@@ -111,6 +111,17 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
       }
       await reload()
     } catch (e) { err(errText(e)) } finally { setBusy(false) }
+  }
+
+  /** AUD-44: eliminar el cliente (solo el dueño, solo sin ventas ni créditos). */
+  const deleteCustomer = async () => {
+    if (!business || !currentId) return
+    if (!(await confirm(`¿Eliminar al cliente «${name.trim() || 'este cliente'}» para siempre? Solo se puede si no tiene ventas ni créditos. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    setBusy(true)
+    const { error } = await supabase.rpc('delete_customer', { p_business: business.id, p_customer: currentId })
+    setBusy(false)
+    if (error) return err(errText(error))
+    ok('Cliente eliminado'); await reload(); onClose()
   }
 
   const owes = credits.filter((c) => c.status === 'open').reduce((s, c) => s + Number(c.balance), 0)
@@ -155,6 +166,7 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
       {canEdit && (
         <div className="modal-foot">
           <Button onClick={save} busy={busy}>{currentId ? 'Guardar cambios' : 'Crear cliente'}</Button>
+          {isOwner && currentId && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteCustomer()}>Eliminar cliente</button>}
         </div>
       )}
       {openCredit && <CreditModal creditId={openCredit} customerName={name} onClose={() => setOpenCredit(null)} onChanged={() => { void loadHistory(); void reload() }} />}

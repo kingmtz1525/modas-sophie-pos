@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
-import { norm } from '../lib/fetchAll'
+import { fetchAll, norm } from '../lib/fetchAll'
+import { bustCatalogCache, cached } from '../lib/catalogCache'
 import type { CashSession, Customer, PayMethod, Variant } from '../types'
 
 export async function fetchOpenSession(branchId: string, uid: string): Promise<CashSession | null> {
@@ -30,26 +31,32 @@ export function usePosData() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [session, setSession] = useState<CashSession | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     if (!business || !branch || !profile) return
+    // AUD-17: la recarga explícita (tras una venta) siempre trae datos
+    // frescos; la carga normal reutiliza la caché de 60 s.
+    if (fresh) bustCatalogCache()
     setLoading(true); setError(null)
     try {
+      // AUD-09: sin .limit(1000). Con fetchAll se traen todas las variantes en
+      // páginas de 1000 con orden estable; antes, un catálogo mayor a 1000
+      // variantes dejaba productos sin vender y sin avisar.
       const [p, v, s, m, c, cs, cat] = await Promise.all([
-        supabase.from('products').select('id,business_id,name,brand,compatible_models,category_id').eq('business_id', business.id).eq('is_active', true).limit(1000),
-        supabase.from('product_variants').select('id,product_id,sku,size,color,sale_price,min_stock').eq('business_id', business.id).eq('is_active', true).limit(1000),
-        supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).limit(1000),
+        cached(`prods:${business.id}`, () => fetchAll<PosProduct>((a, b) => supabase.from('products').select('id,business_id,name,brand,compatible_models,category_id').eq('business_id', business.id).eq('is_active', true).order('name').order('id').range(a, b))),
+        cached(`vars:${business.id}`, () => fetchAll<Variant>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,sale_price,min_stock').eq('business_id', business.id).eq('is_active', true).order('sku').order('id').range(a, b))),
+        cached(`stock:${branch.id}`, () => fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b))),
         supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
-        supabase.from('customers').select('id,name,phone').eq('branch_id', branch.id).eq('is_active', true).order('name').limit(1000),
+        cached(`cust:${branch.id}`, () => fetchAll<Customer>((a, b) => supabase.from('customers').select('id,name,phone').eq('branch_id', branch.id).eq('is_active', true).order('name').order('id').range(a, b))),
         fetchOpenSession(branch.id, profile.id),
         supabase.from('categories').select('id,name').eq('business_id', business.id).eq('is_active', true).order('name'),
       ])
-      for (const r of [p, v, s, m, c, cat]) if (r.error) throw r.error
-      const prods = new Map((p.data as PosProduct[]).map((x) => [x.id, x]))
-      setProducts(p.data as PosProduct[])
+      for (const r of [m, cat]) if (r.error) throw r.error
+      const prods = new Map((p as PosProduct[]).map((x) => [x.id, x]))
+      setProducts(p as PosProduct[])
       setCategories(cat.data as PosCategory[])
       const cats = new Map((cat.data as PosCategory[]).map((x) => [x.id, x.name]))
       const list: VariantRow[] = []
-      for (const x of v.data as Variant[]) {
+      for (const x of v as Variant[]) {
         const pr = prods.get(x.product_id)
         if (!pr) continue
         const label = [pr.name, x.size, x.color].filter(Boolean).join(' · ')
@@ -59,13 +66,13 @@ export function usePosData() {
       }
       list.sort((a, b) => a.label.localeCompare(b.label))
       setRows(list)
-      setStock(Object.fromEntries((s.data as { variant_id: string; quantity: number }[]).map((r) => [r.variant_id, r.quantity])))
+      setStock(Object.fromEntries((s as { variant_id: string; quantity: number }[]).map((r) => [r.variant_id, r.quantity])))
       setMethods(m.data as PayMethod[])
-      setCustomers(c.data as Customer[])
+      setCustomers(c as Customer[])
       setSession(cs)
     } catch (e) { setError(errText(e, 'No se pudieron cargar los datos. Revisa tu conexión.')) } finally { setLoading(false) }
   }, [business, branch, profile])
 
   useEffect(() => { void load() }, [load])
-  return { loading, error, rows, products, categories, stock, methods, customers, session, reload: load, setCustomers }
+  return { loading, error, rows, products, categories, stock, methods, customers, session, reload: () => load(true), setCustomers }
 }

@@ -1,20 +1,48 @@
+import { useEffect, useState } from 'react'
 import type { Business } from '../types'
-import { LOGO_SOPHIE_DATA_URI } from '../assets/logoSophie'
-import { LOGO_ACCESORIOS_DATA_URI } from '../assets/logoAccesorios'
-import { LOGO_ACCESORIOS_ICON_DATA_URI } from '../assets/logoAccesoriosIcon'
+
+/**
+ * AUD-14: los logos (casi 1 MB en base64) ya no viajan en el paquete inicial.
+ * Se cargan con import() dinámico en un bloque aparte, después de que la app
+ * arranca; mientras tanto las funciones devuelven undefined y las pantallas
+ * muestran el nombre en texto. Sin esto, el primer paquete pesaba 1,4 MB.
+ */
+let logoCache: { sophie?: string; accesorios?: string; accesoriosIcon?: string } = {}
+let logosPromise: Promise<void> | null = null
+let logosReady = false
+export function loadLogos(): Promise<void> {
+  if (logosReady) return Promise.resolve()
+  if (!logosPromise) {
+    logosPromise = Promise.all([
+      import('../assets/logoSophie').then((m) => m.LOGO_SOPHIE_DATA_URI),
+      import('../assets/logoAccesorios').then((m) => m.LOGO_ACCESORIOS_DATA_URI),
+      import('../assets/logoAccesoriosIcon').then((m) => m.LOGO_ACCESORIOS_ICON_DATA_URI),
+    ]).then(([s, a, i]) => { logoCache = { sophie: s, accesorios: a, accesoriosIcon: i }; logosReady = true })
+      .catch(() => { logosPromise = null })
+  }
+  return logosPromise
+}
+/** Hook para pantallas con logo: carga los logos y vuelve a dibujar cuando llegan. */
+export function useLogos() {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (logosReady) return
+    void loadLogos().then(() => setTick((t) => t + 1))
+  }, [])
+}
 
 /** Logo según el tema: el de Accesorios Phone para el futurista, el de Modas Sophie para el boutique. */
-export const logoForTheme = (tech: boolean) =>
-  tech ? LOGO_ACCESORIOS_DATA_URI : LOGO_SOPHIE_DATA_URI
+export const logoForTheme = (tech: boolean): string | undefined =>
+  tech ? logoCache.accesorios : logoCache.sophie
 
 /** Logo del negocio: el de Accesorios Phone para el tema futurista, el de Modas Sophie para el resto. */
-export const businessLogo = (b: Business | null | undefined) => logoForTheme(isTechTheme(b))
+export const businessLogo = (b: Business | null | undefined): string | undefined => logoForTheme(isTechTheme(b))
 
 /** Marca pequeña para el menú de negocios: solo el icono del teléfono para
  * Accesorios Phone (sin el texto, que se repetiría con el nombre de la
  * tarjeta) y el logo de Modas Sophie para el resto. */
-export const businessMark = (b: Business | null | undefined) =>
-  isTechTheme(b) ? LOGO_ACCESORIOS_ICON_DATA_URI : LOGO_SOPHIE_DATA_URI
+export const businessMark = (b: Business | null | undefined): string | undefined =>
+  isTechTheme(b) ? logoCache.accesoriosIcon : logoCache.sophie
 
 const normName = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -47,10 +75,35 @@ export const saveLastTheme = (tech: boolean, accent: string) => {
   try { localStorage.setItem(KEY, JSON.stringify({ tech, accent })) } catch { /* ignorar */ }
 }
 
+/** AUD-63: si el color de acento es demasiado claro, se oscurece hasta que el
+ *  texto blanco sobre él sea legible (contraste ≥ 4.5). El tono se conserva. */
+const hexLuminance = (hex: string): number => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
+  if (!m) return 0
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = parseInt(m[1].slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const hexContrast = (a: string, b: string) => {
+  const la = hexLuminance(a); const lb = hexLuminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+export const readableAccent = (accent: string): string => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(accent.trim())
+  if (!m) return accent
+  for (let f = 0.1; f <= 0.9; f += 0.1) {
+    const dark = `#${[0, 2, 4].map((i) => Math.round(parseInt(m[1].slice(i, i + 2), 16) * (1 - f)).toString(16).padStart(2, '0')).join('')}`
+    if (hexContrast(dark, '#ffffff') >= 4.5) return dark
+  }
+  return '#000000'
+}
+
 /** Aplica un tema al documento (colores y color de la barra del teléfono). */
 export const applyTheme = (tech: boolean, accent: string) => {
   const el = document.documentElement
   el.dataset.theme = tech ? 'tech' : 'boutique'
-  el.style.setProperty('--accent', accent)
+  el.style.setProperty('--accent', readableAccent(accent))
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tech ? '#EDF1F7' : '#FAF6F2')
 }

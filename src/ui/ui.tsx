@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
 /** Bloquea el scroll de la página de fondo mientras una ventana o un cajón están abiertos.
     Lleva un contador por clase, para que dos ventanas apiladas no se desbloqueen entre sí. */
@@ -83,16 +83,47 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   )
 }
 
+/** Pila de modales abiertos: Escape y la trampa de foco solo actúan sobre el de arriba. */
+const modalStack: Array<{ close: () => void }> = []
+
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useBodyScrollLock(true)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const entryRef = useRef<{ close: () => void } | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    // AUD-24: al abrir, el foco entra al modal; al cerrar, vuelve a donde estaba.
+    const prev = document.activeElement as HTMLElement | null
+    const entry = { close: () => onCloseRef.current() }
+    entryRef.current = entry
+    modalStack.push(entry)
+    boxRef.current?.focus()
+    return () => {
+      const i = modalStack.indexOf(entry)
+      if (i >= 0) modalStack.splice(i, 1)
+      prev?.focus?.()
+    }
+  }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // AUD-55: Escape solo cierra el modal de arriba, no todos los apilados.
+      if (e.key === 'Escape' && modalStack[modalStack.length - 1] === entryRef.current) onCloseRef.current()
+      // AUD-24: trampa de foco; Tab no sale del modal.
+      if (e.key === 'Tab' && boxRef.current) {
+        const els = [...boxRef.current.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])')].filter((el) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null)
+        if (els.length === 0) return
+        const first = els[0], last = els[els.length - 1]
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+      }
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  }, [])
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="modal" ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="Cerrar"><Icon name="x" /></button>
@@ -119,7 +150,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const push = useCallback((kind: Toast['kind'], text: string) => {
     const id = Date.now() + Math.random()
     setToasts((t) => [...t, { id, kind, text }])
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'err' ? 6000 : 3500)
+    // AUD-53: los errores no desaparecen solos; se cierran tocándolos.
+    if (kind === 'ok') setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500)
   }, [])
   const ok = useCallback((t: string) => push('ok', t), [push])
   const err = useCallback((t: string) => push('err', t), [push])
@@ -131,7 +163,12 @@ export function UiProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <div className="toasts" aria-live="polite">
-        {toasts.map((t) => <div key={t.id} className={`toast toast-${t.kind}`}>{t.text}</div>)}
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast toast-${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}
+            onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} title={t.kind === 'err' ? 'Toca para cerrar' : undefined}>
+            {t.text}{t.kind === 'err' && <span aria-hidden="true"> ✕</span>}
+          </div>
+        ))}
       </div>
       {ask && (
         <Modal title="Confirmar" onClose={() => close(false)}>

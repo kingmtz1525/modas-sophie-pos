@@ -18,6 +18,6 @@ export const clearBranchData = (uid: string, branchId: string) => removeByPrefix
 export function readJson<T>(key: string): T | null {
   try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : null } catch { return null }
 }
-export function writeJson(key: string, value: unknown) {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* almacenamiento lleno o bloqueado */ }
+export function writeJson(key: string, value: unknown): boolean {
+  try { localStorage.setItem(key, JSON.stringify(value)); return true } catch { return false /* almacenamiento lleno o bloqueado */ }
 }

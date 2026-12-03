@@ -3,21 +3,27 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime } from '../lib/money'
+import { clearAppErrors, readAppErrors, type AppError } from '../lib/errorLog'
 import { Button, Field, useUi } from '../ui/ui'
 
 interface Log { id: number; at: string; user_id: string | null; business_id: string | null; branch_id: string | null; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
 
 const ACTIONS: Record<string, string> = {
   insert: 'Creó', update: 'Modificó', return: 'Devolución', cancel: 'Cancelación', exchange: 'Cambio de prenda', purchase: 'Compra', expense: 'Gasto',
+  sale: 'Venta', cash_open: 'Apertura de caja', cash_close: 'Cierre de caja', cash_movement: 'Movimiento de caja', credit_payment: 'Abono a crédito',
+  transfer: 'Traspaso de existencias', adjust: 'Ajuste de existencias', void_purchase: 'Anulación de compra', update_expense: 'Corrección de gasto',
+  delete_expense: 'Eliminación de gasto', unlock_pin: 'Desbloqueo de PIN', enroll_device: 'Registro de teléfono', reset_password: 'Restableció contraseña',
   set_pin: 'Asignó PIN', reset_pin_lock: 'Desbloqueó PIN', clear_pin: 'Quitó PIN', pin_locked: 'PIN bloqueado (intentos)', pin_disabled: 'PIN desactivado (intentos)',
 }
 const ENTITIES: Record<string, string> = {
   profiles: 'Empleado', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
   payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
+  sales: 'Venta', cash_sessions: 'Caja', cash_movements: 'Movimiento de caja', credit_payments: 'Abono a crédito', inventory_movements: 'Movimiento de existencias',
+  devices: 'Teléfono',
 }
 const PAGE = 100
-// Acciones de alerta: devoluciones, cancelaciones y bloqueos de PIN se marcan en terracota
-const ALERT_ACTIONS = new Set(['return', 'cancel', 'pin_locked', 'pin_disabled'])
+// Acciones de alerta: devoluciones, cancelaciones, bloqueos de PIN y restablecimientos de contraseña se marcan en terracota
+const ALERT_ACTIONS = new Set(['return', 'cancel', 'pin_locked', 'pin_disabled', 'reset_password'])
 
 function summary(l: Log): string {
   const d = l.detail
@@ -64,6 +70,8 @@ export default function Audit() {
     setRows([...rows, ...(r.data as Log[])]); setMore((r.data as Log[]).length === PAGE)
   }
   const place = useMemo(() => (l: Log) => [businesses.find((b) => b.id === l.business_id)?.name, branches.find((b) => b.id === l.branch_id)?.name].filter(Boolean).join(' · '), [businesses, branches])
+  // AUD-61: errores recientes de la app en este teléfono (diario local).
+  const [appErrors, setAppErrors] = useState<AppError[]>(() => readAppErrors())
 
   return (
     <div className="stack-lg">
@@ -93,6 +101,20 @@ export default function Audit() {
           {more && <Button variant="ghost" onClick={loadMore}>Cargar más</Button>}
         </div>
       )}
+      <div className="card stack">
+        <div className="row between"><h2>Errores recientes de este teléfono</h2><Button variant="ghost" disabled={appErrors.length === 0} onClick={() => { clearAppErrors(); setAppErrors([]) }}>Limpiar</Button></div>
+        <p className="muted">Fallos de la app capturados en este teléfono (no salen de aquí). Si algo se ve en blanco o no responde, este registro ayuda a saber por qué.</p>
+        {appErrors.length === 0 ? <p className="muted">Sin errores registrados.</p> : (
+          <div className="stack">
+            {appErrors.map((e, i) => (
+              <div key={`${e.at}-${i}`} className="assign">
+                <strong className="amt-bad">{e.message}</strong>
+                <small className="muted"> · {dateTime(e.at)} · {e.where}</small>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }

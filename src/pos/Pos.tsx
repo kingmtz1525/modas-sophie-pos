@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { branchKey, readJson, writeJson } from '../lib/storage'
-import { businessLogo } from '../lib/theme'
+import { businessLogo, useLogos } from '../lib/theme'
 import { colorHex, colorLabel } from '../lib/colors'
 import { norm } from '../lib/fetchAll'
 import { productIcon } from '../lib/productIcon'
@@ -11,6 +11,7 @@ import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
+import { clearAmbiguousKey, readAmbiguousKey } from '../lib/cart'
 
 const newCart = (): Cart => ({ lines: [], customerId: null, note: '', discount: 0, key: crypto.randomUUID() })
 
@@ -22,12 +23,19 @@ interface ProdGroup {
 
 export default function Pos() {
   const { profile, branch, business, canDiscount } = useAuth()
+  useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const data = usePosData()
-  const { err, ok } = useUi()
+  const { err, ok, confirm } = useUi()
   const cartKey = profile && branch ? branchKey(profile.id, branch.id, 'cart') : null
   // El carrito vive por empleado y sucursal; sobrevive a bloqueos y recargas, y se borra al cambiar de sucursal o cerrar sesión.
   const [cart, setCart] = useState<Cart>(() => (cartKey && readJson<Cart>(cartKey)) || newCart())
-  useEffect(() => { if (cartKey) writeJson(cartKey, cart) }, [cart, cartKey])
+  // AUD-60: si el teléfono no deja guardar, se avisa una vez en vez de perder el carrito en silencio.
+  const saveFailed = useRef(false)
+  useEffect(() => {
+    if (!cartKey) return
+    if (writeJson(cartKey, cart)) { saveFailed.current = false; return }
+    if (!saveFailed.current) { saveFailed.current = true; err('No se pudo guardar el carrito en este teléfono. Revisa el espacio disponible.') }
+  }, [cart, cartKey, err])
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('') // '' = todas las categorías
   const [pick, setPick] = useState<ProdGroup | null>(null)
@@ -96,12 +104,56 @@ export default function Pos() {
       .filter((c) => c.count > 0)
   }, [data.categories, groups, q])
 
+  // AUD-35: si el precio de una variante cambió mientras el carrito estaba
+  // guardado (o tras recargar), las líneas se re-precian y se avisa.
+  useEffect(() => {
+    if (data.rows.length === 0) return
+    const prices = new Map(data.rows.map((r) => [r.id, r.sale_price]))
+    const changed = cart.lines.filter((l) => l.variantId && prices.has(l.variantId) && prices.get(l.variantId) !== l.unitPrice)
+    if (changed.length === 0) return
+    setCart((c) => ({
+      ...c,
+      lines: c.lines.map((l) => {
+        const p = l.variantId ? prices.get(l.variantId) : undefined
+        return p !== undefined && p !== l.unitPrice ? { ...l, unitPrice: p } : l
+      }),
+    }))
+    ok(`El precio cambió en ${changed.slice(0, 3).map((l) => l.description).join(', ')}${changed.length > 3 ? ` y ${changed.length - 3} más` : ''}. El carrito se actualizó.`)
+  }, [data.rows, cart, ok])
+
+  // Agregar al carrito con tope de existencias (AUD-05): el servidor ya lo
+  // bloquea al cobrar, pero aquí se avisa antes de que el cajero venda de más.
+  const stockOf = (variantId: string | null) => (variantId ? data.stock[variantId] ?? 0 : null)
   const add = (v: VariantRow) => {
+    const st = data.stock[v.id] ?? 0
+    const current = cart.lines.find((l) => l.variantId === v.id)?.qty ?? 0
+    if (current + 1 > st) return err(`Solo hay ${st} disp. de ${v.label}`)
     setCart((c) => {
       const i = c.lines.findIndex((l) => l.variantId === v.id)
       if (i >= 0) { const lines = [...c.lines]; lines[i] = { ...lines[i], qty: lines[i].qty + 1 }; return { ...c, lines } }
       return { ...c, lines: [...c.lines, { id: crypto.randomUUID(), variantId: v.id, description: v.label, unitPrice: v.sale_price, qty: 1, discount: 0 }] }
     })
+  }
+  // Cambiar la cantidad de una línea, sin pasar de las existencias.
+  const setQty = (id: string, qty: number) => {
+    const line = cart.lines.find((l) => l.id === id)
+    if (!line) return
+    const st = stockOf(line.variantId)
+    const capped = st === null ? Math.max(1, qty) : Math.max(1, Math.min(st, qty))
+    if (st !== null && qty > st) err(`Solo hay ${st} disp. de ${line.description}`)
+    patch(id, { qty: capped })
+  }
+  /** Vaciar el carrito (AUD-07, AUD-22): siempre pide confirmación, y si hay
+   *  un cobro sin confirmar de este carrito avisa del riesgo de duplicar la
+   *  venta antes de descartar la clave. */
+  const clearCart = async () => {
+    const ambiguous = profile && branch ? readAmbiguousKey(profile.id, branch.id) : null
+    const warn = ambiguous && ambiguous === cart.key
+      ? 'Hay un cobro de este carrito que no se pudo confirmar (posible corte de internet). Si vacías y vuelves a cobrar la misma venta, podría cobrarse dos veces. Para no duplicarla, reintenta el cobro con este mismo carrito en vez de vaciarlo.\n\n¿Vaciar el carrito de todos modos?'
+      : '¿Vaciar el carrito? Se quitan todos los artículos.'
+    if (!(await confirm(warn, { confirmText: 'Vaciar', danger: true }))) return
+    if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
+    setCart(newCart())
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
@@ -136,7 +188,7 @@ export default function Pos() {
           <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
         </div>
         <div className="row row-search">
-          <input className="search grow" inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q}
+          <input className="search grow" inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
             onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
           <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
@@ -149,7 +201,7 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar un producto.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar un producto. Tip: escribe el SKU y pulsa Enter para agregarlo directo.</p>}
         {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
         <div className="prod-list">
           {shownGroups.map((g) => (
@@ -181,11 +233,11 @@ export default function Pos() {
               </button>
             )}
             {business?.allow_exchanges && <Link className="cart-action" to="/cambios">Cambio</Link>}
-            {cart.lines.length > 0 && <button type="button" className="link" onClick={() => setCart(newCart())}>Vaciar</button>}
+            {cart.lines.length > 0 && <button type="button" className="link" onClick={() => void clearCart()}>Vaciar</button>}
           </div>
         </div>
         {showDisc && canDiscount && cart.lines.length > 0 && (
-          <label className="mini">Descuento general $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" autoFocus
+          <label className="mini">Descuento general $<input inputMode="decimal" value={cart.discount || ''} placeholder="0"
             onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
         )}
         {cart.lines.length === 0 && (
@@ -206,9 +258,9 @@ export default function Pos() {
                   <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : 'descuento'}</button></>}</small>
                   {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
                   <div className="qty">
-                    <button onClick={() => patch(l.id, { qty: Math.max(1, l.qty - 1) })} aria-label="Menos">−</button>
-                    <input inputMode="numeric" value={l.qty} onChange={(e) => patch(l.id, { qty: Math.max(1, Math.min(100000, Number(e.target.value.replace(/\D/g, '')) || 1)) })} aria-label="Cantidad" />
-                    <button onClick={() => patch(l.id, { qty: l.qty + 1 })} aria-label="Más">+</button>
+                    <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Menos">−</button>
+                    <input inputMode="numeric" value={l.qty} onChange={(e) => setQty(l.id, Number(e.target.value.replace(/\D/g, '')) || 1)} aria-label="Cantidad" />
+                    <button onClick={() => setQty(l.id, l.qty + 1)} disabled={st !== null && l.qty >= st} aria-label="Más">+</button>
                   </div>
                 </span>
                 <span className="cart-right">
@@ -216,7 +268,7 @@ export default function Pos() {
                   <strong className="cart-subtotal">{money(l.qty * l.unitPrice - l.discount)}</strong>
                 </span>
                 {discId === l.id && canDiscount && (
-                  <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0" autoFocus
+                  <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0"
                     onChange={(e) => patch(l.id, { discount: Math.min(l.qty * l.unitPrice, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) })} /></label>
                 )}
               </div>
@@ -243,6 +295,15 @@ export default function Pos() {
         <Button disabled={cart.lines.length === 0 || total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>Confirmar y Cobrar · {money(total)}</Button>
       </aside>
 
+      {/* Botón flotante de cobro (AUD-21): en el teléfono el carrito queda
+          abajo de todo, así que el cobro siempre está a un toque, sin tener
+          que bajar hasta el final de la pantalla. */}
+      {cart.lines.length > 0 && !paying && (
+        <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>
+          Cobrar · {money(total)}
+        </button>
+      )}
+
       {pick && (
         <ProductSheet key={pick.id} group={pick} categoryName={catName(pick.categoryId)} stock={data.stock} onClose={() => setPick(null)}
           onAdd={(v) => { add(v); ok(`${v.label} agregada a la venta`); setPick(null) }} />
@@ -254,6 +315,7 @@ export default function Pos() {
           onClose={() => setPaying(false)}
           onDone={(saleId) => {
             const name = data.customers.find((c) => c.id === cart.customerId)?.name ?? null
+            if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
             setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: name }); void data.reload()
           }} />
       )}
@@ -337,7 +399,7 @@ function QuickModal({ onClose, onAdd }: { onClose: () => void; onAdd: (l: Cart['
     <Modal title="Venta rápida" onClose={onClose}>
       <div className="stack">
         <p className="muted">Para artículos que no están en el catálogo. No se crea ningún producto ni se mueve el inventario.</p>
-        <Field label="Descripción (opcional)"><input autoFocus maxLength={200} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+        <Field label="Descripción (opcional)"><input maxLength={200} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
         <div className="row">
           <Field label="Cantidad"><input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} /></Field>
           <Field label="Precio de venta"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>

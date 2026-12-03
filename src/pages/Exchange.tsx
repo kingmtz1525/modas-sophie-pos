@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { money, round2 } from '../lib/money'
+import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
 import { Button, Field, useUi } from '../ui/ui'
 
@@ -12,7 +13,8 @@ function Pick({ step, label, rows, stock, value, onPick, showPrice }: {
 }) {
   const [q, setQ] = useState('')
   const hits = useMemo(() => {
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean)
+    // AUD-57: búsqueda sin acentos, como en Venta.
+    const terms = norm(q).split(/\s+/).filter(Boolean)
     return terms.length ? rows.filter((r) => terms.every((t) => r.haystack.includes(t))).slice(0, 8) : []
   }, [q, rows])
   if (value) return (
@@ -22,12 +24,17 @@ function Pick({ step, label, rows, stock, value, onPick, showPrice }: {
   )
   return (
     <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
-      <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} />
-      {hits.map((r) => (
-        <button key={r.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => onPick(r)}>
-          {r.label}<br /><small className="muted">{r.sku}{showPrice ? ` · ${money(r.sale_price)} · ${stock[r.id] ?? 0} disp.` : ''}</small>
-        </button>
-      ))}
+      <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} aria-label={label} />
+      {q.trim() !== '' && hits.length === 0 && <p className="muted">Sin resultados para “{q.trim()}”.</p>}
+      {hits.map((r) => {
+        // AUD-57: la prenda nueva sin existencias no se puede elegir.
+        const out = showPrice && (stock[r.id] ?? 0) <= 0
+        return (
+          <button key={r.id} className="assign card-btn" style={{ textAlign: 'left' }} disabled={out} onClick={() => onPick(r)}>
+            {r.label}<br /><small className="muted">{r.sku}{showPrice ? ` · ${money(r.sale_price)} · ${stock[r.id] ?? 0} disp.` : ''}</small>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -66,6 +73,13 @@ export default function Exchange() {
       setResult((data as { message: string }).message); ok('Cambio registrado')
       setTicket(''); setOrig(null); setNext(null); setDue(null); key.current = crypto.randomUUID(); void reload()
     } catch (e) {
+      // AUD-11: la diferencia llega como dato estructurado en el detalle del
+      // error (migración 0010: DETAIL 'amount_due=123.45'). Ya no se adivina
+      // con una expresión regular sobre el mensaje; el regex queda solo como
+      // compatibilidad con servidores sin la migración.
+      const details = String((e as { details?: unknown } | null)?.details ?? '')
+      const dm = /amount_due=([0-9.]+)/.exec(details)
+      if (dm) { setDue(round2(Number(dm[1]))); setMethodId((c) => c || cashMethod?.id || ''); setResult(null); return }
       const m = /debe pagar \$([0-9.,]+)/.exec(String((e as { message?: unknown } | null)?.message ?? ''))
       if (m) { setDue(round2(Number(m[1].replace(/,/g, '')))); setMethodId((c) => c || cashMethod?.id || ''); setResult(null) } else err(errText(e))
     } finally { setBusy(false) }

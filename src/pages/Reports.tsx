@@ -36,7 +36,13 @@ function rangeOf(preset: Preset, from: string, to: string): { from: Date; to: Da
 const delta = (cur: number, prev: number) => (prev === 0 ? (cur === 0 ? '' : ' (nuevo)') : ` (${cur >= prev ? '+' : ''}${Math.round(((cur - prev) / Math.abs(prev)) * 100)}% vs. período anterior)`)
 
 function csvOf(r: Report, label: string) {
-  const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`
+  // AUD-67: una celda que empieza con =, +, -, @, tabulador o retorno de carro
+  // puede ejecutar fórmulas al abrir el CSV en Excel: se neutraliza con comilla.
+  const q = (v: string | number) => {
+    const s = String(v)
+    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
+    return `"${safe.replace(/"/g, '""')}"`
+  }
   const rows: (string | number)[][] = [['Reporte (estimaciones, no contabilidad definitiva)', label], []]
   rows.push(['Negocio', 'Ventas', 'Descuentos', 'Devoluciones', 'Cobro de cambios', 'Ventas netas', 'Costo', 'Ganancia bruta est.', 'Gastos', 'Ganancia operativa est.', 'Abonos cobrados', 'Por cobrar hoy', 'Diferencia de caja'])
   for (const b of r.businesses) rows.push([b.business, b.sales_total, b.discounts, b.returns_value, b.exchange_collected, b.net_sales, b.cogs, b.gross_profit_estimated, b.expenses, b.operating_profit_estimated, b.credit_collections, b.credit_pending_now, b.cash_difference])

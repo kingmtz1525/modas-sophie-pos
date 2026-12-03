@@ -2,22 +2,27 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
-import { Icon, Modal, useBodyScrollLock } from '../ui/ui'
-import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme } from '../lib/theme'
+import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
+import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
-function useIdleLock(onLock: () => void) {
+function useIdleLock(onLock: () => void, onWarn: () => void) {
   useEffect(() => {
     let last = Date.now()
-    const bump = () => { last = Date.now() }
+    let warned = false
+    const bump = () => { last = Date.now(); warned = false }
     const events = ['pointerdown', 'keydown', 'touchstart', 'scroll']
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }))
     const t = setInterval(() => {
       const minutes = getIdleMinutes()
-      if (minutes > 0 && Date.now() - last > minutes * 60_000) onLock()
+      if (minutes <= 0) return
+      const idle = Date.now() - last
+      if (idle > minutes * 60_000) onLock()
+      // AUD-48: avisar un minuto antes de bloquear, para no perder lo que se está haciendo.
+      else if (!warned && minutes > 1 && idle > minutes * 60_000 - 60_000) { warned = true; onWarn() }
     }, 10_000)
     return () => { events.forEach((e) => window.removeEventListener(e, bump)); clearInterval(t) }
-  }, [onLock])
+  }, [onLock, onWarn])
 }
 
 function useOnline() {
@@ -30,9 +35,22 @@ function useOnline() {
   return on
 }
 
+/** ¿La pantalla es estrecha (el menú es un cajón deslizable)? */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 999px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 999px)')
+    const onChange = () => setNarrow(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return narrow
+}
+
 /** Hoja inferior para cambiar de negocio o sucursal (solo muestra lo que el usuario tiene autorizado). */
 function WorkspaceSheet({ onClose }: { onClose: () => void }) {
   const { businesses, business, branch, branches, branchesOfBusiness, selectWorkspace } = useAuth()
+  useLogos()
   const countBranches = (id: string) => branches.filter((x) => x.business_id === id).length
   return (
     <Modal title="Negocio y sucursal" onClose={onClose}>
@@ -85,13 +103,26 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
 
 export default function Shell() {
   const { profile, isOwner, businesses, business, branch, branchesOfBusiness, lock, signOut } = useAuth()
+  useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const [drawer, setDrawer] = useState(false)
   const [sheet, setSheet] = useState(false)
   const online = useOnline()
+  const narrow = useNarrow()
+  const sideRef = useRef<HTMLElement>(null)
+  // AUD-23: con el cajón cerrado en el teléfono, el menú no debe ser
+  // enfocable ni leíble por lectores de pantalla. En escritorio el menú
+  // siempre está visible, así que ahí nunca se marca como inerte.
+  useEffect(() => {
+    if (sideRef.current) sideRef.current.inert = narrow && !drawer
+  }, [narrow, drawer])
   const location = useLocation()
   const navigate = useNavigate()
+  // AUD-20: la flecha vuelve a la pantalla anterior, no siempre a Inicio.
+  const goBack = useCallback(() => { if (window.history.length > 1) navigate(-1); else navigate('/') }, [navigate])
   const doLock = useCallback(() => { void lock() }, [lock])
-  useIdleLock(doLock)
+  const { ok } = useUi()
+  const warnIdle = useCallback(() => ok('Por inactividad, la app se bloqueará en menos de 1 minuto. Toca la pantalla para seguir.'), [ok])
+  useIdleLock(doLock, warnIdle)
   // Con el cajón abierto, la pantalla de fondo no se mueve ni recibe toques:
   // sin esto, al deslizar dentro del menú se desplazaba también la pantalla de abajo.
   useBodyScrollLock(drawer, 'no-scroll-drawer')
@@ -123,7 +154,7 @@ export default function Shell() {
   return (
     <div className="app">
       {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-      <aside className={drawer ? 'sidebar open' : 'sidebar'} aria-hidden={!drawer && undefined}
+      <aside ref={sideRef} className={drawer ? 'sidebar open' : 'sidebar'}
         onTouchStart={(e) => { touchX.current = e.touches[0].clientX }}
         onTouchEnd={(e) => {
           if (touchX.current == null) return
@@ -132,6 +163,7 @@ export default function Shell() {
           if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
         }}>
         <div className="side-head">
+          <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
           <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
           <div className="who">
             <strong>{profile?.full_name || 'Usuario'}</strong>
@@ -162,7 +194,7 @@ export default function Shell() {
         <header className="appbar">
           {isHome
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
-            : <button className="icon-btn" onClick={() => navigate('/')} aria-label="Volver al inicio"><Icon name="back" /></button>}
+            : <button className="icon-btn" onClick={goBack} aria-label="Atrás"><Icon name="back" /></button>}
           {isHome
             ? <div className="appbar-title"><img src={businessLogo(business)} className="appbar-logo" alt={business?.name ?? 'Modas Sophie'} /></div>
             : <div className="appbar-title">{titleFor(location.pathname)}</div>}

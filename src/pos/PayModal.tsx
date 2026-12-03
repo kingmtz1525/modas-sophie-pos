@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
-import { errText } from '../lib/errors'
-import { money, round2 } from '../lib/money'
+import { errText, isNetworkError } from '../lib/errors'
+import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
+import { clearAmbiguousKey, writeAmbiguousKey } from '../lib/cart'
+import { withTimeout } from '../lib/timeout'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 import type { Customer, PayMethod } from '../types'
 
@@ -16,7 +18,7 @@ interface Props {
 }
 
 export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, onCustomer, onNewCustomer, onClose, onDone }: Props) {
-  const { business, branch } = useAuth()
+  const { business, branch, profile } = useAuth()
   const { err } = useUi()
   const [rows, setRows] = useState<{ methodId: string; amount: string }[]>(() => (
     initialMethodId ? [{ methodId: initialMethodId, amount: total.toFixed(2) }] : []
@@ -28,10 +30,16 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   const [adding, setAdding] = useState(false)
   const [cq, setCq] = useState('')
 
-  const paid = round2(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0))
+  // Los importes se validan de verdad (AUD-06): un valor mal escrito como
+  // "12.34.56" ya no se convierte en 0 y desaparece en silencio; el cobro se
+  // bloquea con un mensaje claro hasta que se corrija.
+  const rowAmounts = rows.map((r) => parseMoney(r.amount))
+  const hasInvalid = rowAmounts.some((a) => Number.isNaN(a)) || (received !== '' && Number.isNaN(parseMoney(received)))
+  const paid = round2(rowAmounts.reduce((s, a) => s + (Number.isNaN(a) ? 0 : a), 0))
   const credit = round2(total - paid)
-  const cashPaid = round2(rows.filter((r) => methods.find((m) => m.id === r.methodId)?.kind === 'cash').reduce((s, r) => s + (Number(r.amount) || 0), 0))
-  const change = received !== '' && cashPaid > 0 ? round2(Number(received) - cashPaid) : null
+  const cashPaid = round2(rows.reduce((s, r, i) => s + (methods.find((m) => m.id === r.methodId)?.kind === 'cash' && !Number.isNaN(rowAmounts[i]) ? rowAmounts[i] : 0), 0))
+  const receivedAmt = received === '' ? null : parseMoney(received)
+  const change = receivedAmt !== null && cashPaid > 0 ? round2(receivedAmt - cashPaid) : null
   const shownCustomers = useMemo(() => {
     const t = cq.trim().toLowerCase()
     return customers.filter((c) => !t || c.name.toLowerCase().includes(t) || c.phone.includes(t)).slice(0, 6)
@@ -52,20 +60,35 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
   const submit = async () => {
     if (!branch) return
+    if (hasInvalid) return err('Revisa los importes: hay un valor que no es un número válido')
     if (paid > total) return err('El pago es mayor al total')
     if (credit > 0 && !cart.customerId) return err('Elige un cliente para dejar saldo a crédito')
     setBusy(true)
     const items = cart.lines.map((l) => (l.variantId
       ? { variant_id: l.variantId, quantity: l.qty, discount: l.discount }
       : { description: l.description, quantity: l.qty, unit_price: l.unitPrice, discount: l.discount }))
-    const payments = rows.filter((r) => Number(r.amount) > 0).map((r) => ({ method_id: r.methodId, amount: Number(r.amount) }))
+    const payments = rows.map((r, i) => ({ method_id: r.methodId, amount: rowAmounts[i] })).filter((r) => r.amount > 0)
     // La clave del carrito evita ventas duplicadas si hay reintentos o cortes de internet
-    const { data, error } = await supabase.rpc('create_sale', {
+    // AUD-12: si el servidor no responde en 30 s, se avisa en vez de quedarse en "ocupado".
+    const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('create_sale', {
       p_branch: branch.id, p_session: sessionId, p_items: items, p_payments: payments,
       p_customer: cart.customerId, p_discount: cart.discount, p_note: cart.note, p_key: cart.key,
-    })
+      // AUD-41: el efectivo recibido y el cambio quedan guardados en la venta.
+      p_received: cashPaid > 0 && receivedAmt !== null ? receivedAmt : null,
+      p_change: cashPaid > 0 && change !== null && change > 0 ? change : null,
+    })), 30000, 'El cobro').catch((e: unknown) => ({ data: null, error: e }))
     setBusy(false)
-    if (error) return err(errText(error))
+    if (error) {
+      // Error de red (AUD-07): el cobro pudo haberse registrado en el servidor
+      // aunque el teléfono no lo sepa. Se guarda la clave como "cobro ambiguo"
+      // para que "Vaciar" avise antes de descartarla, y se le dice al cajero
+      // que reintente con este mismo carrito en vez de reconstruir la venta.
+      if (isNetworkError(error) && profile) writeAmbiguousKey(profile.id, branch.id, cart.key)
+      return err(isNetworkError(error)
+        ? 'No se pudo confirmar el cobro. Es posible que la venta ya se haya registrado: no la vuelvas a cobrar. Reintenta con este mismo carrito o revisa Ventas.'
+        : errText(error))
+    }
+    if (profile) clearAmbiguousKey(profile.id, branch.id)
     onDone(data as string)
   }
 
@@ -85,16 +108,17 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               <select value={r.methodId} onChange={(e) => setRow(i, { methodId: e.target.value })}>
                 {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
-              <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: e.target.value.replace(/[^0-9.]/g, '') })} aria-label="Importe" />
+              <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
               <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
             </div>
           ))}
+          {hasInvalid && <p className="bad">Revisa los importes: hay un valor que no es un número válido.</p>}
           {methods.length > 0 && (
             <button className="link" onClick={() => setRows((r) => [...r, { methodId: methods[0].id, amount: Math.max(0, credit).toFixed(2) }])}>+ Agregar otro pago (pago combinado)</button>
           )}
           {cashPaid > 0 && (
             <Field label="Efectivo recibido (opcional)" hint={change !== null ? (change >= 0 ? `Cambio a entregar: ${money(change)}` : `Faltan ${money(-change)}`) : undefined}>
-              <input inputMode="decimal" value={received} onChange={(e) => setReceived(e.target.value.replace(/[^0-9.]/g, ''))} />
+              <input inputMode="decimal" value={received} onChange={(e) => setReceived(cleanAmountInput(e.target.value))} />
             </Field>
           )}
         </section>
@@ -112,7 +136,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               </div>
             ) : (
               <div className="stack">
-                <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={cq} onChange={(e) => setCq(e.target.value)} />
+                <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={cq} onChange={(e) => setCq(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
                 {shownCustomers.map((c) => <button key={c.id} className="pick" onClick={() => onCustomer(c.id)}>{c.name}<small className="muted">{c.phone}</small></button>)}
                 <button className="link" onClick={() => setAdding(true)}>+ Cliente nuevo</button>
               </div>
@@ -122,7 +146,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
         <div className="modal-foot">
           <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
-          <Button busy={busy} disabled={!navigator.onLine || (paid <= 0 && credit <= 0) || paid > total} onClick={submit}>
+          <Button busy={busy} disabled={!navigator.onLine || hasInvalid || (paid <= 0 && credit <= 0) || paid > total} onClick={submit}>
             Confirmar y Cobrar
           </Button>
         </div>

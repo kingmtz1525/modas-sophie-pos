@@ -5,9 +5,11 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { Button, Field, useUi } from '../ui/ui'
 import { fetchOpenSession } from '../pos/data'
+import { withTimeout } from '../lib/timeout'
 import type { CashSession, CashSummary } from '../types'
 
 interface Move { id: string; movement_type: 'income' | 'expense' | 'withdrawal'; amount: number; note: string; created_at: string }
+interface Cut { id: string; cashier_id: string; opened_at: string; closed_at: string | null }
 const TYPES = { income: 'Ingreso', expense: 'Egreso (gasto)', withdrawal: 'Retiro' } as const
 
 export default function Caja() {
@@ -16,6 +18,11 @@ export default function Caja() {
   const [session, setSession] = useState<CashSession | null | undefined>(undefined)
   const [summary, setSummary] = useState<CashSummary | null>(null)
   const [moves, setMoves] = useState<Move[]>([])
+  const [movesLimit, setMovesLimit] = useState(100)
+  // AUD-58: historial de cortes cerrados, con su resumen bajo demanda.
+  const [cuts, setCuts] = useState<Cut[]>([])
+  const [cutNames, setCutNames] = useState<Record<string, string>>({})
+  const [cutDetail, setCutDetail] = useState<{ id: string; s: CashSummary } | null>(null)
   const [closed, setClosed] = useState<CashSummary | null>(null)
   const [opening, setOpening] = useState('')
   const [type, setType] = useState<keyof typeof TYPES>('expense')
@@ -30,28 +37,44 @@ export default function Caja() {
   const load = useCallback(async () => {
     if (!branch || !profile) return
     try {
-      const s = await fetchOpenSession(branch.id, profile.id)
+      const s = profile ? await fetchOpenSession(branch.id, profile.id) : null
       setSession(s)
       if (s) {
         const [sum, mv] = await Promise.all([
           supabase.rpc('cash_session_summary', { p_session: s.id }),
-          supabase.from('cash_movements').select('id,movement_type,amount,note,created_at').eq('session_id', s.id).order('created_at', { ascending: false }),
+          // AUD-49: los movimientos se cargan de 100 en 100, con "Cargar más".
+          supabase.from('cash_movements').select('id,movement_type,amount,note,created_at').eq('session_id', s.id).order('created_at', { ascending: false }).range(0, movesLimit - 1),
         ])
         if (sum.error) throw sum.error
         if (mv.error) throw mv.error
         setSummary(sum.data as CashSummary); setMoves(mv.data as Move[])
       } else { setSummary(null); setMoves([]) }
+      const c = await supabase.from('cash_sessions').select('id,cashier_id,opened_at,closed_at').eq('branch_id', branch.id).eq('status', 'closed').order('closed_at', { ascending: false }).limit(10)
+      if (c.error) throw c.error
+      setCuts(c.data as Cut[])
+      const ids = [...new Set((c.data as Cut[]).map((x) => x.cashier_id))]
+      if (ids.length > 0) {
+        const p = await supabase.from('profiles').select('id,full_name').in('id', ids)
+        if (!p.error) setCutNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      }
     } catch (e) { err(errText(e)); setSession(null) }
-  }, [branch, profile, err])
+  }, [branch, profile, err, movesLimit])
   useEffect(() => { void load() }, [load])
 
   const open = async (e: FormEvent) => {
     e.preventDefault()
     if (!branch) return
     setBusy(true)
-    const { error } = await supabase.rpc('open_cash_session', { p_branch: branch.id, p_opening: Number(opening || 0), p_key: openKey.current })
+    // AUD-12: 30 s de límite; si se acaba, se comprueba si la caja quedó abierta.
+    const { error } = await withTimeout(Promise.resolve(supabase.rpc('open_cash_session', { p_branch: branch.id, p_opening: Number(opening || 0), p_key: openKey.current })), 30000, 'Abrir la caja').catch((e2: unknown) => ({ error: e2 }))
     setBusy(false)
-    if (error) return err(errText(error))
+    if (error) {
+      // AUD-08: la apertura pudo haberse registrado antes del error. Se
+      // comprueba antes de mostrar el error, para no mentir al reintentar.
+      const s = profile ? await fetchOpenSession(branch.id, profile.id) : null
+      if (s) { openKey.current = crypto.randomUUID(); setOpening(''); setClosed(null); void load(); return ok('La caja ya está abierta.') }
+      return err(errText(error))
+    }
     openKey.current = crypto.randomUUID(); setOpening(''); setClosed(null); ok('Caja abierta'); void load()
   }
 
@@ -59,21 +82,49 @@ export default function Caja() {
     e.preventDefault()
     if (!session) return
     setBusy(true)
-    const { error } = await supabase.rpc('record_cash_movement', { p_session: session.id, p_type: type, p_amount: Number(amount), p_note: note, p_key: moveKey.current })
+    const { error } = await withTimeout(Promise.resolve(supabase.rpc('record_cash_movement', { p_session: session.id, p_type: type, p_amount: Number(amount), p_note: note, p_key: moveKey.current })), 30000, 'Registrar el movimiento').catch((e2: unknown) => ({ error: e2 }))
     setBusy(false)
-    if (error) return err(errText(error))
+    // AUD-08: aunque falle, se recarga para que la lista refleje si el
+    // movimiento quedó registrado (la clave de idempotencia evita duplicarlo).
+    if (error) { void load(); return err(errText(error)) }
     moveKey.current = crypto.randomUUID(); setAmount(''); setNote(''); ok('Movimiento registrado'); void load()
   }
 
   const close = async (e: FormEvent) => {
     e.preventDefault()
     if (!session) return
-    if (!(await confirm('¿Cerrar la caja con el efectivo contado? Después ya no podrás registrar ventas en ella.', { confirmText: 'Cerrar caja' }))) return
+    // AUD-76: una diferencia grande pide confirmación explícita con el importe.
+    const countedAmt = Number(counted)
+    const expected = summary?.expected ?? 0
+    const diff = Number.isFinite(countedAmt) ? countedAmt - expected : 0
+    const closeMsg = Math.abs(diff) > 500
+      ? `La diferencia es de ${money(diff)} (más de $500). ¿Cerrar la caja de todos modos?`
+      : '¿Cerrar la caja con el efectivo contado? Después ya no podrás registrar ventas en ella.'
+    if (!(await confirm(closeMsg, { confirmText: 'Cerrar caja', danger: Math.abs(diff) > 500 }))) return
     setBusy(true)
-    const { data, error } = await supabase.rpc('close_cash_session', { p_session: session.id, p_counted: Number(counted) })
+    const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('close_cash_session', { p_session: session.id, p_counted: Number(counted) })), 30000, 'Cerrar la caja').catch((e2: unknown) => ({ data: null, error: e2 }))
     setBusy(false)
-    if (error) return err(errText(error))
+    if (error) {
+      // AUD-08: el cierre pudo haberse registrado antes del error. Se recarga
+      // y se busca el corte: si la caja ya está cerrada, se muestra el corte
+      // en vez de un "No tienes permiso" engañoso al reintentar.
+      await load()
+      const sum = await supabase.rpc('cash_session_summary', { p_session: session.id })
+      if (!sum.error && (sum.data as CashSummary).counted != null) {
+        setClosed(sum.data as CashSummary); setCounted('')
+        return ok('La caja ya estaba cerrada: el cierre se registró antes del error.')
+      }
+      return err(errText(error))
+    }
     setClosed(data as CashSummary); setCounted(''); void load()
+  }
+
+  /** AUD-58: ver el resumen de un corte anterior (solo se carga al tocarlo). */
+  const showCut = async (id: string) => {
+    if (cutDetail?.id === id) { setCutDetail(null); return }
+    const { data, error } = await supabase.rpc('cash_session_summary', { p_session: id })
+    if (error) return err(errText(error))
+    setCutDetail({ id, s: data as CashSummary })
   }
 
   if (session === undefined) return <p className="muted">Cargando…</p>
@@ -84,7 +135,8 @@ export default function Caja() {
       {closed && (
         <div className="card">
           <h2>Corte de caja</h2>
-          <Summary s={closed} showExpected />
+          {/* AUD-39: el efectivo esperado solo lo ve el dueño, también en el corte. */}
+          <Summary s={closed} showExpected={isOwner} />
           <p className={(closed.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(closed.difference)}</p>
         </div>
       )}
@@ -122,6 +174,23 @@ export default function Caja() {
             <div className="card stack">
               <h2>Movimientos</h2>
               <ul className="plain">{moves.map((m) => <li key={m.id} className="row between"><span>{TYPES[m.movement_type]} · {m.note || 'Sin concepto'}<br /><small className="muted">{dateTime(m.created_at)}</small></span><strong className={m.movement_type === 'income' ? 'amt-ok' : 'amt-bad'}>{m.movement_type === 'income' ? '+' : '-'}{money(m.amount)}</strong></li>)}</ul>
+              {moves.length >= movesLimit && <Button variant="ghost" onClick={() => setMovesLimit(movesLimit + 100)}>Cargar más movimientos</Button>}
+            </div>
+          )}
+          {cuts.length > 0 && (
+            <div className="card stack">
+              <h2>Historial de cortes</h2>
+              {cuts.map((c) => (
+                <div key={c.id} className="assign">
+                  <button type="button" className="link" onClick={() => void showCut(c.id)}>{cutNames[c.cashier_id] ?? 'Cajero'} · {dateTime(c.opened_at)} → {c.closed_at ? dateTime(c.closed_at) : 'sin cerrar'}</button>
+                  {cutDetail?.id === c.id && (
+                    <>
+                      <Summary s={cutDetail.s} showExpected={isOwner} />
+                      <p className={(cutDetail.s.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(cutDetail.s.difference)}</p>
+                    </>
+                  )}
+                </div>
+              ))}
             </div>
           )}
           <form className="card stack" onSubmit={close}>

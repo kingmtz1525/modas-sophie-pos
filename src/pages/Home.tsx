@@ -31,6 +31,10 @@ export default function Home() {
   const sellLink = isOwner ? '/inventario?modo=venta' : '/inventario'
 
   const [loading, setLoading] = useState(true)
+  // AUD-10: si la carga falla, se dice y no se muestran ceros como si fueran reales.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [lowFailed, setLowFailed] = useState(false)
+  const [creditsFailed, setCreditsFailed] = useState(false)
   const [sales, setSales] = useState<SaleRow[]>([])
   const [sessions, setSessions] = useState<SessionRow[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
@@ -44,6 +48,7 @@ export default function Home() {
   const load = useCallback(async () => {
     if (!business || !branch || !profile) return
     setLoading(true)
+    setLoadError(null); setLowFailed(false); setCreditsFailed(false)
     const from = new Date(`${ymd(new Date())}T00:00:00`)
     const to = new Date(from); to.setDate(to.getDate() + 1)
     try {
@@ -51,19 +56,26 @@ export default function Home() {
       // (el dueño ve toda la sucursal, el cajero solo las suyas).
       const s = await supabase.from('sales').select('id,ticket_no,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
         .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).limit(200)
-      if (!s.error) setSales(s.data as SaleRow[])
+      if (s.error) setLoadError('No se pudieron cargar las ventas de hoy.')
+      else setSales(s.data as SaleRow[])
       // Cajas abiertas en la sucursal
       const cs = await supabase.from('cash_sessions').select('id,cashier_id,opened_at,opening_amount').eq('branch_id', branch.id).eq('status', 'open')
-      if (!cs.error) {
+      if (cs.error) {
+        setLoadError('No se pudieron cargar las ventas de hoy.')
+      } else {
         const list = cs.data as SessionRow[]
         setSessions(list)
         const mine = list.find((x) => x.cashier_id === profile.id)
         if (mine) {
           const sum = await supabase.rpc('cash_session_summary', { p_session: mine.id })
-          if (!sum.error) setSummary(sum.data as CashSummary)
+          if (sum.error) setLoadError('No se pudo cargar el resumen de tu caja.')
+          else setSummary(sum.data as CashSummary)
         }
-        const pr = await supabase.from('profiles').select('id,full_name')
-        if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+        // AUD-77: solo los nombres de los cajeros con caja abierta (más el propio),
+        // con su nombre a mostrar cuando lo tengan (migración 0007).
+        const ids = [...new Set([profile.id, ...list.map((x) => x.cashier_id)])]
+        const pr = await supabase.from('profiles').select('id,full_name,display_name').in('id', ids)
+        if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
       // Existencias bajas: variantes con stock en o por debajo del mínimo
       try {
@@ -79,15 +91,15 @@ export default function Home() {
         })).filter((r) => r.stock <= r.min)
         setLowCount(rows.length)
         setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)).slice(0, 5))
-      } catch { /* el tablero sigue con lo demás aunque falle el stock */ }
+      } catch { setLowFailed(true) }
       // Créditos pendientes por cobrar
       try {
         const cr = await fetchAll<CreditRow>((a, b) => supabase.from('v_credits_pending').select('credit_id,customer_id,customer_name,phone,ticket_no,original_amount,balance,created_at').eq('branch_id', branch.id).order('created_at').order('credit_id').range(a, b))
         setCreditsTotal(cr.reduce((s, r) => s + Number(r.balance), 0))
         setCreditsCount(cr.length)
         setCredits([...cr].sort((a, b) => Number(b.balance) - Number(a.balance)).slice(0, 5))
-      } catch { /* igual que arriba */ }
-    } catch (e) { /* las secciones muestran lo que sí se pudo cargar */ void e }
+      } catch { setCreditsFailed(true) }
+    } catch { setLoadError('No se pudo cargar tu día. Revisa tu conexión.') }
     finally { setLoading(false) }
   }, [business, branch, profile, isOwner])
   useEffect(() => { void load() }, [load])
@@ -103,8 +115,8 @@ export default function Home() {
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
         {!noAccess && branch && <span>{branch.name}</span>}
-        {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={20} /> Ver catálogo</Link>}
         {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
+        {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={20} /> Ver productos</Link>}
       </div>
 
       {noAccess && (
@@ -121,15 +133,23 @@ export default function Home() {
         <>
           {loading ? <p className="muted">Cargando tu día…</p> : (
             <>
+              {loadError && (
+                <div className="alert alert-err" role="alert">
+                  {loadError} Las cifras de hoy no se pudieron cargar, así que no se muestran.
+                  {' '}<button className="link" onClick={() => void load()}>Reintentar</button>
+                </div>
+              )}
+              {!loadError && (
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className="dash-stats">
                   <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
                   <div className="dash-stat"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></div>
-                  <div className="dash-stat"><small>Por cobrar</small><strong>{money(creditsTotal)}</strong><span>{creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
-                  <div className="dash-stat low"><small>Por reponer</small><strong>{lowCount}</strong><span>variante{lowCount === 1 ? '' : 's'} con stock bajo</span></div>
+                  <div className="dash-stat"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
+                  <div className="dash-stat low"><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></div>
                 </div>
               </section>
+              )}
 
               <section className="caja-block stack">
                 <div className="row between"><h2>Mi caja</h2></div>
@@ -166,6 +186,12 @@ export default function Home() {
                 </section>
               )}
 
+              {lowFailed && (
+                <section className="stack">
+                  <div className="row between"><h2 className="sec-title">Por reponer</h2></div>
+                  <p className="muted">No se pudo cargar el stock bajo. <button className="link" onClick={() => void load()}>Reintentar</button></p>
+                </section>
+              )}
               {low.length > 0 && (
                 <section className="stack">
                   <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink}>Ver inventario</Link></div>
@@ -180,6 +206,12 @@ export default function Home() {
                 </section>
               )}
 
+              {creditsFailed && (
+                <section className="stack">
+                  <div className="row between"><h2 className="sec-title">Por cobrar</h2></div>
+                  <p className="muted">No se pudieron cargar los créditos. <button className="link" onClick={() => void load()}>Reintentar</button></p>
+                </section>
+              )}
               {credits.length > 0 && (
                 <section className="stack">
                   <div className="row between"><h2 className="sec-title">Por cobrar</h2><Link className="link" to="/creditos">Ver créditos</Link></div>

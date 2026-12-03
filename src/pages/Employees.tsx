@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { callEmployees } from '../lib/api'
 import { errText } from '../lib/errors'
 import { Button, Field, Modal, useUi } from '../ui/ui'
+import { runOp } from '../lib/run'
 import type { Assignment } from '../types'
 
 interface Emp { id: string; full_name: string; is_active: boolean }
@@ -60,7 +61,7 @@ export default function Employees() {
         <h1>Empleados</h1>
         <Button onClick={() => setCreating(true)}>Nuevo empleado</Button>
       </div>
-      <input className="search" placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="search" placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “Nuevo empleado”.' : 'Sin resultados.'}</p></div>
       ) : (
@@ -174,10 +175,8 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
   }, [emp.id])
   useEffect(() => { void loadDevices() }, [loadDevices])
 
-  const run = async (fn: () => Promise<unknown>, done: string, refresh = true) => {
-    setBusy(true)
-    try { await fn(); ok(done); if (refresh) await reload(); await loadDevices() } catch (e) { err(errText(e)) } finally { setBusy(false) }
-  }
+  const run = (fn: () => Promise<unknown>, done: string, refresh = true) =>
+    runOp(fn, done, { setBusy, err, ok, after: async () => { if (refresh) await reload(); await loadDevices() } })
   const rpc = async (name: string, args: Record<string, unknown>) => { const { error } = await supabase.rpc(name, args); if (error) throw error }
   const bName = (id: string) => businesses.find((b) => b.id === id)?.name ?? ''
   const brName = (id: string) => branches.find((b) => b.id === id)?.name ?? ''

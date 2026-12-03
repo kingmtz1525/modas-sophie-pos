@@ -15,14 +15,17 @@ export default function Credits() {
   const [rows, setRows] = useState<Row[]>([])
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
+  const [tab, setTab] = useState<'open' | 'paid'>('open')
   const [open, setOpen] = useState<Row | null>(null)
 
   const load = useCallback(async () => {
     if (!branch) return
     try {
-      setRows(await fetchAll<Row>((a, b) => supabase.from('v_credits_pending').select('credit_id,customer_id,customer_name,phone,ticket_no,original_amount,balance,created_at').eq('branch_id', branch.id).order('created_at').order('credit_id').range(a, b)))
+      // AUD-59: pestaña de créditos liquidados (vista v_credits_paid, migración 0012).
+      const view = tab === 'open' ? 'v_credits_pending' : 'v_credits_paid'
+      setRows(await fetchAll<Row>((a, b) => supabase.from(view).select('credit_id,customer_id,customer_name,phone,ticket_no,original_amount,balance,created_at').eq('branch_id', branch.id).order('created_at').order('credit_id').range(a, b)))
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
-  }, [branch, err])
+  }, [branch, err, tab])
   useEffect(() => { void load() }, [load])
 
   const shown = useMemo(() => {
@@ -35,25 +38,40 @@ export default function Credits() {
   if (!branch) return null
   return (
     <div className="stack-lg">
-      <h1>Créditos pendientes · {branch.name}</h1>
-      <div className="row row-2">
-        <div className="kpi"><span>Por cobrar</span><strong className="amt-bad">{money(total)}</strong><small>{shown.length} crédito(s) pendiente(s)</small></div>
-        <div className="kpi"><span>Original otorgado</span><strong>{money(original)}</strong><small>en los créditos pendientes</small></div>
+      <h1>Créditos · {branch.name}</h1>
+      <div className="cat-chips">
+        <button type="button" className={tab === 'open' ? 'cat-chip on' : 'cat-chip'} onClick={() => setTab('open')}>Pendientes</button>
+        <button type="button" className={tab === 'paid' ? 'cat-chip on' : 'cat-chip'} onClick={() => setTab('paid')}>Liquidados</button>
       </div>
-      <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="row row-2">
+        <div className="kpi"><span>{tab === 'open' ? 'Por cobrar' : 'Total liquidado'}</span><strong className={tab === 'open' ? 'amt-bad' : ''}>{money(tab === 'open' ? total : original)}</strong><small>{shown.length} crédito(s) {tab === 'open' ? 'pendiente(s)' : 'liquidado(s)'}</small></div>
+        <div className="kpi"><span>Original otorgado</span><strong>{money(original)}</strong><small>en los créditos {tab === 'open' ? 'pendientes' : 'liquidados'}</small></div>
+      </div>
+      <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
-        <div className="card"><p>{rows.length === 0 ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'Sin resultados.'}</p></div>
+        <div className="card"><p>{rows.length === 0 ? (tab === 'open' ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'No hay créditos liquidados.') : 'Sin resultados.'}</p></div>
       ) : (
         <div className="stack">
           {shown.map((r) => (
-            <button key={r.credit_id} className="card card-btn prod-row" onClick={() => setOpen(r)}>
-              <span className="prod-body">
-                <strong>{r.customer_name}</strong>
-                <small className="muted">{r.phone || 'Sin teléfono'}</small>
-                <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
-              </span>
-              <span className="prod-stock"><strong className="big amt-bad">{money(r.balance)}</strong></span>
-            </button>
+            tab === 'open' ? (
+              <button key={r.credit_id} className="card card-btn prod-row" onClick={() => setOpen(r)}>
+                <span className="prod-body">
+                  <strong>{r.customer_name}</strong>
+                  <small className="muted">{r.phone || 'Sin teléfono'}</small>
+                  <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
+                </span>
+                <span className="prod-stock"><strong className="big amt-bad">{money(r.balance)}</strong></span>
+              </button>
+            ) : (
+              <div key={r.credit_id} className="card prod-row">
+                <span className="prod-body">
+                  <strong>{r.customer_name}</strong>
+                  <small className="muted">{r.phone || 'Sin teléfono'}</small>
+                  <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)}</small>
+                </span>
+                <span className="prod-stock"><strong className="big">{money(r.original_amount)}</strong></span>
+              </div>
+            )
           ))}
         </div>
       )}
