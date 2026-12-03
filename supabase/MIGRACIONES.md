@@ -18,7 +18,7 @@ Estado (diciembre 2026):
 - `0011_void_purchase_expense.sql` — aplicada el 2026-12-02.
 - `0012_received_change_deletes_variant.sql` — aplicada el 2026-12-02.
 - `0013_unique_indexes.sql` — aplicada el 2026-12-02.
-- `0014_delete_product_initial_movements.sql` — **pendiente de aplicar** (corrige AUD-25: delete_product debe borrar los movimientos 'initial' para que la FK no impida el borrado de un producto con stock; hallazgo de la segunda auditoría).
+- `0014_delete_product_initial_movements.sql` — aplicada el 2026-12-02 (corrige AUD-25: delete_product borra los movimientos 'initial' para que la FK no impida el borrado de un producto con stock; hallazgo de la segunda auditoría, verificado con `pg_get_functiondef`).
 
 ## schema.sql (AUD-28)
 
