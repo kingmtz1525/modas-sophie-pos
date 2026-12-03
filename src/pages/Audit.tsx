@@ -35,7 +35,7 @@ function summary(l: Log): string {
 
 export default function Audit() {
   const { businesses, branches } = useAuth()
-  const { err } = useUi()
+  const { err, confirm } = useUi()
   const [rows, setRows] = useState<Log[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -75,9 +75,25 @@ export default function Audit() {
     if (r.error) return err(errText(r.error))
     setRows([...rows, ...(r.data as Log[])]); setMore((r.data as Log[]).length === PAGE)
   }
-  const place = useMemo(() => (l: Log) => [businesses.find((b) => b.id === l.business_id)?.name, branches.find((b) => b.id === l.branch_id)?.name].filter(Boolean).join(' · '), [businesses, branches])
+  const place = useMemo(() => (l: { business_id: string | null; branch_id: string | null }) => [businesses.find((b) => b.id === l.business_id)?.name, branches.find((b) => b.id === l.branch_id)?.name].filter(Boolean).join(' · '), [businesses, branches])
   // AUD-61: errores recientes de la app en este teléfono (diario local).
   const [appErrors, setAppErrors] = useState<AppError[]>(() => readAppErrors())
+  // AUD-61: errores reportados por todos los teléfonos (tabla error_reports).
+  interface RemoteError { id: string; created_at: string; user_id: string | null; business_id: string | null; branch_id: string | null; message: string; stack: string | null; url: string | null; source: string | null }
+  const [reports, setReports] = useState<RemoteError[]>([])
+  const loadReports = useCallback(async () => {
+    const { data, error } = await supabase.from('error_reports').select('id,created_at,user_id,business_id,branch_id,message,stack,url,source').order('created_at', { ascending: false }).limit(50)
+    if (error) return err(errText(error))
+    setReports(data as RemoteError[])
+  }, [err])
+  useEffect(() => { void loadReports() }, [loadReports])
+  const clearReports = async () => {
+    if (reports.length === 0) return
+    if (!(await confirm('¿Borrar todos los reportes de errores?', { confirmText: 'Borrar', danger: true }))) return
+    const { error } = await supabase.from('error_reports').delete().neq('id', '00000000-0000-0000-0000-000000000000')
+    if (error) return err(errText(error))
+    setReports([])
+  }
 
   return (
     <div className="stack-lg">
@@ -118,6 +134,24 @@ export default function Audit() {
                 <strong className="amt-bad">{e.message}</strong>
                 <small className="muted"> · {dateTime(e.at)} · {e.where}</small>
               </div>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="card stack">
+        <div className="row between"><h2>Errores reportados por los teléfonos</h2><Button variant="ghost" disabled={reports.length === 0} onClick={() => void clearReports()}>Limpiar</Button></div>
+        <p className="muted">Fallos que cada teléfono envió a la base (últimos 50). Si un cajero dice que la app se cerró o no respondió, aquí queda el motivo.</p>
+        {reports.length === 0 ? <p className="muted">Sin errores reportados.</p> : (
+          <div className="stack">
+            {reports.map((r) => (
+              <details key={r.id} className="assign">
+                <summary>
+                  <strong className="amt-bad">{r.message}</strong>
+                  <small className="muted"> · {dateTime(r.created_at)} · {r.user_id ? names[r.user_id] ?? 'Usuario' : 'Sin sesión'}{place(r) ? ` · ${place(r)}` : ''}{r.source ? ` · ${r.source}` : ''}</small>
+                </summary>
+                {r.url && <p className="muted">{r.url}</p>}
+                {r.stack && <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: 0 }}>{r.stack}</pre>}
+              </details>
             ))}
           </div>
         )}

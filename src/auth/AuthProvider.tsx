@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../lib/supabase'
 import { clearBranchData, clearUserData, readJson, userKey, writeJson } from '../lib/storage'
 import { clearDevice, getDevice, saveDevice } from '../lib/device'
+import { writeErrorContext } from '../lib/errorLog'
 import type { Assignment, Branch, Business, Profile } from '../types'
 
 type Status = 'loading' | 'signedOut' | 'ready'
@@ -126,6 +127,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     return () => data.subscription.unsubscribe()
   }, [loadAccess, reset])
+
+  // AUD-61: contexto para el reporte remoto de errores (negocio, sucursal,
+  // empleado): cada error enviado a la base lleva de dónde vino.
+  useEffect(() => {
+    writeErrorContext({ userId: profile?.id ?? null, businessId: workspace.businessId, branchId: workspace.branchId })
+  }, [profile, workspace])
 
   const signInPassword = useCallback(async (email: string, password: string) => {
     setNotice(null)
