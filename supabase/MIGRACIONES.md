@@ -21,7 +21,7 @@ Estado (diciembre 2026):
 - `0014_delete_product_initial_movements.sql` — aplicada el 2026-12-02 (corrige AUD-25: delete_product borra los movimientos 'initial' para que la FK no impida el borrado de un producto con stock; hallazgo de la segunda auditoría, verificado con `pg_get_functiondef`).
 - `0015_second_audit_round.sql` — aplicada el 2026-12-02 (AUD-03: triggers de auditoría en categorías y clientes; AUD-36: créditos visibles aunque el cliente esté desactivado; AUD-39: efectivo esperado y diferencia solo para el dueño). Nota: el primer intento falló con un error sobre `c.total` que no existe en el archivo (el editor había ejecutado otro contenido); se aplicó en 3 partes (triggers / vistas / funciones) con verificación por parte, como con la 0008.
 - `0016_tickets_bucket.sql` — aplicada el 2026-12-03: bucket público "tickets" para los PDF de tickets que se envían por SMS (la app genera el PDF en el teléfono y lo sube; el link se manda por mensaje).
-- `0017_void_purchase_reverts_costs.sql` — pendiente de aplicar: AUD-04, void_purchase revierte también los costos de variante al de la compra vigente más reciente (antes solo revertía el stock).
+- `0017_void_purchase_reverts_costs.sql` — aplicada el 2026-12-03: AUD-04, void_purchase revierte también los costos de variante al de la compra vigente más reciente (antes solo revertía el stock). Verificado: la definición de void_purchase contiene 'costs_reverted'. Compras en vivo: 0 (la app aún no se usa), costos de variante: 4.
 
 ## schema.sql (AUD-28)
 
