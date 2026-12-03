@@ -38,6 +38,8 @@ export default function Inventory() {
   const [action, setAction] = useState<Row | null>(null)
   const [moves, setMoves] = useState<Mov[]>([])
   const [names, setNames] = useState<Record<string, string>>({})
+  // AUD-49: los movimientos se paginan de 100 en 100 (antes .limit(100) fijo).
+  const [movesLimit, setMovesLimit] = useState(100)
 
   const load = useCallback(async () => {
     if (!business || !branch) return
@@ -55,7 +57,7 @@ export default function Inventory() {
       })))
       if (isOwner && !sellMode) {
         const [m, pr] = await Promise.all([
-          supabase.from('inventory_movements').select('id,variant_id,movement_type,quantity_delta,quantity_after,note,created_by,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).limit(100),
+          supabase.from('inventory_movements').select('id,variant_id,movement_type,quantity_delta,quantity_after,note,created_by,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(0, movesLimit - 1),
           supabase.from('profiles').select('id,full_name'),
         ])
         if (m.error) throw m.error
@@ -63,7 +65,7 @@ export default function Inventory() {
         setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
       }
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
-  }, [business, branch, isOwner, sellMode, err])
+  }, [business, branch, isOwner, sellMode, err, movesLimit])
   useEffect(() => { void load() }, [load])
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -235,6 +237,9 @@ export default function Inventory() {
               {m.note && <small>{m.note}</small>}
             </div>
           ))}
+          {moves.length >= movesLimit && (
+            <Button variant="ghost" onClick={() => setMovesLimit((n) => n + 100)}>Cargar más movimientos</Button>
+          )}
         </div>
       )}
       {cartCount > 0 && (

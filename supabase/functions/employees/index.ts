@@ -70,6 +70,8 @@ Deno.serve(async (req) => {
     if (password.length < 10 || password.length > 72) return json({ ok: false, message: "La contraseña debe tener entre 10 y 72 caracteres" }, 400, cors);
     if (fullName.length < 1 || fullName.length > 120) return json({ ok: false, message: "Escribe el nombre del empleado" }, 400, cors);
     if (pin !== null && !/^[0-9]{4,6}$/.test(pin)) return json({ ok: false, message: "El PIN debe tener de 4 a 6 dígitos" }, 400, cors);
+    // AUD-45: un empleado sin sucursal no puede trabajar en ningún lado.
+    if (assignments.length === 0) return json({ ok: false, message: "Elige al menos una sucursal donde trabaja" }, 400, cors);
     if (assignments.length > 50) return json({ ok: false, message: "Demasiadas asignaciones" }, 400, cors);
 
     const { data: created, error } = await admin.auth.admin.createUser({
@@ -94,6 +96,22 @@ Deno.serve(async (req) => {
       if (pError) return await rollback(pError.message || "No se pudo asignar el PIN");
     }
     return json({ ok: true, user_id: newId }, 200, cors);
+  }
+
+  // AUD-45: editar el nombre y el correo de un empleado (solo dueño).
+  if (action === "update") {
+    const target = await targetEmployee(body.user_id);
+    const fullName = typeof body.full_name === "string" ? body.full_name.trim() : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!target) return json({ ok: false, message: "Operación no permitida" }, 403, cors);
+    if (fullName.length < 1 || fullName.length > 120) return json({ ok: false, message: "Escribe el nombre del empleado" }, 400, cors);
+    if (!/^[^@\s]+@[^@\s]+$/.test(email) || email.length > 254) return json({ ok: false, message: "Correo no válido" }, 400, cors);
+    const { error: uError } = await admin.auth.admin.updateUserById(target, { email, user_metadata: { full_name: fullName } });
+    if (uError) return json({ ok: false, message: /already|registered|exists/i.test(uError.message ?? "") ? "Ese correo ya está registrado" : "No se pudo actualizar al empleado" }, 400, cors);
+    const { error: pError } = await asUser.from("profiles").update({ full_name: fullName }).eq("id", target);
+    if (pError) return json({ ok: false, message: "No se pudo actualizar el nombre" }, 400, cors);
+    // El cambio de nombre queda auditado por el trigger audit_profiles.
+    return json({ ok: true }, 200, cors);
   }
 
   if (action === "set_active") {

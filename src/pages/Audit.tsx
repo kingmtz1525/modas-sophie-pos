@@ -13,13 +13,14 @@ const ACTIONS: Record<string, string> = {
   sale: 'Venta', cash_open: 'Apertura de caja', cash_close: 'Cierre de caja', cash_movement: 'Movimiento de caja', credit_payment: 'Abono a crédito',
   transfer: 'Traspaso de existencias', adjust: 'Ajuste de existencias', void_purchase: 'Anulación de compra', update_expense: 'Corrección de gasto',
   delete_expense: 'Eliminación de gasto', unlock_pin: 'Desbloqueo de PIN', enroll_device: 'Registro de teléfono', reset_password: 'Restableció contraseña',
+  change_password: 'Cambió su contraseña',
   set_pin: 'Asignó PIN', reset_pin_lock: 'Desbloqueó PIN', clear_pin: 'Quitó PIN', pin_locked: 'PIN bloqueado (intentos)', pin_disabled: 'PIN desactivado (intentos)',
 }
 const ENTITIES: Record<string, string> = {
   profiles: 'Empleado', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
   payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
   sales: 'Venta', cash_sessions: 'Caja', cash_movements: 'Movimiento de caja', credit_payments: 'Abono a crédito', inventory_movements: 'Movimiento de existencias',
-  devices: 'Teléfono',
+  devices: 'Teléfono', categories: 'Categoría', customers: 'Cliente',
 }
 const PAGE = 100
 // Acciones de alerta: devoluciones, cancelaciones, bloqueos de PIN y restablecimientos de contraseña se marcan en terracota

@@ -112,6 +112,8 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
         const br = branches.find((b) => b.id === branchId)
         return { business_id: br?.business_id, branch_id: branchId, can_discount: f.discount, can_collect_payments: f.collect }
       })
+      // AUD-45: un empleado sin sucursal no puede trabajar en ningún lado.
+      if (assignments.length === 0) throw new Error('Elige al menos una sucursal donde trabaja')
       await callEmployees({ action: 'create', full_name: name, email, password, pin, assignments })
       onDone()
     } catch (er) { err(errText(er)); setBusy(false) }
@@ -167,6 +169,9 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
   const [newPin, setNewPin] = useState('')
   const [newPw, setNewPw] = useState('')
   const [addBranch, setAddBranch] = useState('')
+  // AUD-45: edición de nombre y correo del empleado.
+  const [editName, setEditName] = useState(emp.full_name)
+  const [editEmail, setEditEmail] = useState(email)
   const [busy, setBusy] = useState(false)
 
   const loadDevices = useCallback(async () => {
@@ -205,6 +210,15 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
       <div className="stack-lg">
         <div className="row between"><span className="muted">{email}</span><span className={emp.is_active ? 'badge on' : 'badge'}>{emp.is_active ? 'Activo' : 'Inactivo'}</span></div>
         <Button variant={emp.is_active ? 'danger' : 'primary'} busy={busy} onClick={setActive}>{emp.is_active ? 'Desactivar empleado' : 'Reactivar empleado'}</Button>
+
+        <section className="stack">
+          <h3>Editar datos</h3>
+          <div className="row row-2">
+            <Field label="Nombre"><input maxLength={120} value={editName} onChange={(e) => setEditName(e.target.value)} /></Field>
+            <Field label="Correo"><input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></Field>
+          </div>
+          <Button variant="ghost" busy={busy} disabled={editName.trim() === emp.full_name && editEmail.trim() === email} onClick={() => run(async () => { await callEmployees({ action: 'update', user_id: emp.id, full_name: editName.trim(), email: editEmail.trim() }) }, 'Datos actualizados')}>Guardar datos</Button>
+        </section>
 
         <section className="stack">
           <h3>Dónde trabaja y permisos</h3>

@@ -130,7 +130,10 @@ function ChangePassword() {
       setBusy(false)
       return err('Para cambiar la contraseña debes entrar con tu contraseña (no con PIN). Cierra sesión y vuelve a entrar con tu correo y contraseña.')
     }
-    const { error } = await supabase.auth.updateUser({ password: pw })
+    // El cambio pasa por la Edge Function change-password, que vuelve a
+    // comprobar la sesión en el servidor: el control de arriba es solo
+    // para dar un mensaje claro antes de llamar.
+    const { error } = await supabase.functions.invoke('change-password', { body: { password: pw } })
     setBusy(false)
     if (error) return err(errText(error))
     setPw(''); ok('Contraseña actualizada')

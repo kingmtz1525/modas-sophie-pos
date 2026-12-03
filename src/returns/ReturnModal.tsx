@@ -11,7 +11,7 @@ interface Sess { id: string; cashier_id: string; opened_at: string }
 
 /** Devolución parcial o cancelación de una venta (solo dueño). El servidor calcula el reembolso y nunca modifica la venta original. */
 export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { saleId: string; ticketNo: number; onClose: () => void; onDone: () => void }) {
-  const { business, branch } = useAuth()
+  const { business, branch, profile } = useAuth()
   const { err, ok } = useUi()
   const [items, setItems] = useState<Item[]>([])
   const [used, setUsed] = useState<Record<string, number>>({}) // unidades ya devueltas o cambiadas por línea
@@ -51,10 +51,12 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
         const ms = m.data as Method[]
         setMethods(ms); setMethodId((ms.find((x) => x.kind === 'cash') ?? ms[0])?.id ?? '')
         const ss = s.data as Sess[]
-        setSessions(ss); setSessionId(ss[0]?.id ?? '')
+        // AUD-40: la devolución se registra en la caja de quien la hace (la
+        // propia, si está abierta), no en la primera abierta de la sucursal.
+        setSessions(ss); setSessionId((ss.find((x) => x.cashier_id === profile?.id) ?? ss[0])?.id ?? '')
       } catch (e) { err(errText(e)) } finally { setLoading(false) }
     })()
-  }, [saleId, business, branch, err])
+  }, [saleId, business, branch, err, profile?.id])
 
   const left = (it: Item) => Math.max(0, it.quantity - (used[it.id] ?? 0))
   const chosen = useMemo(() => items.filter((it) => (full ? left(it) : qty[it.id] ?? 0) > 0), [items, qty, full, used]) // eslint-disable-line react-hooks/exhaustive-deps

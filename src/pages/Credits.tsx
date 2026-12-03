@@ -7,7 +7,7 @@ import { dateTime, money } from '../lib/money'
 import CreditModal from '../credits/CreditModal'
 import { useUi } from '../ui/ui'
 
-interface Row { credit_id: string; customer_id: string; customer_name: string; phone: string; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
+interface Row { credit_id: string; customer_id: string; customer_name: string | null; phone: string | null; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
 
 export default function Credits() {
   const { branch } = useAuth()
@@ -30,7 +30,8 @@ export default function Credits() {
 
   const shown = useMemo(() => {
     const t = norm(q)
-    return rows.filter((r) => !t || norm(r.customer_name).includes(t) || r.phone.includes(t))
+    // AUD-36: el nombre puede venir en null si el cliente está desactivado.
+    return rows.filter((r) => !t || norm(r.customer_name ?? '').includes(t) || (r.phone ?? '').includes(t))
   }, [rows, q])
   const total = shown.reduce((s, r) => s + Number(r.balance), 0)
   const original = shown.reduce((s, r) => s + Number(r.original_amount), 0)
@@ -56,7 +57,7 @@ export default function Credits() {
             tab === 'open' ? (
               <button key={r.credit_id} className="card card-btn prod-row" onClick={() => setOpen(r)}>
                 <span className="prod-body">
-                  <strong>{r.customer_name}</strong>
+                  <strong>{r.customer_name ?? 'Cliente desactivado'}</strong>
                   <small className="muted">{r.phone || 'Sin teléfono'}</small>
                   <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)} · original {money(r.original_amount)}</small>
                 </span>
@@ -65,7 +66,7 @@ export default function Credits() {
             ) : (
               <div key={r.credit_id} className="card prod-row">
                 <span className="prod-body">
-                  <strong>{r.customer_name}</strong>
+                  <strong>{r.customer_name ?? 'Cliente desactivado'}</strong>
                   <small className="muted">{r.phone || 'Sin teléfono'}</small>
                   <small>{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{dateTime(r.created_at)}</small>
                 </span>
@@ -75,7 +76,7 @@ export default function Credits() {
           ))}
         </div>
       )}
-      {open && <CreditModal creditId={open.credit_id} customerName={open.customer_name} onClose={() => setOpen(null)} onChanged={() => void load()} />}
+      {open && <CreditModal creditId={open.credit_id} customerName={open.customer_name ?? 'Cliente desactivado'} onClose={() => setOpen(null)} onChanged={() => void load()} />}
     </div>
   )
 }

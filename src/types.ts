@@ -13,7 +13,7 @@ export interface CashSession { id: string; branch_id: string; opening_amount: nu
 export interface CashSummary {
   session_id: string; status: string; opening: number; sales_count: number; sales_total: number; credit_given: number
   cash_sales: number; cash_collections: number; cash_exchanges: number; cash_refunds: number
-  income: number; expense: number; withdrawal: number; expected: number
+  income: number; expense: number; withdrawal: number; expected: number | null
   counted?: number | null; difference?: number | null
   by_method: { method: string; kind: string; amount: number }[]
 }

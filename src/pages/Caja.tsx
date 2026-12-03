@@ -94,13 +94,15 @@ export default function Caja() {
     e.preventDefault()
     if (!session) return
     // AUD-76: una diferencia grande pide confirmación explícita con el importe.
+    // AUD-39: el servidor ya no devuelve el esperado a quien no es dueño;
+    // sin él no se puede calcular la diferencia y no se muestra el aviso.
     const countedAmt = Number(counted)
-    const expected = summary?.expected ?? 0
-    const diff = Number.isFinite(countedAmt) ? countedAmt - expected : 0
-    const closeMsg = Math.abs(diff) > 500
+    const expected = summary?.expected ?? null
+    const diff = expected == null ? null : (Number.isFinite(countedAmt) ? countedAmt - expected : 0)
+    const closeMsg = diff != null && Math.abs(diff) > 500
       ? `La diferencia es de ${money(diff)} (más de $500). ¿Cerrar la caja de todos modos?`
       : '¿Cerrar la caja con el efectivo contado? Después ya no podrás registrar ventas en ella.'
-    if (!(await confirm(closeMsg, { confirmText: 'Cerrar caja', danger: Math.abs(diff) > 500 }))) return
+    if (!(await confirm(closeMsg, { confirmText: 'Cerrar caja', danger: diff != null && Math.abs(diff) > 500 }))) return
     setBusy(true)
     const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('close_cash_session', { p_session: session.id, p_counted: Number(counted) })), 30000, 'Cerrar la caja').catch((e2: unknown) => ({ data: null, error: e2 }))
     setBusy(false)
@@ -137,7 +139,7 @@ export default function Caja() {
           <h2>Corte de caja</h2>
           {/* AUD-39: el efectivo esperado solo lo ve el dueño, también en el corte. */}
           <Summary s={closed} showExpected={isOwner} />
-          <p className={(closed.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(closed.difference)}</p>
+          {closed.difference != null && <p className={(closed.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(closed.difference)}</p>}
         </div>
       )}
       {!session ? (
@@ -186,7 +188,7 @@ export default function Caja() {
                   {cutDetail?.id === c.id && (
                     <>
                       <Summary s={cutDetail.s} showExpected={isOwner} />
-                      <p className={(cutDetail.s.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(cutDetail.s.difference)}</p>
+                      {cutDetail.s.difference != null && <p className={(cutDetail.s.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(cutDetail.s.difference)}</p>}
                     </>
                   )}
                 </div>
