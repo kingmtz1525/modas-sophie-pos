@@ -33,6 +33,17 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   // este teléfono para que el ticket quepa en el rollo de la impresora.
   const [width, setWidthState] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
   const setWidth = (w: '58' | '80') => { setWidthState(w); try { localStorage.setItem('msp.ticket-width', w) } catch { /* sin almacenamiento */ } }
+  // Nota de entrega: el mismo ticket + un bloque de firma para quien entrega
+  // la mercancía. Es un botón aparte (no automático) para no gastar papel en
+  // las ventas de mostrador. Al terminar de imprimir, el bloque se quita.
+  const [delivery, setDelivery] = useState(false)
+  useEffect(() => {
+    const done = () => setDelivery(false)
+    window.addEventListener('afterprint', done)
+    return () => window.removeEventListener('afterprint', done)
+  }, [])
+  const printTicket = () => { setDelivery(false); setTimeout(() => window.print(), 60) }
+  const printDelivery = () => { setDelivery(true); setTimeout(() => window.print(), 60) }
 
   useEffect(() => {
     (async () => {
@@ -144,9 +155,20 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             {Number(sale.credit_amount) > 0 && <div className="t-row t-total"><span>A CRÉDITO (saldo)</span><span>{money(sale.credit_amount)}</span></div>}
             <div className="t-line" />
             <div className="t-center t-sub">¡Gracias por su compra!</div>
+            {delivery && (
+              <>
+                <div className="t-line" />
+                <div className="t-center"><strong>NOTA DE ENTREGA — Folio #{sale.ticket_no}</strong></div>
+                <div className="t-sub">Entregó: ____________________</div>
+                <div className="t-sub">Recibí conforme: ____________________</div>
+                <div className="t-sub">Nombre y firma: ____________________</div>
+                <div className="t-sub">Fecha: ___/___/___</div>
+              </>
+            )}
           </div>
           <div className="row no-print">
-            <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
+            <Button variant="ghost" onClick={printTicket}>Imprimir</Button>
+            <Button variant="ghost" onClick={printDelivery}>Nota de entrega</Button>
             {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={printBluetooth}>Bluetooth</Button>}
             <span className="muted" style={{ alignSelf: 'center' }}>Papel:</span>
             <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
