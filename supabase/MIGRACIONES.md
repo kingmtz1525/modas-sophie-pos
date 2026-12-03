@@ -22,7 +22,7 @@ Estado (diciembre 2026):
 - `0015_second_audit_round.sql` — aplicada el 2026-12-02 (AUD-03: triggers de auditoría en categorías y clientes; AUD-36: créditos visibles aunque el cliente esté desactivado; AUD-39: efectivo esperado y diferencia solo para el dueño). Nota: el primer intento falló con un error sobre `c.total` que no existe en el archivo (el editor había ejecutado otro contenido); se aplicó en 3 partes (triggers / vistas / funciones) con verificación por parte, como con la 0008.
 - `0016_tickets_bucket.sql` — aplicada el 2026-12-03: bucket público "tickets" para los PDF de tickets que se envían por SMS (la app genera el PDF en el teléfono y lo sube; el link se manda por mensaje).
 - `0017_void_purchase_reverts_costs.sql` — aplicada el 2026-12-03: AUD-04, void_purchase revierte también los costos de variante al de la compra vigente más reciente (antes solo revertía el stock). Verificado: la definición de void_purchase contiene 'costs_reverted'. Compras en vivo: 0 (la app aún no se usa), costos de variante: 4.
-- `0018_min_price_quick_sale.sql` — pendiente de aplicar: AUD-68, create_sale exige precio unitario mínimo de $5 en las líneas de venta rápida (artículos sin variante, precio escrito a mano). Los precios del catálogo no se ven afectados.
+- `0018_min_price_quick_sale.sql` — aplicada y verificada el 2026-12-03: AUD-68, create_sale exige precio unitario mínimo de $5 en las líneas de venta rápida (artículos sin variante, precio escrito a mano). Verificado: la sobrecarga de 10 parámetros contiene el mensaje 'El precio mínimo de una venta rápida es $5' (la de 8 parámetros, que la app no usa, no lo tiene); ventas en vivo: 0.
 
 ## schema.sql (AUD-28)
 
