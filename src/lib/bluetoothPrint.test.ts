@@ -4,6 +4,7 @@ import type { TicketPdfData } from './ticketPdf'
 
 const sample: TicketPdfData = {
   businessName: 'MODAS SOPHIE',
+  businessPhone: '771 755 39 67',
   branchName: 'Matriz',
   branchAddress: 'Calle Hidalgo 123',
   ticketNo: 42,
@@ -57,12 +58,15 @@ describe('buildTicketLines', () => {
       }
     }
   })
-  it('incluye el negocio, el total y el cambio', () => {
+  it('incluye el negocio, el teléfono, el total, el cambio y la política de cambios', () => {
     const lines = buildTicketLines(sample, '58')
     const texts = lines.map((op) => ('left' in op ? `${op.left}${op.right}` : op.text))
     expect(texts.some((t) => t.includes('MODAS SOPHIE'))).toBe(true)
+    expect(texts.some((t) => t.includes('Tel. 771 755 39 67'))).toBe(true)
     expect(texts.some((t) => t.includes('TOTAL') && t.includes('$579.50'))).toBe(true)
     expect(texts.some((t) => t.includes('Cambio') && t.includes('$20.50'))).toBe(true)
+    expect(texts.some((t) => t.includes('Cambios') && t.includes('7 días'))).toBe(true)
+    expect(texts.some((t) => t.includes('sin reembolso'))).toBe(true)
   })
 })
 

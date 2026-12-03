@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadAccess = useCallback(async (uid: string) => {
     const [p, b, br, a] = await Promise.all([
       loadProfile(uid),
-      supabase.from('businesses').select('id,name,slug,accent_color,is_active,allow_exchanges').order('name'),
+      supabase.from('businesses').select('id,name,slug,accent_color,is_active,allow_exchanges,phone').order('name'),
       supabase.from('branches').select('id,business_id,name,address,is_active').order('name'),
       supabase.from('assignments').select('id,user_id,business_id,branch_id,is_active,can_discount,can_collect_payments').eq('user_id', uid).eq('is_active', true),
     ])

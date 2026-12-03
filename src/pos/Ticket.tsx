@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { buildTicketPdf, type TicketPdfData } from '../lib/ticketPdf'
+import { buildTicketPdf, EXCHANGE_POLICY, type TicketPdfData } from '../lib/ticketPdf'
 import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
@@ -66,7 +66,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   const ticketData = (): TicketPdfData | null => {
     if (!sale) return null
     return {
-      businessName: business?.name ?? '', branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
+      businessName: business?.name ?? '', businessPhone: business?.phone ?? null, branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
       ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
       cashier: profile?.display_name?.trim() || profile?.full_name || '', customerName,
       items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
@@ -134,7 +134,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
         <div className="stack">
           <div className="alert alert-ok no-print">✔ Venta #{sale.ticket_no} guardada correctamente</div>
           <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`}>
-            <div className="t-center"><strong>{business?.name}</strong><br />{branch?.name}{branch?.address ? <><br />{branch.address}</> : null}</div>
+            <div className="t-center"><strong>{business?.name}</strong><br />{branch?.name}{branch?.address ? <><br />{branch.address}</> : null}{business?.phone ? <><br />Tel. {business.phone}</> : null}</div>
             <div className="t-line" />
             <div className="t-row"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
             <div className="t-sub">Atendió: {profile?.display_name?.trim() || profile?.full_name}{customerName ? ` · Cliente: ${customerName}` : ''}</div>
@@ -155,6 +155,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             {Number(sale.credit_amount) > 0 && <div className="t-row t-total"><span>A CRÉDITO (saldo)</span><span>{money(sale.credit_amount)}</span></div>}
             <div className="t-line" />
             <div className="t-center t-sub">¡Gracias por su compra!</div>
+            {EXCHANGE_POLICY.map((line) => <div key={line} className="t-center t-sub">{line}</div>)}
             {delivery && (
               <>
                 <div className="t-line" />

@@ -10,6 +10,7 @@ export interface TicketPdfItem {
 
 export interface TicketPdfData {
   businessName: string
+  businessPhone?: string | null
   branchName: string
   branchAddress: string | null
   ticketNo: number
@@ -40,6 +41,14 @@ type Op =
 
 /** Genera el PDF del ticket (mismo contenido que el ticket impreso) y lo
  *  devuelve como Blob listo para subir al almacenamiento. */
+/** Política de cambios impresa al pie del ticket (dato de César 2026-12-03:
+ *  7 días presentando el ticket físico o el digital; la regla de precios es
+ *  la que la app ya aplica en los cambios). */
+export const EXCHANGE_POLICY = [
+  'Cambios: 7 días con el ticket (físico o digital).',
+  'Mismo precio sin cargo; mayor valor paga solo la diferencia; menor valor sin reembolso en efectivo.',
+]
+
 export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
 
@@ -48,6 +57,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     { t: 'text', text: d.branchName, center: true },
   ]
   if (d.branchAddress) ops.push({ t: 'text', text: d.branchAddress, center: true })
+  if (d.businessPhone) ops.push({ t: 'text', text: `Tel. ${d.businessPhone}`, center: true })
   ops.push(
     { t: 'sep' },
     { t: 'row', left: `Ticket #${d.ticketNo}`, right: d.dateTime },
@@ -73,6 +83,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   if (d.change !== null && d.change > 0) ops.push({ t: 'row', left: 'Cambio', right: money(d.change) })
   if (d.credit > 0) ops.push({ t: 'row', left: 'A CRÉDITO (saldo)', right: money(d.credit), bold: true })
   ops.push({ t: 'sep' }, { t: 'text', text: '¡Gracias por su compra!', center: true })
+  for (const line of EXCHANGE_POLICY) ops.push({ t: 'text', text: line, center: true })
 
   // Medir la altura con un documento provisional y crear el real con la
   // altura exacta, para que el PDF no salga con una página larga y vacía.

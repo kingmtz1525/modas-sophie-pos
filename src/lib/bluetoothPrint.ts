@@ -7,7 +7,7 @@
 // baratas) NO se pueden conectar por este camino: para esas está RawBT.
 
 import { money } from './money'
-import type { TicketPdfData } from './ticketPdf'
+import { EXCHANGE_POLICY, type TicketPdfData } from './ticketPdf'
 import { withTimeout } from './timeout'
 
 // Servicios GATT que usan las impresoras térmicas BLE conocidas:
@@ -141,6 +141,7 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth): (Line | 
   addText(d.businessName, { center: true, bold: true, big: true })
   addText(d.branchName, { center: true })
   if (d.branchAddress) addText(d.branchAddress, { center: true })
+  if (d.businessPhone) addText(`Tel. ${d.businessPhone}`, { center: true })
   out.push(sep)
   addRow(`Ticket #${d.ticketNo}`, d.dateTime)
   addText(`Atendió: ${d.cashier}${d.customerName ? ` · Cliente: ${d.customerName}` : ''}`)
@@ -162,6 +163,7 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth): (Line | 
   if (d.credit > 0) addRow('A CRÉDITO (saldo)', money(d.credit), true)
   out.push(sep)
   addText('¡Gracias por su compra!', { center: true })
+  for (const line of EXCHANGE_POLICY) addText(line, { center: true })
   return out
 }
 

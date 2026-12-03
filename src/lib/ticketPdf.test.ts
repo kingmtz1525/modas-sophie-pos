@@ -4,6 +4,7 @@ import type { TicketPdfData } from './ticketPdf'
 
 const sample: TicketPdfData = {
   businessName: 'MODAS SOPHIE',
+  businessPhone: '771 755 39 67',
   branchName: 'Suc. Cuautepec',
   branchAddress: 'Calle Ejemplo 123',
   ticketNo: 124,
@@ -32,11 +33,12 @@ describe('buildTicketPdf', () => {
     expect(head.startsWith('%PDF-')).toBe(true)
   })
 
-  it('no falla sin cliente, sin dirección ni pagos en efectivo', async () => {
+  it('no falla sin cliente, sin dirección, sin teléfono ni pagos en efectivo', async () => {
     const blob = await buildTicketPdf({
       ...sample,
       customerName: null,
       branchAddress: null,
+      businessPhone: null,
       items: [],
       pays: [],
       received: null,
