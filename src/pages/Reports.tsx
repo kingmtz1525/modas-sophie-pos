@@ -3,19 +3,9 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { money } from '../lib/money'
+import { csvOf, type Report } from '../lib/reportCsv'
 import { Button, Field, useUi } from '../ui/ui'
 
-interface Biz {
-  business_id: string; business: string; sales_count: number; sales_gross: number; discounts: number; sales_total: number
-  returns_value: number; refunds_paid: number; exchange_collected: number; net_sales: number; cogs: number
-  gross_profit_estimated: number; expenses: number; operating_profit_estimated: number; collected_at_sale: number
-  credit_given: number; credit_collections: number; credit_pending_now: number; cash_difference: number
-  lines_without_known_cost: number; share_net_sales_pct: number; share_gross_profit_pct: number
-  by_method: { method: string; amount: number }[]
-  by_branch: { branch_id: string; branch: string; sales_count: number; sales_total: number }[]
-  by_cashier: { cashier_id: string; cashier: string; sales_count: number; sales_total: number }[]
-}
-interface Report { businesses: Biz[]; combined: Record<'sales_total' | 'net_sales' | 'cogs' | 'gross_profit_estimated' | 'expenses' | 'operating_profit_estimated' | 'credit_pending_now' | 'cash_difference', number> }
 type Preset = 'today' | 'week' | 'month' | 'custom'
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -50,25 +40,6 @@ const Kpi = ({ l, v, tone, sub }: { l: string; v: string; tone?: 'accent' | 'ok'
     {sub ? <small>{sub}</small> : null}
   </div>
 )
-
-function csvOf(r: Report, label: string) {
-  // AUD-67: una celda que empieza con =, +, -, @, tabulador o retorno de carro
-  // puede ejecutar fórmulas al abrir el CSV en Excel: se neutraliza con comilla.
-  const q = (v: string | number) => {
-    const s = String(v)
-    const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
-    return `"${safe.replace(/"/g, '""')}"`
-  }
-  const rows: (string | number)[][] = [['Reporte (estimaciones, no contabilidad definitiva)', label], []]
-  rows.push(['Negocio', 'Ventas', 'Descuentos', 'Devoluciones', 'Cobro de cambios', 'Ventas netas', 'Costo', 'Ganancia bruta est.', 'Gastos', 'Ganancia operativa est.', 'Abonos cobrados', 'Por cobrar hoy', 'Diferencia de caja'])
-  for (const b of r.businesses) rows.push([b.business, b.sales_total, b.discounts, b.returns_value, b.exchange_collected, b.net_sales, b.cogs, b.gross_profit_estimated, b.expenses, b.operating_profit_estimated, b.credit_collections, b.credit_pending_now, b.cash_difference])
-  for (const b of r.businesses) {
-    rows.push([], [`${b.business}: cobros por método`]); for (const m of b.by_method) rows.push([m.method, m.amount])
-    rows.push([`${b.business}: ventas por sucursal`]); for (const x of b.by_branch) rows.push([x.branch, x.sales_count, x.sales_total])
-    rows.push([`${b.business}: ventas por cajero`]); for (const x of b.by_cashier) rows.push([x.cashier, x.sales_count, x.sales_total])
-  }
-  return '\ufeff' + rows.map((row) => row.map(q).join(',')).join('\n')
-}
 
 export default function Reports() {
   const { businesses, branches } = useAuth()
@@ -129,7 +100,7 @@ export default function Reports() {
 
   const download = () => {
     if (!shownReport) return
-    const blob = new Blob([csvOf(shownReport, label)], { type: 'text/csv;charset=utf-8' })
+    const blob = new Blob([csvOf(shownReport, prev, label)], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob); a.download = `reporte-${label.replace(/ /g, '')}.csv`; a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)

@@ -12,6 +12,12 @@ interface Move { id: string; movement_type: 'income' | 'expense' | 'withdrawal';
 interface Cut { id: string; cashier_id: string; opened_at: string; closed_at: string | null }
 const TYPES = { income: 'Ingreso', expense: 'Egreso (gasto)', withdrawal: 'Retiro' } as const
 
+/**
+ * Modelo de caja (AUD-58, decidido y documentado): una caja abierta por
+ * cajero y sucursal — cada cajero maneja su propio efectivo y solo puede
+ * cerrar su caja. El resumen de un corte cerrado queda guardado en el
+ * historial de cortes (últimos 10) y se consulta bajo demanda.
+ */
 export default function Caja() {
   const { profile, branch, isOwner } = useAuth()
   const { ok, err, confirm } = useUi()

@@ -55,9 +55,13 @@ Deno.serve(async (req) => {
   };
 
   if (action === "list") {
-    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+    // AUD-77: el listado se pagina (50 por página) en vez de traer hasta
+    // 200 usuarios sin avisar. El cliente carga más páginas bajo demanda.
+    const rawPage = typeof body.page === "number" ? body.page : 1
+    const page = Math.min(Math.max(Math.floor(rawPage) || 1, 1), 1000)
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 50 });
     if (error) return json({ ok: false, message: "No se pudo consultar a los empleados" }, 500, cors);
-    return json({ ok: true, users: data.users.map((u) => ({ id: u.id, email: u.email, last_sign_in_at: u.last_sign_in_at })) }, 200, cors);
+    return json({ ok: true, users: data.users.map((u) => ({ id: u.id, email: u.email, last_sign_in_at: u.last_sign_in_at })), total: data.total ?? data.users.length }, 200, cors);
   }
 
   if (action === "create") {

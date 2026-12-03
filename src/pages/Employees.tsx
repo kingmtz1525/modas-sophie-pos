@@ -29,6 +29,10 @@ export default function Employees() {
   const [creating, setCreating] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [q, setQ] = useState('')
+  // AUD-77: los correos se traen paginados de la Edge Function (50 por página).
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState<number | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -36,7 +40,7 @@ export default function Employees() {
         supabase.from('profiles').select('id,full_name,is_active').eq('is_owner', false).order('full_name'),
         supabase.from('assignments').select('id,user_id,business_id,branch_id,is_active,can_discount,can_collect_payments'),
         supabase.rpc('owner_pin_status'),
-        callEmployees<{ users: { id: string; email: string }[] }>({ action: 'list' }),
+        callEmployees<{ users: { id: string; email: string }[]; total: number }>({ action: 'list', page: 1 }),
       ])
       if (p.error) throw p.error
       if (a.error) throw a.error
@@ -45,9 +49,20 @@ export default function Employees() {
       setAssign(a.data as Assignment[])
       setPins(Object.fromEntries((pn.data as PinRow[]).map((r) => [r.user_id, r])))
       setEmails(Object.fromEntries(em.users.map((u) => [u.id, u.email])))
+      setPage(1); setTotal(em.total ?? em.users.length)
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
   }, [err])
   useEffect(() => { void load() }, [load])
+
+  const loadMore = async () => {
+    const next = page + 1
+    setLoadingMore(true)
+    try {
+      const em = await callEmployees<{ users: { id: string; email: string }[]; total: number }>({ action: 'list', page: next })
+      setEmails((cur) => ({ ...cur, ...Object.fromEntries(em.users.map((u) => [u.id, u.email])) }))
+      setPage(next); setTotal(em.total ?? em.users.length)
+    } catch (e) { err(errText(e)) } finally { setLoadingMore(false) }
+  }
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
@@ -81,6 +96,11 @@ export default function Employees() {
             )
           })}
         </div>
+      )}
+      {total !== null && Object.keys(emails).length < total && (
+        <Button variant="ghost" busy={loadingMore} onClick={() => void loadMore()}>
+          Cargar más empleados ({Object.keys(emails).length} de {total})
+        </Button>
       )}
       {creating && <CreateModal onClose={() => setCreating(false)} onDone={() => { setCreating(false); ok('Empleado creado'); void load() }} />}
       {current && (

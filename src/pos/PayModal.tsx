@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
-import { clearAmbiguousKey, writeAmbiguousKey } from '../lib/cart'
+import { clearAmbiguousKey, clearAmbiguousKeyAny, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
 import { Button, Field, Modal, useUi } from '../ui/ui'
@@ -103,15 +103,18 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         if (queueSale(profile.id, branch.id, queued)) { onQueued(queued); return }
         // Si el teléfono no deja guardarla, se usa el aviso de cobro ambiguo
         // de antes: reintentar con este mismo carrito en vez de reconstruirla.
+        // La clave se guarda también a nivel de empleado (AUD-07): si cambia
+        // de sucursal y vuelve a cobrar ahí, el aviso debe seguir ahí.
         writeAmbiguousKey(profile.id, branch.id, cart.key)
+        writeAmbiguousKeyAny(profile.id, cart.key)
         return err('No se pudo confirmar el cobro ni guardar la venta en este teléfono. No la vuelvas a cobrar: reintenta con este mismo carrito o revisa Ventas.')
       }
-      if (isNetworkError(error) && profile) writeAmbiguousKey(profile.id, branch.id, cart.key)
+      if (isNetworkError(error) && profile) { writeAmbiguousKey(profile.id, branch.id, cart.key); writeAmbiguousKeyAny(profile.id, cart.key) }
       return err(isNetworkError(error)
         ? 'No se pudo confirmar el cobro. Es posible que la venta ya se haya registrado: no la vuelvas a cobrar. Reintenta con este mismo carrito o revisa Ventas.'
         : errText(error))
     }
-    if (profile) clearAmbiguousKey(profile.id, branch.id)
+    if (profile) { clearAmbiguousKey(profile.id, branch.id); clearAmbiguousKeyAny(profile.id) }
     onDone(data as string, smsPhone.trim() || null)
   }
 

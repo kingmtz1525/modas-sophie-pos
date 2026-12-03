@@ -11,7 +11,7 @@ import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
-import { clearAmbiguousKey, readAmbiguousKey } from '../lib/cart'
+import { clearAmbiguousKey, clearAmbiguousKeyAny, readAmbiguousKey, readAmbiguousKeyAny } from '../lib/cart'
 import { readQueue, removeQueued, syncQueue, type QueuedSale } from '../lib/offlineQueue'
 import { dateTime } from '../lib/money'
 
@@ -73,6 +73,28 @@ export default function Pos() {
   }, [profile, branch])
   // Descuento por línea: solo se abre el campo de la línea que se toca, el resto del carrito queda en una sola fila por producto
   const [discId, setDiscId] = useState<string | null>(null)
+  // AUD-78: quitar una línea del carrito se puede deshacer (8 s).
+  const [removed, setRemoved] = useState<{ line: Cart['lines'][number]; index: number } | null>(null)
+  useEffect(() => {
+    if (!removed) return
+    const t = setTimeout(() => setRemoved(null), 8000)
+    return () => clearTimeout(t)
+  }, [removed])
+  const removeLine = (id: string) => {
+    const index = cart.lines.findIndex((l) => l.id === id)
+    if (index < 0) return
+    setRemoved({ line: cart.lines[index], index })
+    setCart((c) => ({ ...c, lines: c.lines.filter((x) => x.id !== id) }))
+  }
+  const undoRemove = () => {
+    if (!removed) return
+    setCart((c) => {
+      const lines = [...c.lines]
+      lines.splice(Math.min(removed.index, lines.length), 0, removed.line)
+      return { ...c, lines }
+    })
+    setRemoved(null)
+  }
   // Método de pago del resumen: efectivo por defecto, si no el primero disponible
   useEffect(() => {
     if (payMethod === null && data.methods.length > 0) {
@@ -174,12 +196,18 @@ export default function Pos() {
    *  un cobro sin confirmar de este carrito avisa del riesgo de duplicar la
    *  venta antes de descartar la clave. */
   const clearCart = async () => {
-    const ambiguous = profile && branch ? readAmbiguousKey(profile.id, branch.id) : null
+    // La clave ambigua se busca por sucursal y a nivel de empleado (AUD-07):
+    // si el cajero cambió de sucursal tras un cobro sin confirmar, el aviso
+    // debe aparecer igual antes de vaciar.
+    const ambiguous = profile
+      ? ((branch ? readAmbiguousKey(profile.id, branch.id) : null) ?? readAmbiguousKeyAny(profile.id))
+      : null
     const warn = ambiguous && ambiguous === cart.key
       ? 'Hay un cobro de este carrito que no se pudo confirmar (posible corte de internet). Si vacías y vuelves a cobrar la misma venta, podría cobrarse dos veces. Para no duplicarla, reintenta el cobro con este mismo carrito en vez de vaciarlo.\n\n¿Vaciar el carrito de todos modos?'
       : '¿Vaciar el carrito? Se quitan todos los artículos.'
     if (!(await confirm(warn, { confirmText: 'Vaciar', danger: true }))) return
     if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
+    if (profile) clearAmbiguousKeyAny(profile.id)
     setCart(newCart())
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -278,6 +306,12 @@ export default function Pos() {
             {cart.lines.length > 0 && <button type="button" className="link" onClick={() => void clearCart()}>Vaciar</button>}
           </div>
         </div>
+        {removed && (
+          <div className="row between">
+            <span className="muted">Se quitó {removed.line.description}</span>
+            <button type="button" className="link" onClick={undoRemove}>Deshacer</button>
+          </div>
+        )}
         {showDisc && canDiscount && cart.lines.length > 0 && (
           <label className="mini">Descuento general $<input inputMode="decimal" value={cart.discount || ''} placeholder="0"
             onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
@@ -306,7 +340,7 @@ export default function Pos() {
                   </div>
                 </span>
                 <span className="cart-right">
-                  <button type="button" className="line-x" aria-label="Quitar" onClick={() => setCart((c) => ({ ...c, lines: c.lines.filter((x) => x.id !== l.id) }))}>✕</button>
+                  <button type="button" className="line-x" aria-label="Quitar" onClick={() => removeLine(l.id)}>✕</button>
                   <strong className="cart-subtotal">{money(l.qty * l.unitPrice - l.discount)}</strong>
                 </span>
                 {discId === l.id && canDiscount && (
@@ -358,6 +392,7 @@ export default function Pos() {
           onDone={(saleId, smsPhone) => {
             const c = data.customers.find((c) => c.id === cart.customerId)
             if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
+            if (profile) clearAmbiguousKeyAny(profile.id)
             setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
           }}
           onQueued={() => {

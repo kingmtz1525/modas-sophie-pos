@@ -36,12 +36,11 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
       const c = await supabase.from('credits').select('id,sale_id,original_amount,balance,status,created_at').eq('id', creditId).single()
       if (c.error) throw c.error
       const cr = c.data as Credit
-      const [p, m, s, sale, pr] = await Promise.all([
+      const [p, m, s, sale] = await Promise.all([
         supabase.from('credit_payments').select('id,amount,balance_before,balance_after,payment_method_id,cashier_id,created_at').eq('credit_id', creditId).order('created_at'),
         supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
         supabase.from('cash_sessions').select('id').eq('branch_id', branch.id).eq('cashier_id', profile.id).eq('status', 'open').maybeSingle(),
         supabase.from('sales').select('ticket_no').eq('id', cr.sale_id).maybeSingle(), // solo visible si la venta es del usuario o es dueño
-        supabase.from('profiles').select('id,full_name'),
       ])
       if (p.error) throw p.error
       if (m.error) throw m.error
@@ -50,7 +49,13 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
       setMethods(ms); setMethodId((cur) => cur || (ms.find((x) => x.kind === 'cash') ?? ms[0])?.id || '')
       setSessionId((s.data as { id: string } | null)?.id ?? null)
       setTicketNo((sale.data as { ticket_no: number } | null)?.ticket_no ?? null)
-      setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      // AUD-77: solo se traen los nombres de los cajeros que aparecen en
+      // los abonos, no todos los perfiles.
+      const ids = [...new Set((p.data as Pay[]).map((x) => x.cashier_id))]
+      if (ids.length > 0) {
+        const pr = await supabase.from('profiles').select('id,full_name').in('id', ids)
+        if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      }
     } catch (e) { err(errText(e)) }
   }, [creditId, business, branch, profile, err])
   useEffect(() => { void load() }, [load])

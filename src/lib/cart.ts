@@ -1,5 +1,5 @@
 import type { Cart, CartLine } from '../pos/PayModal'
-import { branchKey, readJson, writeJson } from './storage'
+import { branchKey, readJson, userKey, writeJson } from './storage'
 
 /**
  * El carrito de Venta vive en localStorage por empleado y sucursal; Venta lo lee al entrar.
@@ -48,4 +48,20 @@ export function writeAmbiguousKey(userId: string, branchId: string, key: string)
 }
 export function clearAmbiguousKey(userId: string, branchId: string) {
   writeJson(branchKey(userId, branchId, 'ambiguous-checkout'), null)
+}
+
+/**
+ * Cobro ambiguo a nivel de empleado (AUD-07, resto): la clave por sucursal
+ * no protege si el cajero cambia de sucursal tras un cobro sin confirmar y
+ * vuelve a cobrar la misma venta ahí. Esta clave vive por empleado, sin
+ * sucursal, y se escribe y se consulta junto a la de la sucursal.
+ */
+export function readAmbiguousKeyAny(userId: string): string | null {
+  return readJson<string>(userKey(userId, 'ambiguous-checkout'))
+}
+export function writeAmbiguousKeyAny(userId: string, key: string) {
+  writeJson(userKey(userId, 'ambiguous-checkout'), key)
+}
+export function clearAmbiguousKeyAny(userId: string) {
+  writeJson(userKey(userId, 'ambiguous-checkout'), null)
 }

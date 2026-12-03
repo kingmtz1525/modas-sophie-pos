@@ -11,7 +11,7 @@ globalThis.localStorage = {
   get length() { return store.size },
 } as Storage
 
-import { addToCart, clearAmbiguousKey, readAmbiguousKey, readCart, writeAmbiguousKey } from './cart'
+import { addToCart, clearAmbiguousKey, clearAmbiguousKeyAny, readAmbiguousKey, readAmbiguousKeyAny, readCart, writeAmbiguousKey, writeAmbiguousKeyAny } from './cart'
 
 const line = { variantId: 'v1', description: 'Blusa · M · Rosa', unitPrice: 199 }
 
@@ -46,5 +46,14 @@ describe('cobro ambiguo (AUD-07)', () => {
     expect(readAmbiguousKey('u1', 'b1')).toBe(cart.key)
     clearAmbiguousKey('u1', 'b1')
     expect(readAmbiguousKey('u1', 'b1')).toBeNull()
+  })
+
+  it('la clave a nivel de empleado sobrevive al cambio de sucursal', () => {
+    expect(readAmbiguousKeyAny('u1')).toBeNull()
+    writeAmbiguousKeyAny('u1', 'k-123')
+    expect(readAmbiguousKeyAny('u1')).toBe('k-123')
+    expect(readAmbiguousKey('u1', 'b2')).toBeNull()
+    clearAmbiguousKeyAny('u1')
+    expect(readAmbiguousKeyAny('u1')).toBeNull()
   })
 })
