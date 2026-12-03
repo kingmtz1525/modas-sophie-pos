@@ -43,7 +43,7 @@ export default function Pos() {
   const [paying, setPaying] = useState(false)
   const [showDisc, setShowDisc] = useState(false)
   const [payMethod, setPayMethod] = useState<string | null>(null)
-  const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null } | null>(null)
+  const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null; smsPhone: string | null } | null>(null)
   // Descuento por línea: solo se abre el campo de la línea que se toca, el resto del carrito queda en una sola fila por producto
   const [discId, setDiscId] = useState<string | null>(null)
   // Método de pago del resumen: efectivo por defecto, si no el primero disponible
@@ -313,13 +313,13 @@ export default function Pos() {
         <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id} initialMethodId={payMethod ?? undefined}
           onCustomer={(id) => setCart((c) => ({ ...c, customerId: id }))} onNewCustomer={(c) => data.setCustomers((x) => [...x, c])}
           onClose={() => setPaying(false)}
-          onDone={(saleId) => {
-            const name = data.customers.find((c) => c.id === cart.customerId)?.name ?? null
+          onDone={(saleId, smsPhone) => {
+            const c = data.customers.find((c) => c.id === cart.customerId)
             if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
-            setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: name }); void data.reload()
+            setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
           }} />
       )}
-      {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} onClose={() => setTicket(null)} />}
+      {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} smsPhone={ticket.smsPhone} onClose={() => setTicket(null)} />}
     </div>
   )
 }

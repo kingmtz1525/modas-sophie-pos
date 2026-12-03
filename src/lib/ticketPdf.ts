@@ -1,0 +1,122 @@
+import { money } from './money'
+
+export interface TicketPdfItem {
+  description: string
+  quantity: number
+  unitPrice: number
+  discount: number
+  lineTotal: number
+}
+
+export interface TicketPdfData {
+  businessName: string
+  branchName: string
+  branchAddress: string | null
+  ticketNo: number
+  dateTime: string
+  cashier: string
+  customerName: string | null
+  items: TicketPdfItem[]
+  subtotal: number
+  discount: number
+  total: number
+  pays: { method: string; amount: number }[]
+  received: number | null
+  change: number | null
+  credit: number
+}
+
+// Ticket de 80 mm de ancho (226.77 pt). jsPDF se importa de forma dinámica
+// para no engordar el paquete principal: solo se carga al enviar por SMS.
+const PAGE_W = 226.77
+const MARGIN = 10
+const FONT = 10
+
+type Op =
+  | { t: 'text'; text: string; bold?: boolean; center?: boolean; size?: number }
+  | { t: 'row'; left: string; right: string; bold?: boolean }
+  | { t: 'sep' }
+  | { t: 'gap'; h: number }
+
+/** Genera el PDF del ticket (mismo contenido que el ticket impreso) y lo
+ *  devuelve como Blob listo para subir al almacenamiento. */
+export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
+  const { jsPDF } = await import('jspdf')
+
+  const ops: Op[] = [
+    { t: 'text', text: d.businessName, bold: true, center: true, size: 12 },
+    { t: 'text', text: d.branchName, center: true },
+  ]
+  if (d.branchAddress) ops.push({ t: 'text', text: d.branchAddress, center: true })
+  ops.push(
+    { t: 'sep' },
+    { t: 'row', left: `Ticket #${d.ticketNo}`, right: d.dateTime },
+    { t: 'text', text: `Atendió: ${d.cashier}${d.customerName ? ` · Cliente: ${d.customerName}` : ''}` },
+    { t: 'sep' },
+  )
+  for (const l of d.items) {
+    ops.push({ t: 'text', text: l.description })
+    ops.push({
+      t: 'row',
+      left: `${l.quantity} x ${money(l.unitPrice)}${l.discount > 0 ? ` (-${money(l.discount)})` : ''}`,
+      right: money(l.lineTotal),
+    })
+  }
+  ops.push(
+    { t: 'sep' },
+    { t: 'row', left: 'Subtotal', right: money(d.subtotal) },
+  )
+  if (d.discount > 0) ops.push({ t: 'row', left: 'Descuento', right: `-${money(d.discount)}` })
+  ops.push({ t: 'row', left: 'TOTAL', right: money(d.total), bold: true })
+  for (const p of d.pays) ops.push({ t: 'row', left: `Pago ${p.method}`, right: money(p.amount) })
+  if (d.received !== null) ops.push({ t: 'row', left: 'Efectivo recibido', right: money(d.received) })
+  if (d.change !== null && d.change > 0) ops.push({ t: 'row', left: 'Cambio', right: money(d.change) })
+  if (d.credit > 0) ops.push({ t: 'row', left: 'A CRÉDITO (saldo)', right: money(d.credit), bold: true })
+  ops.push({ t: 'sep' }, { t: 'text', text: '¡Gracias por su compra!', center: true })
+
+  // Medir la altura con un documento provisional y crear el real con la
+  // altura exacta, para que el PDF no salga con una página larga y vacía.
+  const measure = new jsPDF({ unit: 'pt', format: [PAGE_W, 1200], orientation: 'portrait' })
+  const usable = PAGE_W - MARGIN * 2
+  const lineH = (size: number) => size * 1.35
+  let height = 12
+  for (const op of ops) {
+    if (op.t === 'gap') { height += op.h; continue }
+    if (op.t === 'sep') { height += 9; continue }
+    if (op.t === 'row') { height += lineH(FONT); continue }
+    measure.setFont('helvetica', op.bold ? 'bold' : 'normal')
+    measure.setFontSize(op.size ?? FONT)
+    height += (measure.splitTextToSize(op.text, usable) as string[]).length * lineH(op.size ?? FONT)
+  }
+  height += 12
+
+  const doc = new jsPDF({ unit: 'pt', format: [PAGE_W, height], orientation: 'portrait', compress: true })
+  doc.setProperties({ title: `Ticket #${d.ticketNo} - ${d.businessName}` })
+  let y = 12
+  for (const op of ops) {
+    if (op.t === 'gap') { y += op.h; continue }
+    if (op.t === 'sep') {
+      doc.setDrawColor(120)
+      doc.line(MARGIN, y + 3, PAGE_W - MARGIN, y + 3)
+      y += 9
+      continue
+    }
+    if (op.t === 'row') {
+      doc.setFont('helvetica', op.bold ? 'bold' : 'normal')
+      doc.setFontSize(op.bold ? 11 : FONT)
+      doc.text(op.left, MARGIN, y + 8)
+      doc.text(op.right, PAGE_W - MARGIN, y + 8, { align: 'right' })
+      y += lineH(FONT)
+      continue
+    }
+    doc.setFont('helvetica', op.bold ? 'bold' : 'normal')
+    doc.setFontSize(op.size ?? FONT)
+    const parts = doc.splitTextToSize(op.text, usable) as string[]
+    for (const part of parts) {
+      y += lineH(op.size ?? FONT)
+      if (op.center) doc.text(part, PAGE_W / 2, y, { align: 'center' })
+      else doc.text(part, MARGIN, y)
+    }
+  }
+  return doc.output('blob')
+}

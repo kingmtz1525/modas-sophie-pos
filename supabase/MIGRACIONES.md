@@ -20,14 +20,15 @@ Estado (diciembre 2026):
 - `0013_unique_indexes.sql` — aplicada el 2026-12-02.
 - `0014_delete_product_initial_movements.sql` — aplicada el 2026-12-02 (corrige AUD-25: delete_product borra los movimientos 'initial' para que la FK no impida el borrado de un producto con stock; hallazgo de la segunda auditoría, verificado con `pg_get_functiondef`).
 - `0015_second_audit_round.sql` — aplicada el 2026-12-02 (AUD-03: triggers de auditoría en categorías y clientes; AUD-36: créditos visibles aunque el cliente esté desactivado; AUD-39: efectivo esperado y diferencia solo para el dueño). Nota: el primer intento falló con un error sobre `c.total` que no existe en el archivo (el editor había ejecutado otro contenido); se aplicó en 3 partes (triggers / vistas / funciones) con verificación por parte, como con la 0008.
+- `0016_tickets_bucket.sql` — pendiente de aplicar: bucket público "tickets" para los PDF de tickets que se envían por SMS (la app genera el PDF en el teléfono y lo sube; el link se manda por mensaje).
 
 ## schema.sql (AUD-28)
 
-`supabase/schema.sql` es una copia de la estructura que quedó desactualizada:
-no contiene las migraciones 0006–0014. Para regenerarla hace falta la
-contraseña de la base de datos (o `pg_dump` desde un equipo con acceso).
-Hasta entonces, las migraciones numeradas son la fuente de verdad de los
-cambios: no se edita `schema.sql` a mano.
+`supabase/schema.sql` quedó regenerado desde la base de datos en vivo el
+2026-12-03 por el respaldo automático (commit `c2bdde8`): ya incluye las
+migraciones 0006–0015 aplicadas. AUD-28 queda cerrado. Las migraciones
+numeradas siguen siendo la fuente de verdad de cada cambio: no se edita
+`schema.sql` a mano.
 
 ## Pendientes que no se resuelven con código (auditoría 2026-12-02)
 
@@ -60,12 +61,11 @@ primera auditoría (la cifra "66" del primer informe era un error de suma:
 7 pendientes**. Módulos funcionales: 13 de 22 (antes 5 de 22). Funcionalidad
 real estimada: ~90% (antes ~75%).
 
-Pendientes tras la segunda auditoría: AUD-31 (offline, decisión), AUD-40
-(devolución desde caja ajena), AUD-43 (prueba de respaldo), AUD-45 (editar
-empleado), AUD-49 (paginación de movimientos de inventario), AUD-68
-(precio mínimo, decisión) y AUD-75 (detalles menores). Parciales más
-importantes: AUD-19 (cambio de contraseña solo con control de cliente, sin
-enforcement de servidor), AUD-03 (ediciones directas de categorías/clientes
-sin auditar), AUD-04 (anular compra no revierte costos), AUD-36 (crédito de
-cliente desactivado invisible para el cajero), AUD-39 (el efectivo esperado
-sigue siendo derivable por el cajero).
+Pendientes tras la segunda auditoría y la ronda 2 (2026-12-02): AUD-31
+(offline, decisión), AUD-43 (prueba de respaldo), AUD-68 (precio mínimo,
+decisión), AUD-75 (detalles menores) y AUD-04 (anular compra no revierte
+costos). La ronda 2 cerró AUD-19, AUD-40, AUD-45, AUD-49, AUD-03, AUD-36 y
+AUD-39. AUD-28 se cerró el 2026-12-03 con la regeneración automática de
+schema.sql (commit c2bdde8). Quedan como parciales AUD-12 (timeouts solo en
+las rutas críticas de dinero), AUD-16 (sin linter; pruebas solo de dinero y
+carrito) y AUD-17 (caché sin deduplicación de peticiones concurrentes).

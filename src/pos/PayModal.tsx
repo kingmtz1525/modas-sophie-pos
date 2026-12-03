@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
@@ -14,7 +14,7 @@ export interface Cart { lines: CartLine[]; customerId: string | null; note: stri
 interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
   onCustomer: (id: string | null) => void; onNewCustomer: (c: Customer) => void
-  onClose: () => void; onDone: (saleId: string) => void
+  onClose: () => void; onDone: (saleId: string, smsPhone: string | null) => void
 }
 
 export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, onCustomer, onNewCustomer, onClose, onDone }: Props) {
@@ -25,6 +25,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   ))
   const [received, setReceived] = useState('')
   const [busy, setBusy] = useState(false)
+  const [smsPhone, setSmsPhone] = useState('')
   const [newName, setNewName] = useState('')
   const [newPhone, setNewPhone] = useState('')
   const [adding, setAdding] = useState(false)
@@ -89,10 +90,13 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         : errText(error))
     }
     if (profile) clearAmbiguousKey(profile.id, branch.id)
-    onDone(data as string)
+    onDone(data as string, smsPhone.trim() || null)
   }
 
   const customer = customers.find((c) => c.id === cart.customerId)
+  // Si el cliente elegido tiene teléfono, se usa para el ticket por SMS
+  // (el cajero puede cambiarlo antes de cobrar).
+  useEffect(() => { if (customer?.phone) setSmsPhone(customer.phone) }, [customer?.id])
   return (
     <Modal title="Cobrar" onClose={onClose}>
       <div className="stack-lg">
@@ -121,6 +125,13 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               <input inputMode="decimal" value={received} onChange={(e) => setReceived(cleanAmountInput(e.target.value))} />
             </Field>
           )}
+        </section>
+
+        <section className="stack">
+          <h3>Ticket por SMS (opcional)</h3>
+          <Field label="Celular para enviar el ticket" hint="Si el cliente compra de paso, escribe su celular y al terminar la venta podrás enviarle el ticket por SMS.">
+            <input inputMode="tel" value={smsPhone} onChange={(e) => setSmsPhone(e.target.value.replace(/[^0-9+ ]/g, ''))} placeholder="10 dígitos" maxLength={15} />
+          </Field>
         </section>
 
         {credit > 0 && (

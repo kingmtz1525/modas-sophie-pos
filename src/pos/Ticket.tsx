@@ -3,20 +3,26 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { Button, Modal } from '../ui/ui'
+import { buildTicketPdf, type TicketPdfData } from '../lib/ticketPdf'
+import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
+import { Button, Field, Modal } from '../ui/ui'
 
 interface Sale { id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null }
 interface Item { id: string; description: string; quantity: number; unit_price: number; discount: number; line_total: number }
 interface Pay { id: string; payment_method_id: string; amount: number }
 
 /** Ticket de una venta (se vuelve a leer del servidor: lo que se imprime es lo que quedó registrado). */
-export default function Ticket({ saleId, customerName, onClose }: { saleId: string; customerName: string | null; onClose: () => void }) {
+export default function Ticket({ saleId, customerName, smsPhone, onClose }: { saleId: string; customerName: string | null; smsPhone?: string | null; onClose: () => void }) {
   const { business, branch, profile } = useAuth()
   const [sale, setSale] = useState<Sale | null>(null)
   const [items, setItems] = useState<Item[]>([])
   const [pays, setPays] = useState<Pay[]>([])
   const [methods, setMethods] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
+  const [phone, setPhone] = useState(smsPhone ?? '')
+  const [sending, setSending] = useState(false)
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null)
+  const [smsMsg, setSmsMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   useEffect(() => {
     (async () => {
@@ -33,6 +39,48 @@ export default function Ticket({ saleId, customerName, onClose }: { saleId: stri
       } catch (e) { setError(errText(e)) }
     })()
   }, [saleId])
+
+  // Enviar el ticket por SMS: se genera el PDF en el teléfono, se sube al
+  // almacenamiento y se abre la app de mensajes con el texto listo
+  // (negocio, gracias, TOTAL y link del PDF). El envío usa el plan del
+  // teléfono, sin costo extra. Si no se puede subir el PDF, se manda el
+  // ticket completo en texto para que el cliente lo reciba de todos modos.
+  const sendSms = async () => {
+    if (!sale) return
+    const normalized = normalizePhone(phone)
+    if (!normalized) {
+      setSmsMsg({ kind: 'err', text: 'Escribe un celular válido de 10 dígitos para enviar el ticket.' })
+      return
+    }
+    setSending(true); setSmsMsg(null)
+    const data: TicketPdfData = {
+      businessName: business?.name ?? '', branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
+      ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
+      cashier: profile?.display_name?.trim() || profile?.full_name || '', customerName,
+      items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
+      subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
+      pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
+      received: sale.received_amount, change: sale.change_amount, credit: sale.credit_amount,
+    }
+    try {
+      const blob = await buildTicketPdf(data)
+      const url = await uploadTicketPdf(sale.id, blob)
+      setPdfUrl(url)
+      window.location.href = smsUrl(normalized, smsTicketText(data.businessName, data.ticketNo, data.total, url))
+      setSmsMsg({ kind: 'ok', text: 'Se abrió tu app de mensajes: toca Enviar para mandar el ticket.' })
+    } catch {
+      window.location.href = smsUrl(normalized, smsTicketTextFull(data))
+      setSmsMsg({ kind: 'ok', text: 'No se pudo subir el PDF, así que el ticket se envía en texto. Se abrió tu app de mensajes: toca Enviar.' })
+    } finally { setSending(false) }
+  }
+
+  const copyLink = async () => {
+    if (!pdfUrl) return
+    try {
+      await navigator.clipboard.writeText(pdfUrl)
+      setSmsMsg({ kind: 'ok', text: 'Link del PDF copiado.' })
+    } catch { setSmsMsg({ kind: 'err', text: 'No se pudo copiar el link.' }) }
+  }
 
   return (
     <Modal title="Venta registrada" onClose={onClose}>
@@ -66,6 +114,17 @@ export default function Ticket({ saleId, customerName, onClose }: { saleId: stri
           <div className="row no-print">
             <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
             <Button onClick={onClose}>Listo</Button>
+          </div>
+          <div className="stack no-print">
+            <div className="t-line" />
+            <Field label="Enviar ticket por SMS">
+              <input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^0-9+ ]/g, ''))} placeholder="Celular del cliente, 10 dígitos" maxLength={15} />
+            </Field>
+            <div className="row">
+              <Button variant="ghost" busy={sending} disabled={!sale} onClick={sendSms}>Enviar por SMS</Button>
+              {pdfUrl && <Button variant="ghost" onClick={copyLink}>Copiar link del PDF</Button>}
+            </div>
+            {smsMsg && <div className={`alert ${smsMsg.kind === 'ok' ? 'alert-ok' : 'alert-err'}`}>{smsMsg.text}</div>}
           </div>
         </div>
       )}
