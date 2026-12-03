@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.modassophie.pos",
+        "sha256_cert_fingerprints": ["54:0C:C1:52:67:4D:74:F1:E9:64:A4:F7:5B:9E:FA:DE:73:3E:C6:BD:88:9C:FF:5F:95:10:4F:28:B7:DC:F6:F6"]
+      }
+    }]
