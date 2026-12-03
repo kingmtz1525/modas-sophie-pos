@@ -12,6 +12,8 @@ import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
 import { clearAmbiguousKey, readAmbiguousKey } from '../lib/cart'
+import { readQueue, removeQueued, syncQueue, type QueuedSale } from '../lib/offlineQueue'
+import { dateTime } from '../lib/money'
 
 const newCart = (): Cart => ({ lines: [], customerId: null, discount: 0, key: crypto.randomUUID() })
 
@@ -44,6 +46,31 @@ export default function Pos() {
   const [showDisc, setShowDisc] = useState(false)
   const [payMethod, setPayMethod] = useState<string | null>(null)
   const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null; smsPhone: string | null } | null>(null)
+  // AUD-31: ventas cobradas sin internet, esperando a que vuelva la conexión.
+  const [pending, setPending] = useState<QueuedSale[]>([])
+  const [syncing, setSyncing] = useState(false)
+  const syncingRef = useRef(false)
+  const refreshPending = () => { if (profile && branch) setPending(readQueue(profile.id, branch.id)) }
+  const syncNow = async (silent = false) => {
+    if (!profile || !branch || syncingRef.current || !navigator.onLine) return
+    syncingRef.current = true; setSyncing(true)
+    try {
+      const r = await syncQueue(profile.id, branch.id)
+      refreshPending()
+      if (r.sent > 0) { ok(`Se enviaron ${r.sent} venta(s) pendiente(s).`); void data.reload() }
+      if (r.failed > 0 && !silent) err(`${r.failed} venta(s) no se pudieron enviar. Revisa el motivo en la lista.`)
+    } finally { syncingRef.current = false; setSyncing(false) }
+  }
+  useEffect(() => {
+    refreshPending()
+    // Al abrir Venta y al volver internet, las pendientes se envían solas.
+    if (navigator.onLine) void syncNow(true)
+    const onOnline = () => { void syncNow(true) }
+    window.addEventListener('online', onOnline)
+    return () => window.removeEventListener('online', onOnline)
+    // syncNow se recrea en cada render; el efecto corre solo al cambiar de empleado o sucursal.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, branch])
   // Descuento por línea: solo se abre el campo de la línea que se toca, el resto del carrito queda en una sola fila por producto
   const [discId, setDiscId] = useState<string | null>(null)
   // Método de pago del resumen: efectivo por defecto, si no el primero disponible
@@ -184,6 +211,21 @@ export default function Pos() {
   return (
     <div className="pos">
       <section className="pos-catalog stack">
+        {data.offline && (
+          <div className="alert alert-warn">Sin internet: vendiendo con los datos guardados{data.offlineAt ? ` el ${dateTime(data.offlineAt)}` : ''}. Las ventas se enviarán solas cuando vuelva la conexión.</div>
+        )}
+        {pending.length > 0 && (
+          <div className="card stack">
+            <div className="row between"><strong>{pending.length} venta(s) sin enviar</strong><Button variant="ghost" busy={syncing} disabled={!navigator.onLine} onClick={() => void syncNow()}>Sincronizar ahora</Button></div>
+            <p className="muted">Se enviarán solas cuando haya internet. El ticket por SMS se podrá enviar desde Ventas cuando se sincronicen.</p>
+            {pending.map((s) => (
+              <div key={s.key} className="assign">
+                <span><strong>{money(s.total)}</strong><small className="muted"> · {dateTime(s.createdAt)}</small>{s.lastError && <><br /><small className="bad">{s.lastError}</small></>}</span>
+                <button type="button" className="link" onClick={async () => { if (profile && branch && (await confirm('¿Descartar esta venta pendiente? No se registrará en el sistema.', { confirmText: 'Descartar', danger: true }))) { removeQueued(profile.id, branch.id, s.key); refreshPending() } }}>Descartar</button>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="pos-brand">
           <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
         </div>
@@ -292,14 +334,14 @@ export default function Pos() {
             </div>
           </div>
         )}
-        <Button disabled={cart.lines.length === 0 || total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>Confirmar y Cobrar · {money(total)}</Button>
+        <Button disabled={cart.lines.length === 0 || total <= 0} onClick={() => setPaying(true)}>Confirmar y Cobrar · {money(total)}</Button>
       </aside>
 
       {/* Botón flotante de cobro (AUD-21): en el teléfono el carrito queda
           abajo de todo, así que el cobro siempre está a un toque, sin tener
           que bajar hasta el final de la pantalla. */}
       {cart.lines.length > 0 && !paying && (
-        <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0 || !navigator.onLine} onClick={() => setPaying(true)}>
+        <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0} onClick={() => setPaying(true)}>
           Cobrar · {money(total)}
         </button>
       )}
@@ -317,6 +359,10 @@ export default function Pos() {
             const c = data.customers.find((c) => c.id === cart.customerId)
             if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
             setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
+          }}
+          onQueued={() => {
+            setPaying(false); setCart(newCart()); refreshPending()
+            ok('Sin internet. La venta quedó guardada y se enviará sola cuando vuelva la conexión.')
           }} />
       )}
       {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} smsPhone={ticket.smsPhone} onClose={() => setTicket(null)} />}
@@ -394,7 +440,9 @@ function QuickModal({ onClose, onAdd }: { onClose: () => void; onAdd: (l: Cart['
   const [desc, setDesc] = useState('')
   const [qty, setQty] = useState('1')
   const [price, setPrice] = useState('')
-  const valid = Number(qty) >= 1 && Number(price) > 0
+  // AUD-68: el precio mínimo de una venta rápida es $5 (decisión del dueño,
+  // 2026-12-03). El servidor también lo exige en create_sale.
+  const valid = Number(qty) >= 1 && Number(price) >= 5
   return (
     <Modal title="Venta rápida" onClose={onClose}>
       <div className="stack">
@@ -404,6 +452,7 @@ function QuickModal({ onClose, onAdd }: { onClose: () => void; onAdd: (l: Cart['
           <Field label="Cantidad"><input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} /></Field>
           <Field label="Precio de venta"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
         </div>
+        {price !== '' && Number(price) < 5 && <p className="bad">El precio mínimo de una venta rápida es $5.</p>}
         <Button disabled={!valid} onClick={() => onAdd({ id: crypto.randomUUID(), variantId: null, description: desc.trim() || 'Venta rápida', unitPrice: round2(Number(price)), qty: Math.floor(Number(qty)), discount: 0 })}>Agregar a la venta</Button>
       </div>
     </Modal>

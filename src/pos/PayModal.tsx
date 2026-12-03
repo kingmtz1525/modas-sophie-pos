@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
 import { clearAmbiguousKey, writeAmbiguousKey } from '../lib/cart'
+import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 import type { Customer, PayMethod } from '../types'
@@ -15,9 +16,11 @@ interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
   onCustomer: (id: string | null) => void; onNewCustomer: (c: Customer) => void
   onClose: () => void; onDone: (saleId: string, smsPhone: string | null) => void
+  /** AUD-31: cuando el cobro no llega al servidor por falta de internet, la venta queda en cola. */
+  onQueued: (sale: QueuedSale) => void
 }
 
-export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, onCustomer, onNewCustomer, onClose, onDone }: Props) {
+export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, onCustomer, onNewCustomer, onClose, onDone, onQueued }: Props) {
   const { business, branch, profile } = useAuth()
   const { err } = useUi()
   const [rows, setRows] = useState<{ methodId: string; amount: string }[]>(() => (
@@ -84,10 +87,25 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
     })), 30000, 'El cobro').catch((e: unknown) => ({ data: null, error: e }))
     setBusy(false)
     if (error) {
-      // Error de red (AUD-07): el cobro pudo haberse registrado en el servidor
-      // aunque el teléfono no lo sepa. Se guarda la clave como "cobro ambiguo"
-      // para que "Vaciar" avise antes de descartarla, y se le dice al cajero
-      // que reintente con este mismo carrito en vez de reconstruir la venta.
+      // AUD-31: sin internet la venta queda guardada en el teléfono y se
+      // envía sola cuando vuelva la conexión. La clave del carrito es la
+      // misma, así que si la venta sí se registró, el reintento no la duplica.
+      if (isNetworkError(error) && profile) {
+        const queued: QueuedSale = {
+          key: cart.key, branchId: branch.id, sessionId,
+          items: items as QueuedSale['items'], payments,
+          customerId: cart.customerId, discount: cart.discount,
+          received: cashPaid > 0 && receivedAmt !== null ? receivedAmt : null,
+          change: cashPaid > 0 && change !== null && change > 0 ? change : null,
+          smsPhone: smsPhone.trim() || null, total,
+          createdAt: new Date().toISOString(), lastError: null,
+        }
+        if (queueSale(profile.id, branch.id, queued)) { onQueued(queued); return }
+        // Si el teléfono no deja guardarla, se usa el aviso de cobro ambiguo
+        // de antes: reintentar con este mismo carrito en vez de reconstruirla.
+        writeAmbiguousKey(profile.id, branch.id, cart.key)
+        return err('No se pudo confirmar el cobro ni guardar la venta en este teléfono. No la vuelvas a cobrar: reintenta con este mismo carrito o revisa Ventas.')
+      }
       if (isNetworkError(error) && profile) writeAmbiguousKey(profile.id, branch.id, cart.key)
       return err(isNetworkError(error)
         ? 'No se pudo confirmar el cobro. Es posible que la venta ya se haya registrado: no la vuelvas a cobrar. Reintenta con este mismo carrito o revisa Ventas.'
@@ -162,7 +180,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
         <div className="modal-foot">
           <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
-          <Button busy={busy} disabled={!navigator.onLine || hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
+          <Button busy={busy} disabled={hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
             Confirmar y Cobrar
           </Button>
         </div>

@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { fetchAll, norm } from '../lib/fetchAll'
 import { bustCatalogCache, cached } from '../lib/catalogCache'
+import { branchKey, readJson, writeJson } from '../lib/storage'
 import type { CashSession, Customer, PayMethod, Variant } from '../types'
 
 export async function fetchOpenSession(branchId: string, uid: string): Promise<CashSession | null> {
@@ -18,11 +19,32 @@ export interface VariantRow extends Variant { label: string; brand: string; mode
 export interface PosProduct { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[] | null }
 export interface PosCategory { id: string; name: string }
 
+/**
+ * Copia guardada del catálogo en este teléfono (AUD-31). Después de cada
+ * carga correcta se guarda todo lo necesario para vender (productos,
+ * variantes, existencias, métodos, clientes, categorías y la caja abierta).
+ * Si no hay internet al abrir Venta, se vende con esa copia y se avisa de
+ * qué día es: el servidor revisa las existencias al sincronizar, así que una
+ * venta sin stock suficiente queda pendiente con su error en vez de perderse.
+ */
+interface PosSnapshot {
+  at: string
+  products: PosProduct[]
+  rows: VariantRow[]
+  categories: PosCategory[]
+  stock: Record<string, number>
+  methods: PayMethod[]
+  customers: Customer[]
+  session: CashSession | null
+}
+
 /** Datos del punto de venta del negocio y la sucursal activos (RLS ya limita lo que cada usuario puede ver). */
 export function usePosData() {
   const { business, branch, profile } = useAuth()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [offline, setOffline] = useState(false)
+  const [offlineAt, setOfflineAt] = useState<string | null>(null)
   const [rows, setRows] = useState<VariantRow[]>([])
   const [products, setProducts] = useState<PosProduct[]>([])
   const [categories, setCategories] = useState<PosCategory[]>([])
@@ -66,13 +88,41 @@ export function usePosData() {
       }
       list.sort((a, b) => a.label.localeCompare(b.label))
       setRows(list)
-      setStock(Object.fromEntries((s as { variant_id: string; quantity: number }[]).map((r) => [r.variant_id, r.quantity])))
+      const stockMap = Object.fromEntries((s as { variant_id: string; quantity: number }[]).map((r) => [r.variant_id, r.quantity]))
+      setStock(stockMap)
       setMethods(m.data as PayMethod[])
       setCustomers(c as Customer[])
       setSession(cs)
-    } catch (e) { setError(errText(e, 'No se pudieron cargar los datos. Revisa tu conexión.')) } finally { setLoading(false) }
+      setOffline(false); setOfflineAt(null)
+      // AUD-31: guardar la copia para vender sin internet.
+      writeJson(branchKey(profile.id, branch.id, 'pos-snapshot'), {
+        at: new Date().toISOString(),
+        products: p as PosProduct[],
+        rows: list,
+        categories: cat.data as PosCategory[],
+        stock: stockMap,
+        methods: m.data as PayMethod[],
+        customers: c as Customer[],
+        session: cs,
+      } satisfies PosSnapshot)
+    } catch (e) {
+      // AUD-31: sin internet se vende con la última copia guardada.
+      const snap = readJson<PosSnapshot>(branchKey(profile.id, branch.id, 'pos-snapshot'))
+      if (snap && Array.isArray(snap.rows)) {
+        setProducts(snap.products ?? [])
+        setCategories(snap.categories ?? [])
+        setRows(snap.rows)
+        setStock(snap.stock ?? {})
+        setMethods(snap.methods ?? [])
+        setCustomers(snap.customers ?? [])
+        setSession(snap.session ?? null)
+        setOffline(true); setOfflineAt(snap.at ?? null); setError(null)
+      } else {
+        setError(errText(e, 'No se pudieron cargar los datos. Revisa tu conexión.'))
+      }
+    } finally { setLoading(false) }
   }, [business, branch, profile])
 
   useEffect(() => { void load() }, [load])
-  return { loading, error, rows, products, categories, stock, methods, customers, session, reload: () => load(true), setCustomers }
+  return { loading, error, offline, offlineAt, rows, products, categories, stock, methods, customers, session, reload: () => load(true), setCustomers }
 }

@@ -544,6 +544,8 @@ button.inv-row:active { transform: scale(.995); }
 .table { width: 100%; border-collapse: collapse; } .table td { padding: .4rem 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; vertical-align: top; } .table td:first-child { padding-right: .6rem; }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .table tr.strong td { font-weight: 700; }
 .ticket { font-family: ui-monospace, 'Courier New', monospace; font-size: .85rem; background: #fff; border: 1px dashed #c9bec4; border-radius: 8px; padding: .8rem; width: 100%; max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; gap: .2rem; overflow-wrap: break-word; }
+/* Ancho del papel de la impresora térmica (58 mm o 80 mm): se elige en el ticket y se guarda en el teléfono. */
+.ticket.w58 { max-width: 230px; }
 .t-center { text-align: center; } .t-line { border-top: 1px dashed #999; margin: .4rem 0; }
 .t-row, .t-item { display: flex; justify-content: space-between; gap: .5rem; } .t-row > span:last-child, .t-item > span:last-child { flex-shrink: 0; white-space: nowrap; } .t-total { font-weight: 800; font-size: 1.05rem; } .t-sub { font-size: .82rem; color: var(--muted); }
 
@@ -555,5 +557,6 @@ button.inv-row:active { transform: scale(.995); }
   body * { visibility: hidden; }
   .ticket, .ticket * { visibility: visible; }
   .ticket { position: absolute; left: 0; top: 0; width: 80mm; max-width: none; border: 0; }
+  .ticket.w58 { width: 58mm; }
   .no-print { display: none !important; }
 }

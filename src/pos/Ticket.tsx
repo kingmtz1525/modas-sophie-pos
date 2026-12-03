@@ -23,6 +23,10 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   const [sending, setSending] = useState(false)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const [smsMsg, setSmsMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  // Ancho del papel de la impresora térmica (58 mm o 80 mm): se guarda en
+  // este teléfono para que el ticket quepa en el rollo de la impresora.
+  const [width, setWidthState] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
+  const setWidth = (w: '58' | '80') => { setWidthState(w); try { localStorage.setItem('msp.ticket-width', w) } catch { /* sin almacenamiento */ } }
 
   useEffect(() => {
     (async () => {
@@ -88,7 +92,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       {!sale ? !error && <p className="muted">Cargando ticket…</p> : (
         <div className="stack">
           <div className="alert alert-ok no-print">✔ Venta #{sale.ticket_no} guardada correctamente</div>
-          <div className="ticket">
+          <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`}>
             <div className="t-center"><strong>{business?.name}</strong><br />{branch?.name}{branch?.address ? <><br />{branch.address}</> : null}</div>
             <div className="t-line" />
             <div className="t-row"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
@@ -113,6 +117,9 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
           </div>
           <div className="row no-print">
             <Button variant="ghost" onClick={() => window.print()}>Imprimir</Button>
+            <span className="muted" style={{ alignSelf: 'center' }}>Papel:</span>
+            <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
+            <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>
             <Button onClick={onClose}>Listo</Button>
           </div>
           <div className="stack no-print">
