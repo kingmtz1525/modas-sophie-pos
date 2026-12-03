@@ -36,26 +36,21 @@ numeradas siguen siendo la fuente de verdad de cada cambio: no se edita
 
 ## Pendientes que no se resuelven con código (auditoría 2026-12-02)
 
-- **AUD-31 (offline):** la app no vende sin conexión, por diseño. Cuando no
-  hay internet aparece un banner y las ventas y operaciones quedan
-  desactivadas. No hay cola de ventas offline; implementarla es un cambio
-  grande y queda como decisión pendiente.
+- **AUD-31 (offline):** CERRADO el 2026-12-03 (ronda 4): la app ya vende sin conexión con snapshot del catálogo y cola de ventas que se sincroniza sola al volver el internet.
 - **AUD-34 (MFA):** verificado en el panel el 2026-12-02 — el segundo factor
   TOTP está activado para la cuenta del dueño. Sin acción pendiente.
-- **AUD-43 (respaldo):** probar restaurar un respaldo en un proyecto de
-  prueba de Supabase. No se puede probar en el proyecto real sin riesgo.
+- **AUD-43 (respaldo):** CERRADO el 2026-12-03: prueba de restauración en un proyecto de prueba aparte — las 11 cantidades coincidieron con producción y las funciones clave están; el proyecto de prueba ya se borró.
 - **AUD-52 (dueño por negocio):** hoy el dueño lo es de todos los negocios.
   Si se quiere un dueño distinto por negocio, es una decisión de producto
   que cambia permisos en toda la app.
 - **AUD-65 (registro):** verificado en el panel el 2026-12-02 — el registro
   de cuentas nuevas está desactivado (nadie puede crear una cuenta solo).
-- **AUD-68 (venta rápida):** el cajero puede poner cualquier precio en una
-  venta rápida, incluso $0.01. Es una decisión de negocio: si se quiere un
-  precio mínimo, hay que decirlo y se agrega.
+- **AUD-68 (venta rápida):** CERRADO el 2026-12-03 (ronda 4): precio mínimo de $5 en ventas rápidas, en la app y en el servidor (migración 0018).
 - **AUD-71 (PIN):** un atacante podría bloquear el PIN de alguien a
   propósito fallando muchas veces. El bloqueo es temporal y el dueño puede
   desbloquearlo; no hay forma de evitarlo sin quitar el bloqueo por
   intentos, que es lo que protege contra adivinar el PIN.
+- **AUD-76 (aprobación de diferencias de caja):** decidido por César el 2026-12-03 — sin aprobación del dueño, solo el aviso. El aviso ya existe: al cerrar caja con diferencia mayor a $500 la confirmación sale en rojo advirtiendo.
 
 ## Segunda auditoría (2026-12-02/03)
 
