@@ -24,7 +24,7 @@ Estado (diciembre 2026):
 - `0017_void_purchase_reverts_costs.sql` — aplicada el 2026-12-03: AUD-04, void_purchase revierte también los costos de variante al de la compra vigente más reciente (antes solo revertía el stock). Verificado: la definición de void_purchase contiene 'costs_reverted'. Compras en vivo: 0 (la app aún no se usa), costos de variante: 4.
 - `0018_min_price_quick_sale.sql` — aplicada y verificada el 2026-12-03: AUD-68, create_sale exige precio unitario mínimo de $5 en las líneas de venta rápida (artículos sin variante, precio escrito a mano). Verificado: la sobrecarga de 10 parámetros contiene el mensaje 'El precio mínimo de una venta rápida es $5' (la de 8 parámetros, que la app no usa, no lo tiene); ventas en vivo: 0.
 - `0019_error_reports.sql` — aplicada y verificada el 2026-12-03: AUD-61, tabla `error_reports` para el reporte remoto de errores (cada teléfono envía sus fallos con negocio, sucursal y empleado; solo el dueño puede verlos y borrarlos en Auditoría). Verificado: la tabla existe (1) y tiene las 3 políticas (error_reports_insert_auth, error_reports_select_owner, error_reports_delete_owner).
-- `0020_business_phone.sql` — pendiente de aplicar: agrega `phone` a `businesses` (771 755 39 67 para los dos negocios) para imprimirlo en el ticket; la política de cambios de 7 días va en el código, no en la base.
+- `0020_business_phone.sql` — aplicada y verificada el 2026-12-03: agrega `phone` a `businesses` (771 755 39 67 para los dos negocios) para imprimirlo en el ticket; la política de cambios de 7 días va en el código, no en la base. Verificado: los 2 negocios tienen phone = '771 755 39 67'.
 
 ## schema.sql (AUD-28)
 
