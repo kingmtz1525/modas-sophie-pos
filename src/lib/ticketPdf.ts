@@ -43,6 +43,7 @@ type Op =
   | { t: 'sep' }
   | { t: 'gap'; h: number }
   | { t: 'image'; data: string; w: number; h: number }
+  | { t: 'policy'; header: string; lines: string[] }
 
 /** Genera el PDF del ticket (mismo contenido que el ticket impreso) y lo
  *  devuelve como Blob listo para subir al almacenamiento. */
@@ -53,6 +54,10 @@ export const EXCHANGE_POLICY = [
   'Cambios: 7 días con el ticket (físico o digital).',
   'Mismo precio sin cargo; mayor valor paga solo la diferencia; menor valor sin reembolso en efectivo.',
 ]
+
+/** Título del recuadro de la política: va en negrita y con el color del
+ *  negocio para que el cliente no pase por alto las condiciones. */
+export const POLICY_HEADER = 'POLÍTICA DE CAMBIOS'
 
 const hexToRgb = (hex: string | null | undefined): [number, number, number] | null => {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').trim())
@@ -122,7 +127,10 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   if (d.change !== null && d.change > 0) ops.push({ t: 'row', left: 'Cambio', right: money(d.change) })
   if (d.credit > 0) ops.push({ t: 'row', left: 'A CRÉDITO (saldo)', right: money(d.credit), bold: true, color: 'accent' })
   ops.push({ t: 'sep' }, { t: 'text', text: '¡Gracias por su compra!', center: true, bold: true, color: 'accent' })
-  for (const line of EXCHANGE_POLICY) ops.push({ t: 'text', text: line, center: true })
+  // Pequeño hueco antes del recuadro: su borde superior no debe tocar el
+  // renglón de agradecimiento (el rectángulo arranca en la línea base).
+  ops.push({ t: 'gap', h: 6 })
+  ops.push({ t: 'policy', header: POLICY_HEADER, lines: EXCHANGE_POLICY })
 
   // Medir la altura con un documento provisional y crear el real con la
   // altura exacta, para que el PDF no salga con una página larga y vacía.
@@ -134,6 +142,13 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     if (op.t === 'gap') { height += op.h; continue }
     if (op.t === 'sep') { height += 9; continue }
     if (op.t === 'image') { height += op.h; continue }
+    if (op.t === 'policy') {
+      // Recuadro: relleno arriba/abajo + título + líneas de la política.
+      let h = 6 + lineH(11) + 3
+      for (const line of op.lines) h += (measure.splitTextToSize(line, usable) as string[]).length * lineH(FONT)
+      height += h + 6
+      continue
+    }
     if (op.t === 'row') { height += op.box ? lineH(FONT) + 8 : lineH(FONT); continue }
     measure.setFont('helvetica', op.bold ? 'bold' : 'normal')
     measure.setFontSize(op.size ?? FONT)
@@ -150,6 +165,36 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   let y = 12
   for (const op of ops) {
     if (op.t === 'gap') { y += op.h; continue }
+    if (op.t === 'policy') {
+      // Recuadro de la política: fondo clarito y borde con el color del
+      // negocio, título en negrita y las condiciones en texto normal.
+      let bh = 6 + lineH(11) + 3
+      for (const line of op.lines) bh += (doc.splitTextToSize(line, usable) as string[]).length * lineH(FONT)
+      bh += 6
+      if (accentTint) doc.setFillColor(accentTint[0], accentTint[1], accentTint[2])
+      if (accent) doc.setDrawColor(accent[0], accent[1], accent[2])
+      else doc.setDrawColor(120)
+      doc.rect(MARGIN, y, usable, bh, accentTint ? 'FD' : 'D')
+      y += 6
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(11)
+      setColor('accent')
+      y += lineH(11)
+      doc.text(op.header, PAGE_W / 2, y, { align: 'center' })
+      y += 3
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(FONT)
+      setColor(undefined)
+      for (const line of op.lines) {
+        const parts = doc.splitTextToSize(line, usable) as string[]
+        for (const part of parts) {
+          y += lineH(FONT)
+          doc.text(part, PAGE_W / 2, y, { align: 'center' })
+        }
+      }
+      y += 6
+      continue
+    }
     if (op.t === 'image') {
       doc.addImage(op.data, 'PNG', (PAGE_W - op.w) / 2, y, op.w, op.h)
       y += op.h

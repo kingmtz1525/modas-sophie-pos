@@ -571,6 +571,10 @@ button.inv-row:active { transform: scale(.995); }
 .t-totalbox .t-total { color: var(--t-accent, var(--accent)); }
 .t-thanks { color: var(--t-accent, var(--accent)); font-weight: 700; font-size: .9rem; }
 .t-delivery-head { color: var(--t-accent, var(--accent)); }
+/* Recuadro de la política de cambios: borde y fondo con el color del negocio
+   para que el cliente lo vea aunque lea el ticket por encima. */
+.t-policy { border: 1.5px solid var(--t-accent, var(--accent)); background: color-mix(in srgb, var(--t-accent, var(--accent)) 7%, #fff); border-radius: 10px; padding: .55rem .6rem; margin: .4rem 0; text-align: center; display: flex; flex-direction: column; gap: .15rem; }
+.t-policy-title { color: var(--t-accent, var(--accent)); font-weight: 800; font-size: .85rem; letter-spacing: .05em; }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
