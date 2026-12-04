@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { businessLogo, readableAccent, useLogos } from '../lib/theme'
-import { buildTicketPdf, EXCHANGE_POLICY, POLICY_HEADER, type TicketPdfData } from '../lib/ticketPdf'
+import { buildTicketPdf, EXCHANGE_POLICY, POLICY_HEADER, POLICY_LEAD, type TicketPdfData } from '../lib/ticketPdf'
 import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
@@ -173,7 +173,10 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             <div className="t-center t-sub t-thanks">¡Gracias por su compra!</div>
             <div className="t-policy">
               <div className="t-policy-title">{POLICY_HEADER}</div>
-              {EXCHANGE_POLICY.map((line) => <div key={line}>{line}</div>)}
+              <div className="t-policy-lead">{POLICY_LEAD}</div>
+              <div className="t-policy-rules">
+                {EXCHANGE_POLICY.map((line) => <div key={line}>{line}</div>)}
+              </div>
             </div>
             {delivery && (
               <>

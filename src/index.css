@@ -572,9 +572,12 @@ button.inv-row:active { transform: scale(.995); }
 .t-thanks { color: var(--t-accent, var(--accent)); font-weight: 700; font-size: .9rem; }
 .t-delivery-head { color: var(--t-accent, var(--accent)); }
 /* Recuadro de la política de cambios: borde y fondo con el color del negocio
-   para que el cliente lo vea aunque lea el ticket por encima. */
-.t-policy { border: 1.5px solid var(--t-accent, var(--accent)); background: color-mix(in srgb, var(--t-accent, var(--accent)) 7%, #fff); border-radius: 10px; padding: .55rem .6rem; margin: .4rem 0; text-align: center; display: flex; flex-direction: column; gap: .15rem; }
-.t-policy-title { color: var(--t-accent, var(--accent)); font-weight: 800; font-size: .85rem; letter-spacing: .05em; }
+   para que el cliente lo vea aunque lea el ticket por encima. Letra normal
+   (no monoespaciada) con aire entre renglones para que no se amontone. */
+.t-policy { font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; border: 2px solid var(--t-accent, var(--accent)); background: color-mix(in srgb, var(--t-accent, var(--accent)) 8%, #fff); border-radius: 12px; padding: .8rem .85rem; margin: .5rem 0; text-align: center; display: flex; flex-direction: column; gap: .45rem; line-height: 1.5; font-size: .9rem; }
+.t-policy-title { color: var(--t-accent, var(--accent)); font-weight: 800; font-size: 1rem; letter-spacing: .05em; }
+.t-policy-lead { font-weight: 800; }
+.t-policy-rules { display: flex; flex-direction: column; gap: .4rem; margin-top: .2rem; }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }

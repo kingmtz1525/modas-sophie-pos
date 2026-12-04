@@ -7,7 +7,7 @@
 // baratas) NO se pueden conectar por este camino: para esas está RawBT.
 
 import { money } from './money'
-import { EXCHANGE_POLICY, POLICY_HEADER, type TicketPdfData } from './ticketPdf'
+import { EXCHANGE_POLICY, POLICY_HEADER, POLICY_LEAD, type TicketPdfData } from './ticketPdf'
 import { withTimeout } from './timeout'
 
 // Servicios GATT que usan las impresoras térmicas BLE conocidas:
@@ -167,8 +167,12 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth, delivery 
   addText('¡Gracias por su compra!', { center: true })
   // La política va enmarcada entre líneas y con título en negrita para que
   // no pase desapercibida en el papel (la térmica no imprime a color).
+  // El plazo va en negrita en su propio renglón y hay un renglón en blanco
+  // antes de las condiciones para que no se amontonen.
   out.push(sep)
-  addText(POLICY_HEADER, { center: true, bold: true })
+  addText(POLICY_HEADER, { center: true, bold: true, big: true })
+  addText(POLICY_LEAD, { center: true, bold: true })
+  out.push({ text: '' })
   for (const line of EXCHANGE_POLICY) addText(line, { center: true })
   out.push(sep)
   if (delivery) {

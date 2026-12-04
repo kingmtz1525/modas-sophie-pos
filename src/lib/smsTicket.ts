@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { money } from './money'
-import { EXCHANGE_POLICY, POLICY_HEADER } from './ticketPdf'
+import { EXCHANGE_POLICY, POLICY_HEADER, POLICY_LEAD } from './ticketPdf'
 import type { TicketPdfData } from './ticketPdf'
 
 /** Normaliza un celular mexicano a formato internacional (+52…).
@@ -37,6 +37,7 @@ export function smsTicketTextFull(d: TicketPdfData): string {
   if (d.credit > 0) lines.push(`A crédito (saldo): ${money(d.credit)}`)
   lines.push('¡Gracias por su compra!')
   lines.push(POLICY_HEADER)
+  lines.push(POLICY_LEAD)
   lines.push(...EXCHANGE_POLICY)
   return lines.join('\n')
 }

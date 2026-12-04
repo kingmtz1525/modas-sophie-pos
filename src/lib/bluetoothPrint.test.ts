@@ -65,8 +65,9 @@ describe('buildTicketLines', () => {
     expect(texts.some((t) => t.includes('Tel. 771 755 39 67'))).toBe(true)
     expect(texts.some((t) => t.includes('TOTAL') && t.includes('$579.50'))).toBe(true)
     expect(texts.some((t) => t.includes('Cambio') && t.includes('$20.50'))).toBe(true)
-    expect(texts.some((t) => t.includes('Cambios') && t.includes('7 días'))).toBe(true)
-    expect(texts.some((t) => t.includes('sin reembolso'))).toBe(true)
+    expect(texts.some((t) => t.includes('POLÍTICA DE CAMBIOS'))).toBe(true)
+    expect(texts.some((t) => t.includes('7 días'))).toBe(true)
+    expect(texts.some((t) => t.includes('reembolso'))).toBe(true)
   })
 })
 

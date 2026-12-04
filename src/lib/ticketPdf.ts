@@ -43,21 +43,29 @@ type Op =
   | { t: 'sep' }
   | { t: 'gap'; h: number }
   | { t: 'image'; data: string; w: number; h: number }
-  | { t: 'policy'; header: string; lines: string[] }
+  | { t: 'policy'; header: string; lead: string; lines: string[] }
 
 /** Genera el PDF del ticket (mismo contenido que el ticket impreso) y lo
  *  devuelve como Blob listo para subir al almacenamiento. */
-/** Política de cambios impresa al pie del ticket (dato de César 2026-12-03:
- *  7 días presentando el ticket físico o el digital; la regla de precios es
- *  la que la app ya aplica en los cambios). */
-export const EXCHANGE_POLICY = [
-  'Cambios: 7 días con el ticket (físico o digital).',
-  'Mismo precio sin cargo; mayor valor paga solo la diferencia; menor valor sin reembolso en efectivo.',
-]
 
 /** Título del recuadro de la política: va en negrita y con el color del
  *  negocio para que el cliente no pase por alto las condiciones. */
 export const POLICY_HEADER = 'POLÍTICA DE CAMBIOS'
+
+/** Primera línea de la política (en negrita y sola en su renglón): el plazo.
+ *  Es corta a propósito para que quepa en un solo renglón a 80 mm. */
+export const POLICY_LEAD = 'Tienes 7 días para cambiarlo.'
+
+/** Condiciones de cambio, una por renglón: el ticket y las tres reglas de
+ *  precio (texto de César 2026-12-04, con las palabras ajustadas para que
+ *  se lea formal: mismo precio sin cargo; mayor valor paga solo la
+ *  diferencia; menor valor sin reembolso en efectivo). */
+export const EXCHANGE_POLICY = [
+  'Trae tu ticket físico o digital.',
+  'Mismo precio: sin cargo.',
+  'Mayor valor: pagas solo la diferencia.',
+  'Menor valor: no hay reembolso en efectivo.',
+]
 
 const hexToRgb = (hex: string | null | undefined): [number, number, number] | null => {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').trim())
@@ -130,25 +138,33 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   // Pequeño hueco antes del recuadro: su borde superior no debe tocar el
   // renglón de agradecimiento (el rectángulo arranca en la línea base).
   ops.push({ t: 'gap', h: 6 })
-  ops.push({ t: 'policy', header: POLICY_HEADER, lines: EXCHANGE_POLICY })
+  ops.push({ t: 'policy', header: POLICY_HEADER, lead: POLICY_LEAD, lines: EXCHANGE_POLICY })
 
   // Medir la altura con un documento provisional y crear el real con la
   // altura exacta, para que el PDF no salga con una página larga y vacía.
   const measure = new jsPDF({ unit: 'pt', format: [PAGE_W, 1200], orientation: 'portrait' })
   const usable = PAGE_W - MARGIN * 2
   const lineH = (size: number) => size * 1.35
+  /** Alto del recuadro de la política: rellenos, título, plazo en negrita y
+   *  cada condición en su renglón con aire entre renglones. La misma
+   *  fórmula se usa al medir y al dibujar, para que el rectángulo no
+   *  corte ni sobre texto. */
+  const policyBoxHeight = (pdf: { splitTextToSize: (t: string, w: number) => string[] }, lead: string, lines: string[]) => {
+    let h = 9 + lineH(11) + 5
+    h += (pdf.splitTextToSize(lead, usable) as string[]).length * lineH(11)
+    h += 5
+    for (const line of lines) {
+      h += (pdf.splitTextToSize(line, usable) as string[]).length * lineH(FONT)
+      h += 4
+    }
+    return h + 9 - 4
+  }
   let height = 12
   for (const op of ops) {
     if (op.t === 'gap') { height += op.h; continue }
     if (op.t === 'sep') { height += 9; continue }
     if (op.t === 'image') { height += op.h; continue }
-    if (op.t === 'policy') {
-      // Recuadro: relleno arriba/abajo + título + líneas de la política.
-      let h = 6 + lineH(11) + 3
-      for (const line of op.lines) h += (measure.splitTextToSize(line, usable) as string[]).length * lineH(FONT)
-      height += h + 6
-      continue
-    }
+    if (op.t === 'policy') { height += policyBoxHeight(measure, op.lead, op.lines); continue }
     if (op.t === 'row') { height += op.box ? lineH(FONT) + 8 : lineH(FONT); continue }
     measure.setFont('helvetica', op.bold ? 'bold' : 'normal')
     measure.setFontSize(op.size ?? FONT)
@@ -167,32 +183,40 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     if (op.t === 'gap') { y += op.h; continue }
     if (op.t === 'policy') {
       // Recuadro de la política: fondo clarito y borde con el color del
-      // negocio, título en negrita y las condiciones en texto normal.
-      let bh = 6 + lineH(11) + 3
-      for (const line of op.lines) bh += (doc.splitTextToSize(line, usable) as string[]).length * lineH(FONT)
-      bh += 6
+      // negocio, título en negrita, el plazo en negrita en su propio
+      // renglón y cada condición separada de la siguiente.
+      const bh = policyBoxHeight(doc, op.lead, op.lines)
       if (accentTint) doc.setFillColor(accentTint[0], accentTint[1], accentTint[2])
       if (accent) doc.setDrawColor(accent[0], accent[1], accent[2])
       else doc.setDrawColor(120)
       doc.rect(MARGIN, y, usable, bh, accentTint ? 'FD' : 'D')
-      y += 6
+      y += 9
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(11)
       setColor('accent')
       y += lineH(11)
       doc.text(op.header, PAGE_W / 2, y, { align: 'center' })
-      y += 3
+      y += 5
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(11)
+      setColor(undefined)
+      const leadParts = doc.splitTextToSize(op.lead, usable) as string[]
+      for (const part of leadParts) {
+        y += lineH(11)
+        doc.text(part, PAGE_W / 2, y, { align: 'center' })
+      }
+      y += 5
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(FONT)
-      setColor(undefined)
-      for (const line of op.lines) {
+      for (const [i, line] of op.lines.entries()) {
         const parts = doc.splitTextToSize(line, usable) as string[]
         for (const part of parts) {
           y += lineH(FONT)
           doc.text(part, PAGE_W / 2, y, { align: 'center' })
         }
+        if (i < op.lines.length - 1) y += 4
       }
-      y += 6
+      y += 9
       continue
     }
     if (op.t === 'image') {
