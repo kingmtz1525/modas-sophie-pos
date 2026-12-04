@@ -969,99 +969,99 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
 CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb, p_payments jsonb, p_customer uuid DEFAULT NULL::uuid, p_discount numeric DEFAULT 0, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid, p_received numeric DEFAULT NULL::numeric, p_change numeric DEFAULT NULL::numeric) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
-    AS $$
+    AS $_$
     declare
       v_uid uuid := (select auth.uid());
-        v_biz uuid; s public.cash_sessions%rowtype; v_sale uuid; v_existing uuid;
-          v_item jsonb; v_pay jsonb; v_lines jsonb := '[]'::jsonb; v_line jsonb;
-            v_variant uuid; v_qty integer; v_price numeric; v_idisc numeric; v_desc text; v_cost numeric; v_known boolean;
-              v_gross numeric := 0; v_item_disc numeric := 0; v_lt numeric; v_discount numeric; v_total numeric;
-                v_paid numeric := 0; v_credit numeric; v_quick integer := 0; v_cnt integer;
-                  v_ticket integer; v_item_id uuid; v_can_discount boolean; v_method uuid; v_amt numeric;
-                    v_global numeric := coalesce(p_discount, 0);
-                    begin
-                      if v_uid is null or not private.has_branch_access(p_branch) then
-                          raise exception 'Operación no permitida' using errcode = '42501';
-                            end if;
-                              select business_id into v_biz from public.branches where id = p_branch and is_active;
-                                if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                  if p_key is not null then
-                                      perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
-                                          select id into v_existing from public.sales where cashier_id = v_uid and idempotency_key = p_key;
-                                              if found then return v_existing; end if;
-                                                end if;
-                                                  select * into s from public.cash_sessions where id = p_session for update;
-                                                    if not found or s.branch_id <> p_branch or s.cashier_id <> v_uid or s.status <> 'open' then
-                                                        raise exception 'Caja no disponible';
-                                                          end if;
-                                                            if p_items is null or jsonb_typeof(p_items) <> 'array' then raise exception 'Artículos no válidos'; end if;
-                                                              v_cnt := jsonb_array_length(p_items);
-                                                                if v_cnt < 1 or v_cnt > 100 then raise exception 'La venta debe tener entre 1 y 100 artículos'; end if;
-                                                                  if p_payments is null then p_payments := '[]'; end if;
-                                                                    if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
-                                                                      if v_global < 0 then raise exception 'Descuento no válido'; end if;
-                                                                        if p_received is not null and (p_received < 0 or p_received > 100000000) then raise exception 'Efectivo recibido no válido'; end if;
-                                                                          if p_change is not null and (p_change < 0 or p_change > 100000000) then raise exception 'Cambio no válido'; end if;
-                                                                            v_can_discount := private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = p_branch and a.is_active and a.can_discount);
-                                                                              for v_item in select * from jsonb_array_elements(p_items) loop
-                                                                                  v_qty := (v_item->>'quantity')::integer;
-                                                                                      if v_qty is null or v_qty < 1 or v_qty > 10000 then raise exception 'Cantidad no válida'; end if;
-                                                                                          v_idisc := coalesce((v_item->>'discount')::numeric, 0);
-                                                                                              if v_idisc < 0 then raise exception 'Descuento no válido'; end if;
-                                                                                                  if v_idisc > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
-                                                                                                      v_variant := nullif(v_item->>'variant_id', '')::uuid;
-                                                                                                          if v_variant is not null then
-                                                                                                                select v.sale_price, left(p.name || case when v.size <> '' then ' ' || v.size else '' end || case when v.color <> '' then ' ' || v.color else '' end, 200) into v_price, v_desc from public.product_variants v join public.products p on p.id = v.product_id where v.id = v_variant and v.business_id = v_biz and v.is_active and p.is_active;
-                                                                                                                      if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                            select c.cost_price, true into v_cost, v_known from public.variant_costs c where c.variant_id = v_variant and c.business_id = v_biz;
-                                                                                                                                  if not found then v_cost := 0; v_known := false; end if;
-                                                                                                                                      else
-                                                                                                                                            v_price := (v_item->>'unit_price')::numeric;
-                                                                                                                                                  if v_price is null or v_price < 0 or v_price > 100000000 then raise exception 'Precio no válido'; end if;
-                                                                                                                                                        v_desc := left(coalesce(nullif(trim(v_item->>'description'), ''), 'Venta rápida'), 200);
-                                                                                                                                                              v_cost := 0; v_known := false; v_quick := v_quick + 1;
-                                                                                                                                                                  end if;
-                                                                                                                                                                      v_lt := round(v_qty * v_price - v_idisc, 2);
-                                                                                                                                                                          if v_lt < 0 then raise exception 'Descuento mayor al importe'; end if;
-                                                                                                                                                                              v_gross := v_gross + round(v_qty * v_price, 2);
-                                                                                                                                                                                  v_item_disc := v_item_disc + v_idisc;
-                                                                                                                                                                                      v_lines := v_lines || jsonb_build_object('variant_id', v_variant, 'description', v_desc, 'quantity', v_qty, 'unit_price', v_price, 'discount', v_idisc, 'line_total', v_lt, 'unit_cost', v_cost, 'cost_known', v_known);
-                                                                                                                                                                                        end loop;
-                                                                                                                                                                                          if v_global > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
-                                                                                                                                                                                            if v_global > v_gross - v_item_disc then raise exception 'Descuento mayor al importe'; end if;
-                                                                                                                                                                                              v_discount := v_item_disc + v_global;
-                                                                                                                                                                                                v_total := v_gross - v_discount;
-                                                                                                                                                                                                  if v_total <= 0 then raise exception 'El total debe ser mayor a cero'; end if;
-                                                                                                                                                                                                    for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                                                                                        v_amt := (v_pay->>'amount')::numeric;
-                                                                                                                                                                                                            if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
-                                                                                                                                                                                                                if not exists (select 1 from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then raise exception 'Método no válido'; end if;
-                                                                                                                                                                                                                    v_paid := v_paid + round(v_amt, 2);
-                                                                                                                                                                                                                      end loop;
-                                                                                                                                                                                                                        if v_paid > v_total then raise exception 'El pago excede el total'; end if;
-                                                                                                                                                                                                                          v_credit := v_total - v_paid;
-                                                                                                                                                                                                                            if p_customer is not null or v_credit > 0 then
-                                                                                                                                                                                                                                if p_customer is null or not exists (select 1 from public.customers c where c.id = p_customer and c.branch_id = p_branch and c.is_active) then raise exception 'Cliente no válido para esta venta'; end if;
-                                                                                                                                                                                                                                  end if;
-                                                                                                                                                                                                                                    insert into public.branch_counters (branch_id, last_ticket) values (p_branch, 1) on conflict (branch_id) do update set last_ticket = public.branch_counters.last_ticket + 1 returning last_ticket into v_ticket;
-                                                                                                                                                                                                                                      insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind, subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key, received_amount, change_amount) values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket, case when v_quick = v_cnt then 'quick' else 'normal' end, v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key, case when p_received is null then null else round(p_received, 2) end, case when p_change is null then null else round(p_change, 2) end) returning id into v_sale;
-                                                                                                                                                                                                                                        for v_line in select * from jsonb_array_elements(v_lines) loop
-                                                                                                                                                                                                                                            insert into public.sale_items (sale_id, business_id, branch_id, variant_id, description, quantity, unit_price, discount, line_total) values (v_sale, v_biz, p_branch, nullif(v_line->>'variant_id', '')::uuid, v_line->>'description', (v_line->>'quantity')::integer, (v_line->>'unit_price')::numeric, (v_line->>'discount')::numeric, (v_line->>'line_total')::numeric) returning id into v_item_id;
-                                                                                                                                                                                                                                                insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known) values (v_item_id, v_biz, (v_line->>'unit_cost')::numeric, (v_line->>'cost_known')::boolean);
-                                                                                                                                                                                                                                                    if nullif(v_line->>'variant_id', '') is not null then
-                                                                                                                                                                                                                                                          perform private.apply_stock_movement(p_branch, (v_line->>'variant_id')::uuid, -((v_line->>'quantity')::integer), 'sale_out', 'Venta #' || v_ticket, null, v_uid, null);
-                                                                                                                                                                                                                                                              end if;
-                                                                                                                                                                                                                                                                end loop;
-                                                                                                                                                                                                                                                                  for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                                                                                                                                                      insert into public.sale_payments (sale_id, business_id, branch_id, payment_method_id, amount) values (v_sale, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
-                                                                                                                                                                                                                                                                        end loop;
-                                                                                                                                                                                                                                                                          if v_credit > 0 then
-                                                                                                                                                                                                                                                                              insert into public.credits (sale_id, business_id, branch_id, customer_id, original_amount, balance) values (v_sale, v_biz, p_branch, p_customer, v_credit, v_credit);
-                                                                                                                                                                                                                                                                                end if;
-                                                                                                                                                                                                                                                                                  perform private.audit('sale', 'sales', v_sale, v_biz, p_branch, jsonb_build_object('ticket', v_ticket, 'total', v_total, 'paid', v_paid, 'credit', v_credit, 'customer_id', p_customer, 'session_id', p_session, 'received', p_received, 'change', p_change));
-                                                                                                                                                                                                                                                                                    return v_sale;
-                                                                                                                                                                                                                                                                                    end;
-                                                                                                                                                                                                                                                                                    $$;
+      v_biz uuid; s public.cash_sessions%rowtype; v_sale uuid; v_existing uuid;
+      v_item jsonb; v_pay jsonb; v_lines jsonb := '[]'::jsonb; v_line jsonb;
+      v_variant uuid; v_qty integer; v_price numeric; v_idisc numeric; v_desc text; v_cost numeric; v_known boolean;
+      v_gross numeric := 0; v_item_disc numeric := 0; v_lt numeric; v_discount numeric; v_total numeric;
+      v_paid numeric := 0; v_credit numeric; v_quick integer := 0; v_cnt integer;
+      v_ticket integer; v_item_id uuid; v_can_discount boolean; v_method uuid; v_amt numeric;
+      v_global numeric := coalesce(p_discount, 0);
+    begin
+      if v_uid is null or not private.has_branch_access(p_branch) then
+        raise exception 'Operación no permitida' using errcode = '42501';
+      end if;
+      select business_id into v_biz from public.branches where id = p_branch and is_active;
+      if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+      if p_key is not null then
+        perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+        select id into v_existing from public.sales where cashier_id = v_uid and idempotency_key = p_key;
+        if found then return v_existing; end if;
+      end if;
+      select * into s from public.cash_sessions where id = p_session for update;
+      if not found or s.branch_id <> p_branch or s.cashier_id <> v_uid or s.status <> 'open' then
+        raise exception 'Caja no disponible';
+      end if;
+      if p_items is null or jsonb_typeof(p_items) <> 'array' then raise exception 'Artículos no válidos'; end if;
+      v_cnt := jsonb_array_length(p_items);
+      if v_cnt < 1 or v_cnt > 100 then raise exception 'La venta debe tener entre 1 y 100 artículos'; end if;
+      if p_payments is null then p_payments := '[]'; end if;
+      if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
+      if v_global < 0 then raise exception 'Descuento no válido'; end if;
+      if p_received is not null and (p_received < 0 or p_received > 100000000) then raise exception 'Efectivo recibido no válido'; end if;
+      if p_change is not null and (p_change < 0 or p_change > 100000000) then raise exception 'Cambio no válido'; end if;
+      v_can_discount := private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = p_branch and a.is_active and a.can_discount);
+      for v_item in select * from jsonb_array_elements(p_items) loop
+        v_qty := (v_item->>'quantity')::integer;
+        if v_qty is null or v_qty < 1 or v_qty > 10000 then raise exception 'Cantidad no válida'; end if;
+        v_idisc := coalesce((v_item->>'discount')::numeric, 0);
+        if v_idisc < 0 then raise exception 'Descuento no válido'; end if;
+        if v_idisc > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
+        v_variant := nullif(v_item->>'variant_id', '')::uuid;
+        if v_variant is not null then
+          select v.sale_price, left(p.name || case when v.size <> '' then ' ' || v.size else '' end || case when v.color <> '' then ' ' || v.color else '' end, 200) into v_price, v_desc from public.product_variants v join public.products p on p.id = v.product_id where v.id = v_variant and v.business_id = v_biz and v.is_active and p.is_active;
+          if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+          select c.cost_price, true into v_cost, v_known from public.variant_costs c where c.variant_id = v_variant and c.business_id = v_biz;
+          if not found then v_cost := 0; v_known := false; end if;
+        else
+          v_price := (v_item->>'unit_price')::numeric;
+          if v_price is null or v_price < 5 or v_price > 100000000 then raise exception 'El precio mínimo de una venta rápida es $5'; end if;
+          v_desc := left(coalesce(nullif(trim(v_item->>'description'), ''), 'Venta rápida'), 200);
+          v_cost := 0; v_known := false; v_quick := v_quick + 1;
+        end if;
+        v_lt := round(v_qty * v_price - v_idisc, 2);
+        if v_lt < 0 then raise exception 'Descuento mayor al importe'; end if;
+        v_gross := v_gross + round(v_qty * v_price, 2);
+        v_item_disc := v_item_disc + v_idisc;
+        v_lines := v_lines || jsonb_build_object('variant_id', v_variant, 'description', v_desc, 'quantity', v_qty, 'unit_price', v_price, 'discount', v_idisc, 'line_total', v_lt, 'unit_cost', v_cost, 'cost_known', v_known);
+      end loop;
+      if v_global > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
+      if v_global > v_gross - v_item_disc then raise exception 'Descuento mayor al importe'; end if;
+      v_discount := v_item_disc + v_global;
+      v_total := v_gross - v_discount;
+      if v_total <= 0 then raise exception 'El total debe ser mayor a cero'; end if;
+      for v_pay in select * from jsonb_array_elements(p_payments) loop
+        v_amt := (v_pay->>'amount')::numeric;
+        if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
+        if not exists (select 1 from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then raise exception 'Método no válido'; end if;
+        v_paid := v_paid + round(v_amt, 2);
+      end loop;
+      if v_paid > v_total then raise exception 'El pago excede el total'; end if;
+      v_credit := v_total - v_paid;
+      if p_customer is not null or v_credit > 0 then
+        if p_customer is null or not exists (select 1 from public.customers c where c.id = p_customer and c.branch_id = p_branch and c.is_active) then raise exception 'Cliente no válido para esta venta'; end if;
+      end if;
+      insert into public.branch_counters (branch_id, last_ticket) values (p_branch, 1) on conflict (branch_id) do update set last_ticket = public.branch_counters.last_ticket + 1 returning last_ticket into v_ticket;
+      insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind, subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key, received_amount, change_amount) values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket, case when v_quick = v_cnt then 'quick' else 'normal' end, v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key, case when p_received is null then null else round(p_received, 2) end, case when p_change is null then null else round(p_change, 2) end) returning id into v_sale;
+      for v_line in select * from jsonb_array_elements(v_lines) loop
+        insert into public.sale_items (sale_id, business_id, branch_id, variant_id, description, quantity, unit_price, discount, line_total) values (v_sale, v_biz, p_branch, nullif(v_line->>'variant_id', '')::uuid, v_line->>'description', (v_line->>'quantity')::integer, (v_line->>'unit_price')::numeric, (v_line->>'discount')::numeric, (v_line->>'line_total')::numeric) returning id into v_item_id;
+        insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known) values (v_item_id, v_biz, (v_line->>'unit_cost')::numeric, (v_line->>'cost_known')::boolean);
+        if nullif(v_line->>'variant_id', '') is not null then
+          perform private.apply_stock_movement(p_branch, (v_line->>'variant_id')::uuid, -((v_line->>'quantity')::integer), 'sale_out', 'Venta #' || v_ticket, null, v_uid, null);
+        end if;
+      end loop;
+      for v_pay in select * from jsonb_array_elements(p_payments) loop
+        insert into public.sale_payments (sale_id, business_id, branch_id, payment_method_id, amount) values (v_sale, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
+      end loop;
+      if v_credit > 0 then
+        insert into public.credits (sale_id, business_id, branch_id, customer_id, original_amount, balance) values (v_sale, v_biz, p_branch, p_customer, v_credit, v_credit);
+      end if;
+      perform private.audit('sale', 'sales', v_sale, v_biz, p_branch, jsonb_build_object('ticket', v_ticket, 'total', v_total, 'paid', v_paid, 'credit', v_credit, 'customer_id', p_customer, 'session_id', p_session, 'received', p_received, 'change', p_change));
+      return v_sale;
+    end;
+    $_$;
 
 
 --
@@ -1161,17 +1161,14 @@ begin
   if exists (select 1 from public.purchase_items where variant_id = any(v_ids) and business_id = p_business) then
     raise exception 'Este producto ya tiene compras registradas y no se puede eliminar. Desactívalo para que ya no se venda.';
   end if;
-  if exists (select 1 from public.inventory_movements where variant_id = any(v_ids) and business_id = p_business
-             and movement_type <> 'initial') then
-    raise exception 'Este producto ya tiene movimientos de inventario y no se puede eliminar. Desactívalo para que ya no se venda.';
-  end if;
   if exists (select 1 from public.inventory_transfers where variant_id = any(v_ids) and business_id = p_business) then
     raise exception 'Este producto ya tiene traspasos registrados y no se puede eliminar. Desactívalo para que ya no se venda.';
   end if;
+  -- Migración 0021: los movimientos de inventario ya no bloquean la eliminación.
+  -- Solo los bloquean las ventas, los cambios, las compras y los traspasos.
+  -- Los movimientos (alta inicial, ajustes de stock) se borran con el producto.
   delete from public.variant_costs where variant_id = any(v_ids) and business_id = p_business;
   delete from public.stock_levels where variant_id = any(v_ids) and business_id = p_business;
-  -- A esta altura solo pueden existir movimientos 'initial': se borran para que
-  -- la FK RESTRICT de inventory_movements no impida borrar las variantes.
   delete from public.inventory_movements where variant_id = any(v_ids) and business_id = p_business;
   delete from public.product_variants where product_id = p_product and business_id = p_business;
   delete from public.products where id = p_product and business_id = p_business;
@@ -1210,20 +1207,28 @@ CREATE FUNCTION public.delete_variant(p_business uuid, p_variant uuid) RETURNS v
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-                                                                                                                                                                                                                                                                                                                                                  declare
-                                                                                                                                                                                                                                                                                                                                                    v_uid uuid := (select auth.uid()); v_sku text;
-                                                                                                                                                                                                                                                                                                                                                    begin
-                                                                                                                                                                                                                                                                                                                                                      if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                                                                        select sku into v_sku from public.product_variants where id = p_variant and business_id = p_business;
-                                                                                                                                                                                                                                                                                                                                                          if v_sku is null then raise exception 'Variante no encontrada'; end if;
-                                                                                                                                                                                                                                                                                                                                                            if exists (select 1 from public.sale_items where variant_id = p_variant) or exists (select 1 from public.purchase_items where variant_id = p_variant) or exists (select 1 from public.inventory_movements where variant_id = p_variant and movement_type <> 'initial') or exists (select 1 from public.inventory_transfers where variant_id = p_variant) or exists (select 1 from public.sale_exchanges where new_variant_id = p_variant or original_variant_id = p_variant) then raise exception 'La variante tiene historial (ventas, compras, movimientos o cambios) y solo se puede desactivar'; end if;
-                                                                                                                                                                                                                                                                                                                                                              delete from public.variant_costs where variant_id = p_variant;
-                                                                                                                                                                                                                                                                                                                                                                delete from public.stock_levels where variant_id = p_variant;
-                                                                                                                                                                                                                                                                                                                                                                  delete from public.inventory_movements where variant_id = p_variant;
-                                                                                                                                                                                                                                                                                                                                                                    delete from public.product_variants where id = p_variant;
-                                                                                                                                                                                                                                                                                                                                                                      perform private.audit('delete', 'product_variants', p_variant, p_business, null, jsonb_build_object('sku', v_sku));
-                                                                                                                                                                                                                                                                                                                                                                      end;
-                                                                                                                                                                                                                                                                                                                                                                      $$;
+declare
+  v_uid uuid := (select auth.uid()); v_sku text;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  select sku into v_sku from public.product_variants where id = p_variant and business_id = p_business;
+  if v_sku is null then raise exception 'Variante no encontrada'; end if;
+  -- Migración 0021: los movimientos de inventario ya no bloquean la eliminación
+  -- de la variante; solo las ventas, las compras, los traspasos y los cambios.
+  if exists (select 1 from public.sale_items where variant_id = p_variant)
+     or exists (select 1 from public.purchase_items where variant_id = p_variant)
+     or exists (select 1 from public.inventory_transfers where variant_id = p_variant)
+     or exists (select 1 from public.sale_exchanges where new_variant_id = p_variant or original_variant_id = p_variant) then
+    raise exception 'La variante tiene ventas, compras, traspasos o cambios y solo se puede desactivar';
+  end if;
+  delete from public.variant_costs where variant_id = p_variant;
+  delete from public.stock_levels where variant_id = p_variant;
+  delete from public.inventory_movements where variant_id = p_variant;
+  delete from public.product_variants where id = p_variant;
+  perform private.audit('delete', 'product_variants', p_variant, p_business, null,
+    jsonb_build_object('sku', v_sku));
+end;
+$$;
 
 
 --
@@ -1865,22 +1870,45 @@ CREATE FUNCTION public.void_purchase(p_purchase uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-    declare
-      v_uid uuid := (select auth.uid());
-        p public.purchases%rowtype;
-          it record;
-          begin
-            if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-              select * into p from public.purchases where id = p_purchase for update;
-                if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                  if p.status = 'voided' then raise exception 'La compra ya está anulada'; end if;
-                    for it in select * from public.purchase_items where purchase_id = p_purchase order by variant_id loop
-                        perform private.apply_stock_movement(p.branch_id, it.variant_id, -it.quantity, 'adjustment', left('Anulación de compra ' || coalesce(nullif(p.invoice_ref, ''), '#') || p.id::text, 300), null, v_uid, null);
-                          end loop;
-                            update public.purchases set status = 'voided' where id = p_purchase;
-                              perform private.audit('void_purchase', 'purchases', p_purchase, p.business_id, p.branch_id, jsonb_build_object('total', p.total, 'ref', p.invoice_ref, 'supplier_id', p.supplier_id));
-                              end;
-                              $$;
+declare
+  v_uid uuid := (select auth.uid());
+  p public.purchases%rowtype;
+  it record;
+  v_prev numeric;
+  v_reverted jsonb := '[]'::jsonb;
+  v_kept jsonb := '[]'::jsonb;
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  select * into p from public.purchases where id = p_purchase for update;
+  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if p.status = 'voided' then raise exception 'La compra ya está anulada'; end if;
+  for it in select * from public.purchase_items where purchase_id = p_purchase order by variant_id loop
+    perform private.apply_stock_movement(p.branch_id, it.variant_id, -it.quantity, 'adjustment',
+      left('Anulación de compra ' || coalesce(nullif(p.invoice_ref, ''), '#' || p.id::text), 300), null, v_uid, null);
+    select pi.unit_cost into v_prev
+      from public.purchase_items pi
+      join public.purchases pu on pu.id = pi.purchase_id
+      where pi.variant_id = it.variant_id
+        and pi.purchase_id <> p_purchase
+        and pu.status = 'completed'
+      order by pu.created_at desc, pu.id desc
+      limit 1;
+    if found then
+      update public.variant_costs set cost_price = v_prev, updated_at = now(), updated_by = v_uid
+        where variant_id = it.variant_id;
+      if found then
+        v_reverted := v_reverted || jsonb_build_object('variant_id', it.variant_id, 'cost', v_prev);
+      end if;
+    else
+      v_kept := v_kept || jsonb_build_object('variant_id', it.variant_id, 'cost', it.unit_cost);
+    end if;
+  end loop;
+  update public.purchases set status = 'voided' where id = p_purchase;
+  perform private.audit('void_purchase', 'purchases', p_purchase, p.business_id, p.branch_id,
+    jsonb_build_object('total', p.total, 'ref', p.invoice_ref, 'supplier_id', p.supplier_id,
+      'costs_reverted', v_reverted, 'costs_kept', v_kept));
+end;
+$$;
 
 
 SET default_tablespace = '';
@@ -1975,6 +2003,7 @@ CREATE TABLE public.businesses (
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     allow_exchanges boolean DEFAULT false NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
     CONSTRAINT businesses_accent_color_check CHECK ((accent_color ~ '^#[0-9a-fA-F]{6}$'::text)),
     CONSTRAINT businesses_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 80))),
     CONSTRAINT businesses_slug_check CHECK ((slug ~ '^[a-z0-9-]+$'::text))
@@ -2132,6 +2161,23 @@ CREATE TABLE public.employee_pins (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_by uuid,
     disabled boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: error_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.error_reports (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    business_id uuid,
+    branch_id uuid,
+    user_id uuid,
+    message text NOT NULL,
+    stack text,
+    url text,
+    source text
 );
 
 
@@ -2837,6 +2883,14 @@ ALTER TABLE ONLY public.employee_devices
 
 ALTER TABLE ONLY public.employee_pins
     ADD CONSTRAINT employee_pins_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: error_reports error_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_reports
+    ADD CONSTRAINT error_reports_pkey PRIMARY KEY (id);
 
 
 --
@@ -4147,6 +4201,30 @@ ALTER TABLE ONLY public.employee_pins
 
 
 --
+-- Name: error_reports error_reports_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_reports
+    ADD CONSTRAINT error_reports_branch_id_fkey FOREIGN KEY (branch_id) REFERENCES public.branches(id);
+
+
+--
+-- Name: error_reports error_reports_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_reports
+    ADD CONSTRAINT error_reports_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id);
+
+
+--
+-- Name: error_reports error_reports_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.error_reports
+    ADD CONSTRAINT error_reports_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
 -- Name: exchange_costs exchange_costs_exchange_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4787,6 +4865,33 @@ ALTER TABLE public.employee_devices ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.employee_pins ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: error_reports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.error_reports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: error_reports error_reports_delete_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY error_reports_delete_owner ON public.error_reports FOR DELETE TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: error_reports error_reports_insert_auth; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY error_reports_insert_auth ON public.error_reports FOR INSERT TO authenticated WITH CHECK (((user_id IS NULL) OR (user_id = auth.uid())));
+
+
+--
+-- Name: error_reports error_reports_select_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY error_reports_select_owner ON public.error_reports FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
 
 --
 -- Name: exchange_costs; Type: ROW SECURITY; Schema: public; Owner: -
