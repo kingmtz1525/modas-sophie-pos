@@ -1,0 +1,49 @@
+name: Build Sophie POS Web APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build web app
+        run: npm run build
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Add Android platform
+        run: npx cap add android
+      - name: Sync web assets
+        run: npx cap sync android
+      - name: Restore signing keystore
+        run: echo "${{ secrets.CAP_KEYSTORE_B64 }}" | base64 -d > android/app/sophie-web.keystore
+      - name: Build release APK
+        run: |
+          cd android
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=app/sophie-web.keystore -Pandroid.injected.signing.store.password="${{ secrets.CAP_STORE_PASS }}" -Pandroid.injected.signing.key.alias=sophie-web -Pandroid.injected.signing.key.password="${{ secrets.CAP_KEY_PASS }}"
+      - name: Publish APK as release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="sophie-pos-web-v1.0.0"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" --title "Sophie POS Web v1.0.0" --notes "APK independiente (WebView) de Sophie POS." "$APK"
+          fi
