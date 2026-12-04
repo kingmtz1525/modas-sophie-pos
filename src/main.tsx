@@ -8,6 +8,14 @@ import { ErrorBoundary } from './lib/ErrorBoundary'
 import { flushErrorReports, logAppError } from './lib/errorLog'
 
 initKeyboardAware()
+// Que la app se sienta app y no navegador: sin el menú de mantener
+// presionado (el de "Abrir en Chrome", "Copiar vínculo"...). En los campos
+// de texto no se bloquea, para que pegar siga funcionando.
+document.addEventListener('contextmenu', (e) => {
+  const t = e.target as HTMLElement | null
+  if (t?.closest('input, textarea, select, [contenteditable]')) return
+  e.preventDefault()
+})
 // AUD-61: los errores no capturados quedan en un diario local (ver Auditoría)
 // y se reportan a la base para que el dueño los vea desde cualquier teléfono.
 window.addEventListener('error', (e) => {
