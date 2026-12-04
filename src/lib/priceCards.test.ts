@@ -1,45 +1,54 @@
 import { describe, expect, it } from 'vitest'
-import { filterVariantRows, groupVariantRows, manualToCard, variantDetail, variantToCard, type VariantLike } from './priceCards'
+import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type VariantGroup, type VariantLike } from './priceCards'
 
 const row = (over: Partial<VariantLike> = {}): VariantLike => ({
   id: 'v1', product_id: 'p1', productName: 'BLUSA PRUEBA', sku: 'BLUSAPRU-CH-ROSA',
   size: 'CH', color: 'Rosa', sale_price: 250, haystack: 'blusa prueba blusapru-ch-rosa ch rosa blusas', ...over,
 })
 
-describe('variantDetail', () => {
-  it('une talla y color', () => { expect(variantDetail('CH', 'Rosa')).toBe('CH · Rosa') })
-  it('solo talla o solo color', () => {
-    expect(variantDetail('CH', '')).toBe('CH')
-    expect(variantDetail('', 'Rosa')).toBe('Rosa')
-    expect(variantDetail(null, undefined)).toBe('')
+describe('productToCard', () => {
+  it('una sola cartulina por modelo con el precio único', () => {
+    const g: VariantGroup<VariantLike> = {
+      productId: 'p1', productName: 'BLUSA PRUEBA',
+      variants: [row(), row({ id: 'v2', sku: 'BLUSAPRU-M-AZUL', size: 'M', color: 'Azul' })],
+    }
+    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 250, maxPrice: 250 })
   })
-  it('ignora espacios', () => { expect(variantDetail('  CH  ', '  ')).toBe('CH') })
+  it('si los precios de las variantes difieren, guarda el rango', () => {
+    const g: VariantGroup<VariantLike> = {
+      productId: 'p1', productName: 'BLUSA PRUEBA',
+      variants: [row({ sale_price: 180 }), row({ id: 'v2', sale_price: 250 }), row({ id: 'v3', sale_price: 200 })],
+    }
+    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 180, maxPrice: 250 })
+  })
+  it('sin variantes el precio es 0', () => {
+    expect(productToCard({ productId: 'p1', productName: 'X', variants: [] }))
+      .toEqual({ id: 'p1', name: 'X', minPrice: 0, maxPrice: 0 })
+  })
 })
 
-describe('variantToCard', () => {
-  it('arma la cartulina con nombre, código, detalle y precio', () => {
-    expect(variantToCard(row())).toEqual({ id: 'v1', name: 'BLUSA PRUEBA', code: 'BLUSAPRU-CH-ROSA', detail: 'CH · Rosa', price: 250 })
-  })
-  it('sin talla ni color deja el detalle vacío', () => {
-    expect(variantToCard(row({ size: '', color: '' })).detail).toBe('')
+describe('cardPriceLabel', () => {
+  it('precio único', () => { expect(cardPriceLabel({ minPrice: 250, maxPrice: 250 })).toBe('$250.00') })
+  it('rango entre el menor y el mayor', () => {
+    expect(cardPriceLabel({ minPrice: 180, maxPrice: 250 })).toBe('$180.00 – $250.00')
   })
 })
 
 describe('manualToCard', () => {
-  it('acepta nombre y precio y recorta espacios', () => {
-    const c = manualToCard({ name: '  Vestido  ', code: ' VES-01 ', detail: ' M · Azul ', price: 399 })
-    expect(c).toMatchObject({ name: 'Vestido', code: 'VES-01', detail: 'M · Azul', price: 399, manual: true })
+  it('acepta solo nombre y precio y recorta espacios', () => {
+    const c = manualToCard({ name: '  Vestido  ', price: 399 })
+    expect(c).toMatchObject({ name: 'Vestido', minPrice: 399, maxPrice: 399, manual: true })
     expect(c?.id).toMatch(/^manual-/)
   })
   it('rechaza sin nombre o con precio inválido', () => {
-    expect(manualToCard({ name: '  ', code: '', detail: '', price: 100 })).toBeNull()
-    expect(manualToCard({ name: 'Vestido', code: '', detail: '', price: 0 })).toBeNull()
-    expect(manualToCard({ name: 'Vestido', code: '', detail: '', price: NaN })).toBeNull()
-    expect(manualToCard({ name: 'Vestido', code: '', detail: '', price: -5 })).toBeNull()
+    expect(manualToCard({ name: '  ', price: 100 })).toBeNull()
+    expect(manualToCard({ name: 'Vestido', price: 0 })).toBeNull()
+    expect(manualToCard({ name: 'Vestido', price: NaN })).toBeNull()
+    expect(manualToCard({ name: 'Vestido', price: -5 })).toBeNull()
   })
   it('cada cartulina manual tiene id distinto', () => {
-    const a = manualToCard({ name: 'A', code: '', detail: '', price: 10 })
-    const b = manualToCard({ name: 'B', code: '', detail: '', price: 20 })
+    const a = manualToCard({ name: 'A', price: 10 })
+    const b = manualToCard({ name: 'B', price: 20 })
     expect(a?.id).not.toBe(b?.id)
   })
 })

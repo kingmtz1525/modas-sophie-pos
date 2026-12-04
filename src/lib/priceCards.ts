@@ -1,16 +1,16 @@
+import { money } from './money'
 import { norm } from './fetchAll'
 
-/** Una cartulina lista para imprimir: lo que se ve en el papel. */
+/** Una cartulina lista para imprimir: solo el modelo y su precio. */
 export interface PriceCardData {
   id: string
   name: string
-  code: string
-  detail: string
-  price: number
+  minPrice: number
+  maxPrice: number
   manual?: boolean
 }
 
-/** Lo mínimo que se necesita de una variante del catálogo para armar su cartulina. */
+/** Lo mínimo que se necesita de una variante del catálogo para armar la cartulina de su modelo. */
 export interface VariantLike {
   id: string
   product_id: string
@@ -22,23 +22,27 @@ export interface VariantLike {
   haystack: string
 }
 
-/** Renglón de talla/color de una variante: "CH · Rosa", "CH" o "" si no tiene ni talla ni color. */
-export function variantDetail(size: string | null | undefined, color: string | null | undefined): string {
-  return [size, color].map((s) => (s ?? '').trim()).filter(Boolean).join(' · ')
+/** Una sola cartulina por modelo: si todas sus variantes activas cuestan lo mismo se muestra
+ *  ese precio; si difieren, el rango entre el menor y el mayor. */
+export function productToCard(group: VariantGroup<VariantLike>): PriceCardData {
+  const prices = group.variants.map((v) => Number(v.sale_price) || 0)
+  const minPrice = prices.length ? Math.min(...prices) : 0
+  const maxPrice = prices.length ? Math.max(...prices) : 0
+  return { id: group.productId, name: group.productName, minPrice, maxPrice }
 }
 
-/** Cartulina de una variante del catálogo: nombre, código (SKU), talla/color y precio de venta. */
-export function variantToCard(v: VariantLike): PriceCardData {
-  return { id: v.id, name: v.productName, code: v.sku, detail: variantDetail(v.size, v.color), price: Number(v.sale_price) || 0 }
+/** Cómo se muestra el precio en la cartulina: "$250.00", o "$180.00 – $250.00" cuando hay rango. */
+export function cardPriceLabel(card: Pick<PriceCardData, 'minPrice' | 'maxPrice'>): string {
+  return card.minPrice === card.maxPrice ? money(card.minPrice) : `${money(card.minPrice)} – ${money(card.maxPrice)}`
 }
 
 let manualSeq = 0
-/** Cartulina escrita a mano: el nombre y un precio mayor a 0 son obligatorios; devuelve null si falta algo. */
-export function manualToCard(input: { name: string; code: string; detail: string; price: number }): PriceCardData | null {
+/** Cartulina escrita a mano: solo el nombre y un precio mayor a 0 son obligatorios; devuelve null si falta algo. */
+export function manualToCard(input: { name: string; price: number }): PriceCardData | null {
   const name = input.name.trim()
   if (!name || !Number.isFinite(input.price) || input.price <= 0) return null
   manualSeq += 1
-  return { id: `manual-${manualSeq}`, name, code: input.code.trim(), detail: input.detail.trim(), price: input.price, manual: true }
+  return { id: `manual-${manualSeq}`, name, minPrice: input.price, maxPrice: input.price, manual: true }
 }
 
 /** Búsqueda sin acentos sobre el catálogo, igual que en Venta: "blusa" encuentra "BLUSA" y "pantalon" a "PANTALÓN". */
