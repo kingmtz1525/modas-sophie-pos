@@ -35,7 +35,7 @@ jobs:
       - name: Build release APK
         run: |
           cd android
-          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=sophie-web.keystore -Pandroid.injected.signing.store.password="${{ secrets.CAP_STORE_PASS }}" -Pandroid.injected.signing.key.alias=sophie-web -Pandroid.injected.signing.key.password="${{ secrets.CAP_KEY_PASS }}"
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file=${{ github.workspace }}/android/app/sophie-web.keystore -Pandroid.injected.signing.store.password="${{ secrets.CAP_STORE_PASS }}" -Pandroid.injected.signing.key.alias=sophie-web -Pandroid.injected.signing.key.password="${{ secrets.CAP_KEY_PASS }}"
       - name: Publish APK as release
         env:
           GH_TOKEN: ${{ github.token }}
