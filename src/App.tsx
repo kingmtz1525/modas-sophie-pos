@@ -11,6 +11,7 @@ import Home from './pages/Home'
 const Account = lazy(() => import('./pages/Account'))
 const Employees = lazy(() => import('./pages/Employees'))
 const Catalog = lazy(() => import('./pages/Catalog'))
+const PriceCards = lazy(() => import('./pages/PriceCards'))
 const Inventory = lazy(() => import('./pages/Inventory'))
 const Customers = lazy(() => import('./pages/Customers'))
 const Credits = lazy(() => import('./pages/Credits'))
@@ -61,6 +62,7 @@ export default function App() {
               <Route path="creditos" element={<Credits />} />
               <Route path="cambios" element={<Exchange />} />
               <Route path="catalogo" element={<OwnerOnly><Catalog /></OwnerOnly>} />
+              <Route path="cartulinas" element={<PriceCards />} />
               <Route path="compras" element={<OwnerOnly><Purchases /></OwnerOnly>} />
               <Route path="gastos" element={<OwnerOnly><Expenses /></OwnerOnly>} />
               <Route path="reportes" element={<OwnerOnly><Reports /></OwnerOnly>} />

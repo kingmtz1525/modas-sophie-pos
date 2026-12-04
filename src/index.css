@@ -584,6 +584,26 @@ button.inv-row:active { transform: scale(.995); }
 .t-policy-lead { font-weight: 800; }
 .t-policy-rules { display: flex; flex-direction: column; gap: .4rem; margin-top: .2rem; }
 
+/* Cartulinas de precios (/cartulinas): hoja tamaño carta con 8 cartulinas
+   para recortar (2 columnas x 4 filas). En pantalla se ve igual que en
+   papel; al imprimir solo sale la hoja. Medidas tomadas de la muestra de
+   cartulinas en blanco: cartulina de 58 mm de alto, borde del color del
+   negocio y precio grande en ese color. */
+.price-sheet { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; width: 100%; }
+@media (max-width: 560px) { .price-sheet { grid-template-columns: 1fr; } }
+.pc-slot { position: relative; }
+.pc-card { border: 2.5px solid var(--pc-accent, var(--accent)); border-radius: 12px; padding: 5mm 6mm 4mm; display: flex; flex-direction: column; justify-content: space-between; gap: 1mm; height: 58mm; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.pc-brand { text-align: center; }
+.pc-logo { display: block; max-width: 150px; max-height: 34px; margin: 0 auto; object-fit: contain; }
+.pc-brand-name { font-family: 'Fraunces', Georgia, serif; font-size: 15pt; font-weight: 700; letter-spacing: .12em; color: var(--pc-accent, var(--accent)); }
+.pc-name { font-weight: 800; font-size: 12.5pt; line-height: 1.2; text-align: center; overflow-wrap: break-word; }
+.pc-code { font-size: 8.5pt; letter-spacing: .12em; color: var(--muted); text-align: center; }
+.pc-detail { font-size: 9.5pt; color: var(--muted); text-align: center; }
+.pc-price { text-align: center; color: var(--pc-accent, var(--accent)); font-weight: 800; font-size: 26pt; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.pc-foot { text-align: center; font-size: 7.5pt; color: #999; }
+.pc-variant { padding-left: 1.4rem; }
+.pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
+
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -593,5 +613,8 @@ button.inv-row:active { transform: scale(.995); }
   .ticket, .ticket * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .ticket { position: absolute; left: 0; top: 0; width: 80mm; max-width: none; border: 0; }
   .ticket.w58 { width: 58mm; }
+  .price-sheet, .price-sheet * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .price-sheet { position: absolute; left: 0; top: 0; width: 216mm; padding: 10mm; gap: 6mm; }
+  .pc-card { break-inside: avoid; page-break-inside: avoid; }
   .no-print { display: none !important; }
 }
