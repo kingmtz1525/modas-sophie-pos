@@ -145,17 +145,18 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
           <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`} style={{ '--t-accent': accent } as CSSProperties}>
             <div className="t-head">
               {logo ? <img src={logo} alt={business?.name ?? ''} className="t-logo" /> : <div className="t-name">{business?.name}</div>}
-              <div className="t-sub t-center">{branch?.name}</div>
+              <div className="t-branch">{branch?.name}</div>
               {branch?.address && <div className="t-sub t-center">{branch.address}</div>}
               {business?.phone && <div className="t-sub t-center">Tel. {business.phone}</div>}
             </div>
             <div className="t-accent-line" />
-            <div className="t-row"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
-            <div className="t-sub">Atendió: {profile?.display_name?.trim() || profile?.full_name}{customerName ? ` · Cliente: ${customerName}` : ''}</div>
+            <div className="t-row t-meta"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
+            <div className="t-row t-sub"><span>Atendió</span><span>{profile?.display_name?.trim() || profile?.full_name}</span></div>
+            {customerName && <div className="t-row t-sub"><span>Cliente</span><span>{customerName}</span></div>}
             <div className="t-line" />
             {items.map((l) => (
-              <div key={l.id}>
-                <div>{l.description}</div>
+              <div key={l.id} className="t-item-block">
+                <div className="t-desc">{l.description}</div>
                 <div className="t-item"><span>{l.quantity} × {money(l.unit_price)}{Number(l.discount) > 0 ? ` (−${money(l.discount)})` : ''}</span><span>{money(l.line_total)}</span></div>
               </div>
             ))}

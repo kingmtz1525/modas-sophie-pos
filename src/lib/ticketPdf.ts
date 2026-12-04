@@ -101,28 +101,30 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   // no se puede leer, el nombre sale en texto con el color del negocio.
   const logoSize = d.logo ? pngSize(d.logo) : null
   if (d.logo && logoSize) {
-    const w = 120
+    const w = 96
     ops.push({ t: 'image', data: d.logo, w, h: (w * logoSize.h) / logoSize.w })
-    ops.push({ t: 'gap', h: 4 })
+    ops.push({ t: 'gap', h: 6 })
   } else {
     ops.push({ t: 'text', text: d.businessName, bold: true, center: true, size: 13, color: 'accent' })
   }
-  ops.push({ t: 'text', text: d.branchName, center: true })
+  ops.push({ t: 'text', text: d.branchName, center: true, bold: true, size: 11 })
   if (d.branchAddress) ops.push({ t: 'text', text: d.branchAddress, center: true })
   if (d.businessPhone) ops.push({ t: 'text', text: `Tel. ${d.businessPhone}`, center: true })
   ops.push(
     { t: 'sep' },
-    { t: 'row', left: `Ticket #${d.ticketNo}`, right: d.dateTime },
-    { t: 'text', text: `Atendió: ${d.cashier}${d.customerName ? ` · Cliente: ${d.customerName}` : ''}` },
-    { t: 'sep' },
+    { t: 'row', left: `Ticket #${d.ticketNo}`, right: d.dateTime, bold: true },
+    { t: 'row', left: 'Atendió', right: d.cashier },
   )
+  if (d.customerName) ops.push({ t: 'row', left: 'Cliente', right: d.customerName })
+  ops.push({ t: 'sep' })
   for (const l of d.items) {
-    ops.push({ t: 'text', text: l.description })
+    ops.push({ t: 'text', text: l.description, bold: true })
     ops.push({
       t: 'row',
       left: `${l.quantity} x ${money(l.unitPrice)}${l.discount > 0 ? ` (-${money(l.discount)})` : ''}`,
       right: money(l.lineTotal),
     })
+    ops.push({ t: 'gap', h: 3 })
   }
   ops.push(
     { t: 'sep' },
@@ -162,7 +164,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   let height = 12
   for (const op of ops) {
     if (op.t === 'gap') { height += op.h; continue }
-    if (op.t === 'sep') { height += 9; continue }
+    if (op.t === 'sep') { height += 11; continue }
     if (op.t === 'image') { height += op.h; continue }
     if (op.t === 'policy') { height += policyBoxHeight(measure, op.lead, op.lines); continue }
     if (op.t === 'row') { height += op.box ? lineH(FONT) + 8 : lineH(FONT); continue }
@@ -227,8 +229,8 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     if (op.t === 'sep') {
       if (accent) doc.setDrawColor(accent[0], accent[1], accent[2])
       else doc.setDrawColor(120)
-      doc.line(MARGIN, y + 3, PAGE_W - MARGIN, y + 3)
-      y += 9
+      doc.line(MARGIN, y + 4, PAGE_W - MARGIN, y + 4)
+      y += 11
       continue
     }
     if (op.t === 'row') {

@@ -146,14 +146,16 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth, delivery 
   if (d.businessPhone) addText(`Tel. ${d.businessPhone}`, { center: true })
   out.push(sep)
   addRow(`Ticket #${d.ticketNo}`, d.dateTime)
-  addText(`Atendió: ${d.cashier}${d.customerName ? ` · Cliente: ${d.customerName}` : ''}`)
+  addRow('Atendió:', d.cashier)
+  if (d.customerName) addRow('Cliente:', d.customerName)
   out.push(sep)
   for (const l of d.items) {
-    addText(l.description)
+    addText(l.description, { bold: true })
     addRow(
       `${l.quantity} x ${money(l.unitPrice)}${l.discount > 0 ? ` (-${money(l.discount)})` : ''}`,
       money(l.lineTotal),
     )
+    out.push({ text: '' })
   }
   out.push(sep)
   addRow('Subtotal', money(d.subtotal))
