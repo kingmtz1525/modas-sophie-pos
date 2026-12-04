@@ -556,11 +556,21 @@ button.inv-row:active { transform: scale(.995); }
 .plain li strong:last-child { white-space: nowrap; }
 .table { width: 100%; border-collapse: collapse; } .table td { padding: .4rem 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; vertical-align: top; } .table td:first-child { padding-right: .6rem; }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .table tr.strong td { font-weight: 700; }
-.ticket { font-family: ui-monospace, 'Courier New', monospace; font-size: .85rem; background: #fff; border: 1px dashed #c9bec4; border-radius: 8px; padding: .8rem; width: 100%; max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; gap: .2rem; overflow-wrap: break-word; }
+.ticket { font-family: ui-monospace, 'Courier New', monospace; font-size: .85rem; background: #fff; border: 1px dashed #c9bec4; border-radius: 8px; padding: .8rem; width: 100%; max-width: 340px; margin: 0 auto; display: flex; flex-direction: column; gap: .2rem; overflow-wrap: break-word; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 /* Ancho del papel de la impresora térmica (58 mm o 80 mm): se elige en el ticket y se guarda en el teléfono. */
 .ticket.w58 { max-width: 230px; }
 .t-center { text-align: center; } .t-line { border-top: 1px dashed #999; margin: .4rem 0; }
 .t-row, .t-item { display: flex; justify-content: space-between; gap: .5rem; } .t-row > span:last-child, .t-item > span:last-child { flex-shrink: 0; white-space: nowrap; } .t-total { font-weight: 800; font-size: 1.05rem; } .t-sub { font-size: .82rem; color: var(--muted); }
+/* Ticket digital con la imagen del negocio: logo arriba (si no cargó, el
+   nombre en letra elegante), línea y total con el color del negocio. */
+.t-logo { display: block; max-width: 200px; max-height: 64px; margin: .1rem auto .3rem; object-fit: contain; }
+.ticket.w58 .t-logo { max-width: 150px; max-height: 48px; }
+.t-name { font-family: 'Fraunces', Georgia, serif; font-size: 1.3rem; font-weight: 700; color: var(--t-accent, var(--accent)); text-align: center; line-height: 1.15; }
+.t-accent-line { border-top: 2px solid var(--t-accent, var(--accent)); margin: .45rem 0; }
+.t-totalbox { background: color-mix(in srgb, var(--t-accent, var(--accent)) 9%, #fff); border-radius: 10px; padding: .5rem .6rem; margin: .35rem 0; display: flex; flex-direction: column; gap: .2rem; }
+.t-totalbox .t-total { color: var(--t-accent, var(--accent)); }
+.t-thanks { color: var(--t-accent, var(--accent)); font-weight: 700; font-size: .9rem; }
+.t-delivery-head { color: var(--t-accent, var(--accent)); }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes sheet { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -568,7 +578,7 @@ button.inv-row:active { transform: scale(.995); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media print {
   body * { visibility: hidden; }
-  .ticket, .ticket * { visibility: visible; }
+  .ticket, .ticket * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .ticket { position: absolute; left: 0; top: 0; width: 80mm; max-width: none; border: 0; }
   .ticket.w58 { width: 58mm; }
   .no-print { display: none !important; }

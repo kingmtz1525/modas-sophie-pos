@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
+import { businessLogo, readableAccent, useLogos } from '../lib/theme'
 import { buildTicketPdf, EXCHANGE_POLICY, type TicketPdfData } from '../lib/ticketPdf'
 import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
@@ -15,6 +16,10 @@ interface Pay { id: string; payment_method_id: string; amount: number }
 /** Ticket de una venta (se vuelve a leer del servidor: lo que se imprime es lo que quedó registrado). */
 export default function Ticket({ saleId, customerName, smsPhone, onClose }: { saleId: string; customerName: string | null; smsPhone?: string | null; onClose: () => void }) {
   const { business, branch, profile } = useAuth()
+  useLogos() // el logo del negocio para el encabezado del ticket
+  // Color del negocio para el ticket (fiusha en Modas Sophie, azul en Sophie Phone).
+  const accent = readableAccent(business?.accent_color ?? '#C81D66')
+  const logo = businessLogo(business)
   const [sale, setSale] = useState<Sale | null>(null)
   const [items, setItems] = useState<Item[]>([])
   const [pays, setPays] = useState<Pay[]>([])
@@ -73,6 +78,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
       pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
       received: sale.received_amount, change: sale.change_amount, credit: sale.credit_amount,
+      accent: business?.accent_color ?? null, logo: logo ?? null,
     }
   }
 
@@ -136,9 +142,14 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       {!sale ? !error && <p className="muted">Cargando ticket…</p> : (
         <div className="stack">
           <div className="alert alert-ok no-print">✔ Venta #{sale.ticket_no} guardada correctamente</div>
-          <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`}>
-            <div className="t-center"><strong>{business?.name}</strong><br />{branch?.name}{branch?.address ? <><br />{branch.address}</> : null}{business?.phone ? <><br />Tel. {business.phone}</> : null}</div>
-            <div className="t-line" />
+          <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`} style={{ '--t-accent': accent } as CSSProperties}>
+            <div className="t-head">
+              {logo ? <img src={logo} alt={business?.name ?? ''} className="t-logo" /> : <div className="t-name">{business?.name}</div>}
+              <div className="t-sub t-center">{branch?.name}</div>
+              {branch?.address && <div className="t-sub t-center">{branch.address}</div>}
+              {business?.phone && <div className="t-sub t-center">Tel. {business.phone}</div>}
+            </div>
+            <div className="t-accent-line" />
             <div className="t-row"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
             <div className="t-sub">Atendió: {profile?.display_name?.trim() || profile?.full_name}{customerName ? ` · Cliente: ${customerName}` : ''}</div>
             <div className="t-line" />
@@ -149,20 +160,22 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
               </div>
             ))}
             <div className="t-line" />
-            <div className="t-row"><span>Subtotal</span><span>{money(sale.subtotal)}</span></div>
-            {Number(sale.discount) > 0 && <div className="t-row"><span>Descuento</span><span>−{money(sale.discount)}</span></div>}
-            <div className="t-row t-total"><span>TOTAL</span><span>{money(sale.total)}</span></div>
-            {pays.map((p) => <div key={p.id} className="t-row"><span>Pago {methods[p.payment_method_id] ?? ''}</span><span>{money(p.amount)}</span></div>)}
-            {sale.received_amount !== null && <div className="t-row"><span>Efectivo recibido</span><span>{money(sale.received_amount)}</span></div>}
-            {sale.change_amount !== null && sale.change_amount > 0 && <div className="t-row"><span>Cambio</span><span>{money(sale.change_amount)}</span></div>}
-            {Number(sale.credit_amount) > 0 && <div className="t-row t-total"><span>A CRÉDITO (saldo)</span><span>{money(sale.credit_amount)}</span></div>}
+            <div className="t-totalbox">
+              <div className="t-row"><span>Subtotal</span><span>{money(sale.subtotal)}</span></div>
+              {Number(sale.discount) > 0 && <div className="t-row"><span>Descuento</span><span>−{money(sale.discount)}</span></div>}
+              <div className="t-row t-total"><span>TOTAL</span><span>{money(sale.total)}</span></div>
+              {pays.map((p) => <div key={p.id} className="t-row"><span>Pago {methods[p.payment_method_id] ?? ''}</span><span>{money(p.amount)}</span></div>)}
+              {sale.received_amount !== null && <div className="t-row"><span>Efectivo recibido</span><span>{money(sale.received_amount)}</span></div>}
+              {sale.change_amount !== null && sale.change_amount > 0 && <div className="t-row"><span>Cambio</span><span>{money(sale.change_amount)}</span></div>}
+              {Number(sale.credit_amount) > 0 && <div className="t-row t-total"><span>A CRÉDITO (saldo)</span><span>{money(sale.credit_amount)}</span></div>}
+            </div>
             <div className="t-line" />
-            <div className="t-center t-sub">¡Gracias por su compra!</div>
+            <div className="t-center t-sub t-thanks">¡Gracias por su compra!</div>
             {EXCHANGE_POLICY.map((line) => <div key={line} className="t-center t-sub">{line}</div>)}
             {delivery && (
               <>
                 <div className="t-line" />
-                <div className="t-center"><strong>NOTA DE ENTREGA — Folio #{sale.ticket_no}</strong></div>
+                <div className="t-center t-delivery-head"><strong>NOTA DE ENTREGA — Folio #{sale.ticket_no}</strong></div>
                 <div className="t-sub">Entregó: ____________________</div>
                 <div className="t-sub">Recibí conforme: ____________________</div>
                 <div className="t-sub">Nombre y firma: ____________________</div>

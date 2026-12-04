@@ -46,4 +46,13 @@ describe('buildTicketPdf', () => {
     })
     expect(blob.size).toBeGreaterThan(500)
   })
+
+  it('genera un PDF con el logo y el color del negocio, y no falla con un color inválido', async () => {
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+    const branded = await buildTicketPdf({ ...sample, accent: '#0369a1', logo: tinyPng })
+    expect(branded.type).toBe('application/pdf')
+    expect(branded.size).toBeGreaterThan(500)
+    const badAccent = await buildTicketPdf({ ...sample, accent: 'no-es-un-color', logo: null })
+    expect(badAccent.size).toBeGreaterThan(500)
+  })
 })

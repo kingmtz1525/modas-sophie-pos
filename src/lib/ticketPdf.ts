@@ -25,6 +25,10 @@ export interface TicketPdfData {
   received: number | null
   change: number | null
   credit: number
+  /** Color del negocio (hex, p. ej. #be185d): tiñe el nombre, las líneas y el total. */
+  accent?: string | null
+  /** Logo del negocio (data URI PNG): se dibuja arriba; si no hay, sale el nombre en texto. */
+  logo?: string | null
 }
 
 // Ticket de 80 mm de ancho (226.77 pt). jsPDF se importa de forma dinámica
@@ -34,10 +38,11 @@ const MARGIN = 10
 const FONT = 10
 
 type Op =
-  | { t: 'text'; text: string; bold?: boolean; center?: boolean; size?: number }
-  | { t: 'row'; left: string; right: string; bold?: boolean }
+  | { t: 'text'; text: string; bold?: boolean; center?: boolean; size?: number; color?: 'accent' }
+  | { t: 'row'; left: string; right: string; bold?: boolean; color?: 'accent'; box?: boolean }
   | { t: 'sep' }
   | { t: 'gap'; h: number }
+  | { t: 'image'; data: string; w: number; h: number }
 
 /** Genera el PDF del ticket (mismo contenido que el ticket impreso) y lo
  *  devuelve como Blob listo para subir al almacenamiento. */
@@ -49,13 +54,47 @@ export const EXCHANGE_POLICY = [
   'Mismo precio sin cargo; mayor valor paga solo la diferencia; menor valor sin reembolso en efectivo.',
 ]
 
+const hexToRgb = (hex: string | null | undefined): [number, number, number] | null => {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex ?? '').trim())
+  if (!m) return null
+  return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) as [number, number, number]
+}
+
+/** Mezcla un color con blanco: f = 0 es el color puro, f = 1 es blanco. */
+const tint = (rgb: [number, number, number], f: number): [number, number, number] =>
+  rgb.map((v) => Math.round(v + (255 - v) * f)) as [number, number, number]
+
+/** Dimensiones de un PNG desde su data URI (cabecera IHDR); si no se puede
+ *  leer, se usa la proporción de los logos actuales (1000×321). */
+const pngSize = (dataUri: string): { w: number; h: number } => {
+  try {
+    const b64 = dataUri.split(',')[1] ?? ''
+    const bytes = Uint8Array.from(atob(b64.slice(0, 32)), (c) => c.charCodeAt(0))
+    const view = new DataView(bytes.buffer)
+    const w = view.getUint32(16)
+    const h = view.getUint32(20)
+    if (w > 0 && h > 0) return { w, h }
+  } catch { /* sin dimensiones: proporción por defecto */ }
+  return { w: 1000, h: 321 }
+}
+
 export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   const { jsPDF } = await import('jspdf')
+  const accent = hexToRgb(d.accent)
+  const accentTint = accent ? tint(accent, 0.88) : null
 
-  const ops: Op[] = [
-    { t: 'text', text: d.businessName, bold: true, center: true, size: 12 },
-    { t: 'text', text: d.branchName, center: true },
-  ]
+  const ops: Op[] = []
+  // Logo arriba (el logo ya lleva el nombre del negocio); si no hay logo o
+  // no se puede leer, el nombre sale en texto con el color del negocio.
+  const logoSize = d.logo ? pngSize(d.logo) : null
+  if (d.logo && logoSize) {
+    const w = 120
+    ops.push({ t: 'image', data: d.logo, w, h: (w * logoSize.h) / logoSize.w })
+    ops.push({ t: 'gap', h: 4 })
+  } else {
+    ops.push({ t: 'text', text: d.businessName, bold: true, center: true, size: 13, color: 'accent' })
+  }
+  ops.push({ t: 'text', text: d.branchName, center: true })
   if (d.branchAddress) ops.push({ t: 'text', text: d.branchAddress, center: true })
   if (d.businessPhone) ops.push({ t: 'text', text: `Tel. ${d.businessPhone}`, center: true })
   ops.push(
@@ -77,12 +116,12 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     { t: 'row', left: 'Subtotal', right: money(d.subtotal) },
   )
   if (d.discount > 0) ops.push({ t: 'row', left: 'Descuento', right: `-${money(d.discount)}` })
-  ops.push({ t: 'row', left: 'TOTAL', right: money(d.total), bold: true })
+  ops.push({ t: 'row', left: 'TOTAL', right: money(d.total), bold: true, color: 'accent', box: true })
   for (const p of d.pays) ops.push({ t: 'row', left: `Pago ${p.method}`, right: money(p.amount) })
   if (d.received !== null) ops.push({ t: 'row', left: 'Efectivo recibido', right: money(d.received) })
   if (d.change !== null && d.change > 0) ops.push({ t: 'row', left: 'Cambio', right: money(d.change) })
-  if (d.credit > 0) ops.push({ t: 'row', left: 'A CRÉDITO (saldo)', right: money(d.credit), bold: true })
-  ops.push({ t: 'sep' }, { t: 'text', text: '¡Gracias por su compra!', center: true })
+  if (d.credit > 0) ops.push({ t: 'row', left: 'A CRÉDITO (saldo)', right: money(d.credit), bold: true, color: 'accent' })
+  ops.push({ t: 'sep' }, { t: 'text', text: '¡Gracias por su compra!', center: true, bold: true, color: 'accent' })
   for (const line of EXCHANGE_POLICY) ops.push({ t: 'text', text: line, center: true })
 
   // Medir la altura con un documento provisional y crear el real con la
@@ -94,7 +133,8 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   for (const op of ops) {
     if (op.t === 'gap') { height += op.h; continue }
     if (op.t === 'sep') { height += 9; continue }
-    if (op.t === 'row') { height += lineH(FONT); continue }
+    if (op.t === 'image') { height += op.h; continue }
+    if (op.t === 'row') { height += op.box ? lineH(FONT) + 8 : lineH(FONT); continue }
     measure.setFont('helvetica', op.bold ? 'bold' : 'normal')
     measure.setFontSize(op.size ?? FONT)
     height += (measure.splitTextToSize(op.text, usable) as string[]).length * lineH(op.size ?? FONT)
@@ -103,18 +143,41 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
 
   const doc = new jsPDF({ unit: 'pt', format: [PAGE_W, height], orientation: 'portrait', compress: true })
   doc.setProperties({ title: `Ticket #${d.ticketNo} - ${d.businessName}` })
+  const setColor = (c: 'accent' | undefined) => {
+    if (c === 'accent' && accent) doc.setTextColor(accent[0], accent[1], accent[2])
+    else doc.setTextColor(0, 0, 0)
+  }
   let y = 12
   for (const op of ops) {
     if (op.t === 'gap') { y += op.h; continue }
+    if (op.t === 'image') {
+      doc.addImage(op.data, 'PNG', (PAGE_W - op.w) / 2, y, op.w, op.h)
+      y += op.h
+      continue
+    }
     if (op.t === 'sep') {
-      doc.setDrawColor(120)
+      if (accent) doc.setDrawColor(accent[0], accent[1], accent[2])
+      else doc.setDrawColor(120)
       doc.line(MARGIN, y + 3, PAGE_W - MARGIN, y + 3)
       y += 9
       continue
     }
     if (op.t === 'row') {
+      if (op.box && accentTint) {
+        const bh = lineH(FONT) + 8
+        doc.setFillColor(accentTint[0], accentTint[1], accentTint[2])
+        doc.rect(MARGIN, y, usable, bh, 'F')
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(11)
+        setColor(op.color)
+        doc.text(op.left, MARGIN + 6, y + 12)
+        doc.text(op.right, PAGE_W - MARGIN - 6, y + 12, { align: 'right' })
+        y += bh
+        continue
+      }
       doc.setFont('helvetica', op.bold ? 'bold' : 'normal')
       doc.setFontSize(op.bold ? 11 : FONT)
+      setColor(op.color)
       doc.text(op.left, MARGIN, y + 8)
       doc.text(op.right, PAGE_W - MARGIN, y + 8, { align: 'right' })
       y += lineH(FONT)
@@ -122,6 +185,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     }
     doc.setFont('helvetica', op.bold ? 'bold' : 'normal')
     doc.setFontSize(op.size ?? FONT)
+    setColor(op.color)
     const parts = doc.splitTextToSize(op.text, usable) as string[]
     for (const part of parts) {
       y += lineH(op.size ?? FONT)
