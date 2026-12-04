@@ -338,7 +338,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   const deleteProduct = async () => {
     if (!currentId) return
     const label = name.trim() || product?.name || 'este producto'
-    if (!(await confirm(`¿Eliminar «${label}» para siempre? Se borran sus variantes, costos y existencias. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    if (!(await confirm(`¿Eliminar «${label}» para siempre? Se borran sus variantes, costos, existencias y movimientos de inventario. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
     setBusy(true)
     const { error } = await supabase.rpc('delete_product', { p_business: businessId, p_product: currentId })
     setBusy(false)
@@ -512,7 +512,7 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
   /** AUD-44: eliminar la variante (solo el dueño, solo sin historial). */
   const deleteVariant = async () => {
     if (!variant?.id) return
-    if (!(await confirm(`¿Eliminar la variante ${variant.sku}? Solo se puede si no tiene historial (ventas, compras o movimientos). No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    if (!(await confirm(`¿Eliminar la variante ${variant.sku}? Solo se puede si no tiene ventas, cambios, compras ni traspasos. Sus movimientos de inventario se borran con ella. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
     setBusy(true)
     const { error } = await supabase.rpc('delete_variant', { p_business: businessId, p_variant: variant.id })
     setBusy(false)
