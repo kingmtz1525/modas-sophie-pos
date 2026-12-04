@@ -31,15 +31,15 @@ export function useLogos() {
   }, [])
 }
 
-/** Logo según el tema: el de Accesorios Phone para el futurista, el de Modas Sophie para el boutique. */
+/** Logo según el tema: el de Sophie Phone para el futurista, el de Modas Sophie para el boutique. */
 export const logoForTheme = (tech: boolean): string | undefined =>
   tech ? logoCache.accesorios : logoCache.sophie
 
-/** Logo del negocio: el de Accesorios Phone para el tema futurista, el de Modas Sophie para el resto. */
+/** Logo del negocio: el de Sophie Phone para el tema futurista, el de Modas Sophie para el resto. */
 export const businessLogo = (b: Business | null | undefined): string | undefined => logoForTheme(isTechTheme(b))
 
 /** Marca pequeña para el menú de negocios: solo el icono del teléfono para
- * Accesorios Phone (sin el texto, que se repetiría con el nombre de la
+ * Sophie Phone (sin el texto, que se repetiría con el nombre de la
  * tarjeta) y el logo de Modas Sophie para el resto. */
 export const businessMark = (b: Business | null | undefined): string | undefined =>
   isTechTheme(b) ? logoCache.accesoriosIcon : logoCache.sophie

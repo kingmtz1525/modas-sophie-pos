@@ -29,7 +29,7 @@ export default function Login() {
   // (así, si se bloquea por no usarlo, al volver se ve el negocio que estaba activo).
   const [lastTheme] = useState(readLastTheme)
   const logo = logoForTheme(lastTheme.tech)
-  const brandName = lastTheme.tech ? 'Accesorios Phone' : 'Modas Sophie'
+  const brandName = lastTheme.tech ? 'Sophie Phone' : 'Modas Sophie'
 
   useEffect(() => { applyTheme(lastTheme.tech, lastTheme.accent) }, [lastTheme])
   useEffect(() => { if (mode === 'pin') padRef.current?.focus() }, [mode])
