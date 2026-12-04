@@ -1,12 +1,14 @@
 import { money } from './money'
 import { norm } from './fetchAll'
 
-/** Una cartulina lista para imprimir: solo el modelo y su precio. */
+/** Una cartulina lista para imprimir: solo el modelo, su precio y su código cuando lo tenga. */
 export interface PriceCardData {
   id: string
   name: string
   minPrice: number
   maxPrice: number
+  /** Códigos SKU distintos y no vacíos de las variantes activas del modelo, en su orden. */
+  skus: string[]
   manual?: boolean
 }
 
@@ -23,12 +25,18 @@ export interface VariantLike {
 }
 
 /** Una sola cartulina por modelo: si todas sus variantes activas cuestan lo mismo se muestra
- *  ese precio; si difieren, el rango entre el menor y el mayor. */
+ *  ese precio; si difieren, el rango entre el menor y el mayor. Lleva los códigos SKU distintos
+ *  y no vacíos de sus variantes activas, en el orden en que vienen; si no tiene ninguno, no lleva renglón. */
 export function productToCard(group: VariantGroup<VariantLike>): PriceCardData {
   const prices = group.variants.map((v) => Number(v.sale_price) || 0)
   const minPrice = prices.length ? Math.min(...prices) : 0
   const maxPrice = prices.length ? Math.max(...prices) : 0
-  return { id: group.productId, name: group.productName, minPrice, maxPrice }
+  const skus: string[] = []
+  for (const v of group.variants) {
+    const sku = (v.sku ?? '').trim()
+    if (sku && !skus.includes(sku)) skus.push(sku)
+  }
+  return { id: group.productId, name: group.productName, minPrice, maxPrice, skus }
 }
 
 /** Cómo se muestra el precio en la cartulina: "$250.00", o "$180.00 – $250.00" cuando hay rango. */
@@ -36,13 +44,21 @@ export function cardPriceLabel(card: Pick<PriceCardData, 'minPrice' | 'maxPrice'
   return card.minPrice === card.maxPrice ? money(card.minPrice) : `${money(card.minPrice)} – ${money(card.maxPrice)}`
 }
 
+/** Renglón discreto del código: "Código: BLUSAPRU-CH-ROSA", o varios unidos con " · ";
+ *  null cuando el modelo no tiene ningún código, para no mostrar el renglón. */
+export function cardSkuLabel(skus: string[]): string | null {
+  return skus.length ? `Código: ${skus.join(' · ')}` : null
+}
+
 let manualSeq = 0
-/** Cartulina escrita a mano: solo el nombre y un precio mayor a 0 son obligatorios; devuelve null si falta algo. */
-export function manualToCard(input: { name: string; price: number }): PriceCardData | null {
+/** Cartulina escrita a mano: solo el nombre y un precio mayor a 0 son obligatorios; el código es opcional;
+ *  devuelve null si falta algo. */
+export function manualToCard(input: { name: string; price: number; code?: string }): PriceCardData | null {
   const name = input.name.trim()
   if (!name || !Number.isFinite(input.price) || input.price <= 0) return null
+  const code = (input.code ?? '').trim()
   manualSeq += 1
-  return { id: `manual-${manualSeq}`, name, minPrice: input.price, maxPrice: input.price, manual: true }
+  return { id: `manual-${manualSeq}`, name, minPrice: input.price, maxPrice: input.price, skus: code ? [code] : [], manual: true }
 }
 
 /** Búsqueda sin acentos sobre el catálogo, igual que en Venta: "blusa" encuentra "BLUSA" y "pantalon" a "PANTALÓN". */

@@ -597,6 +597,7 @@ button.inv-row:active { transform: scale(.995); }
 .pc-logo { display: block; max-width: 150px; max-height: 34px; margin: 0 auto; object-fit: contain; }
 .pc-brand-name { font-family: 'Fraunces', Georgia, serif; font-size: 15pt; font-weight: 700; letter-spacing: .12em; color: var(--pc-accent, var(--accent)); }
 .pc-name { font-weight: 800; font-size: 14pt; line-height: 1.2; text-align: center; overflow-wrap: break-word; }
+.pc-code { text-align: center; font-size: 9pt; letter-spacing: .06em; color: var(--muted); line-height: 1.4; overflow-wrap: break-word; }
 .pc-price { text-align: center; color: var(--pc-accent, var(--accent)); font-weight: 800; font-size: 30pt; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
 

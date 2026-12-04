@@ -3,13 +3,14 @@ import { useAuth } from '../auth/AuthProvider'
 import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
 import { businessLogo, readableAccent, useLogos } from '../lib/theme'
-import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
+import { cardPriceLabel, cardSkuLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
 import { Button, Field, Icon } from '../ui/ui'
 
-/** Una cartulina tal como se imprime: logo o nombre del negocio, el modelo y el precio en grande. */
+/** Una cartulina tal como se imprime: logo o nombre del negocio, el modelo, su código cuando lo tenga y el precio en grande. */
 function PriceCard({ card, accent, logo, businessName, onRemove }: {
   card: PriceCardData; accent: string; logo: string | undefined; businessName: string; onRemove?: () => void
 }) {
+  const skuLabel = cardSkuLabel(card.skus)
   return (
     <div className="pc-slot">
       <article className="pc-card" style={{ '--pc-accent': accent } as CSSProperties}>
@@ -17,6 +18,7 @@ function PriceCard({ card, accent, logo, businessName, onRemove }: {
           {logo ? <img src={logo} alt={businessName} className="pc-logo" /> : <span className="pc-brand-name">{businessName}</span>}
         </div>
         <div className="pc-name">{card.name}</div>
+        {skuLabel && <div className="pc-code">{skuLabel}</div>}
         <div className="pc-price">{cardPriceLabel(card)}</div>
       </article>
       {onRemove && (
@@ -30,7 +32,7 @@ function PriceCard({ card, accent, logo, businessName, onRemove }: {
 
 /** Cartulinas de precios: se eligen modelos del catálogo (o se escribe uno a mano)
  *  y se arma una hoja tamaño carta con 8 cartulinas para recortar y poner junto a cada prenda.
- *  Una sola cartulina por modelo: solo el nombre del modelo y el precio en grande. */
+ *  Una sola cartulina por modelo: solo el nombre del modelo, su código cuando lo tenga y el precio en grande. */
 export default function PriceCards() {
   const { business } = useAuth()
   useLogos() // el logo del negocio para el encabezado de cada cartulina
@@ -42,6 +44,7 @@ export default function PriceCards() {
   const [manuals, setManuals] = useState<PriceCardData[]>([])
   const [mName, setMName] = useState('')
   const [mPrice, setMPrice] = useState('')
+  const [mCode, setMCode] = useState('')
   const [mError, setMError] = useState<string | null>(null)
 
   const filtered = useMemo(() => filterVariantRows(rows, q), [rows, q])
@@ -62,10 +65,10 @@ export default function PriceCards() {
 
   const addManual = () => {
     const price = parseMoney(mPrice)
-    const card = Number.isNaN(price) ? null : manualToCard({ name: mName, price })
+    const card = Number.isNaN(price) ? null : manualToCard({ name: mName, price, code: mCode })
     if (!card) { setMError('Escribe el nombre del modelo y un precio mayor a $0.'); return }
     setManuals((prev) => [...prev, card])
-    setMName(''); setMPrice(''); setMError(null)
+    setMName(''); setMPrice(''); setMCode(''); setMError(null)
   }
 
   return (
@@ -80,7 +83,7 @@ export default function PriceCards() {
 
       <div className="card no-print">
         <h2>Elige los modelos</h2>
-        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: solo el nombre y el precio en grande. Al imprimir, cada hoja tamaño carta trae 8 cartulinas para recortar.</p>
+        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: el nombre, el código cuando lo tenga y el precio en grande. Al imprimir, cada hoja tamaño carta trae 8 cartulinas para recortar.</p>
         <input className="search" placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
         <div className="row">
           <Button variant="ghost" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</Button>
@@ -120,6 +123,9 @@ export default function PriceCards() {
           </Field>
           <Field label="Precio">
             <input inputMode="decimal" value={mPrice} onChange={(e) => setMPrice(e.target.value)} placeholder="Ej. 250" />
+          </Field>
+          <Field label="Código (opcional)">
+            <input value={mCode} onChange={(e) => setMCode(e.target.value)} placeholder="Ej. VEST-001" maxLength={40} />
           </Field>
         </div>
         {mError && <div className="alert alert-err">{mError}</div>}

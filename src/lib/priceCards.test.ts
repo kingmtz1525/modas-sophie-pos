@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type VariantGroup, type VariantLike } from './priceCards'
+import { cardPriceLabel, cardSkuLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type VariantGroup, type VariantLike } from './priceCards'
 
 const row = (over: Partial<VariantLike> = {}): VariantLike => ({
   id: 'v1', product_id: 'p1', productName: 'BLUSA PRUEBA', sku: 'BLUSAPRU-CH-ROSA',
@@ -7,23 +7,50 @@ const row = (over: Partial<VariantLike> = {}): VariantLike => ({
 })
 
 describe('productToCard', () => {
-  it('una sola cartulina por modelo con el precio único', () => {
+  it('una sola cartulina por modelo con el precio único y sus códigos', () => {
     const g: VariantGroup<VariantLike> = {
       productId: 'p1', productName: 'BLUSA PRUEBA',
       variants: [row(), row({ id: 'v2', sku: 'BLUSAPRU-M-AZUL', size: 'M', color: 'Azul' })],
     }
-    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 250, maxPrice: 250 })
+    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 250, maxPrice: 250, skus: ['BLUSAPRU-CH-ROSA', 'BLUSAPRU-M-AZUL'] })
   })
   it('si los precios de las variantes difieren, guarda el rango', () => {
     const g: VariantGroup<VariantLike> = {
       productId: 'p1', productName: 'BLUSA PRUEBA',
       variants: [row({ sale_price: 180 }), row({ id: 'v2', sale_price: 250 }), row({ id: 'v3', sale_price: 200 })],
     }
-    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 180, maxPrice: 250 })
+    expect(productToCard(g)).toEqual({ id: 'p1', name: 'BLUSA PRUEBA', minPrice: 180, maxPrice: 250, skus: ['BLUSAPRU-CH-ROSA'] })
   })
-  it('sin variantes el precio es 0', () => {
+  it('sin variantes el precio es 0 y no hay códigos', () => {
     expect(productToCard({ productId: 'p1', productName: 'X', variants: [] }))
-      .toEqual({ id: 'p1', name: 'X', minPrice: 0, maxPrice: 0 })
+      .toEqual({ id: 'p1', name: 'X', minPrice: 0, maxPrice: 0, skus: [] })
+  })
+  it('códigos repetidos o vacíos se guardan una sola vez o se ignoran', () => {
+    const g: VariantGroup<VariantLike> = {
+      productId: 'p1', productName: 'BLUSA PRUEBA',
+      variants: [
+        row({ sku: 'BLUSAPRU-CH-ROSA' }),
+        row({ id: 'v2', sku: ' BLUSAPRU-CH-ROSA ' }),
+        row({ id: 'v3', sku: '' }),
+        row({ id: 'v4', sku: 'BLUSAPRU-G-NEGR' }),
+      ],
+    }
+    expect(productToCard(g).skus).toEqual(['BLUSAPRU-CH-ROSA', 'BLUSAPRU-G-NEGR'])
+  })
+  it('sin códigos en ninguna variante, skus queda vacío', () => {
+    const g: VariantGroup<VariantLike> = {
+      productId: 'p1', productName: 'X',
+      variants: [row({ sku: '' }), row({ id: 'v2', sku: '   ' })],
+    }
+    expect(productToCard(g).skus).toEqual([])
+  })
+})
+
+describe('cardSkuLabel', () => {
+  it('sin códigos no hay renglón', () => { expect(cardSkuLabel([])).toBeNull() })
+  it('un solo código', () => { expect(cardSkuLabel(['BLUSAPRU-CH-ROSA'])).toBe('Código: BLUSAPRU-CH-ROSA') })
+  it('varios códigos en el mismo renglón', () => {
+    expect(cardSkuLabel(['BLUSAPRU-CH-ROSA', 'BLUSAPRU-M-AZUL'])).toBe('Código: BLUSAPRU-CH-ROSA · BLUSAPRU-M-AZUL')
   })
 })
 
@@ -37,8 +64,15 @@ describe('cardPriceLabel', () => {
 describe('manualToCard', () => {
   it('acepta solo nombre y precio y recorta espacios', () => {
     const c = manualToCard({ name: '  Vestido  ', price: 399 })
-    expect(c).toMatchObject({ name: 'Vestido', minPrice: 399, maxPrice: 399, manual: true })
+    expect(c).toMatchObject({ name: 'Vestido', minPrice: 399, maxPrice: 399, skus: [], manual: true })
     expect(c?.id).toMatch(/^manual-/)
+  })
+  it('guarda el código opcional recortado', () => {
+    const c = manualToCard({ name: 'Vestido', price: 399, code: '  VEST-001 ' })
+    expect(c).toMatchObject({ skus: ['VEST-001'] })
+  })
+  it('código en blanco queda como sin código', () => {
+    expect(manualToCard({ name: 'Vestido', price: 399, code: '   ' })?.skus).toEqual([])
   })
   it('rechaza sin nombre o con precio inválido', () => {
     expect(manualToCard({ name: '  ', price: 100 })).toBeNull()
