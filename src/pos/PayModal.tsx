@@ -14,17 +14,19 @@ export interface Cart { lines: CartLine[]; customerId: string | null; discount: 
 
 interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
+  /** Venta a crédito: el cobro abre sin pago y con el saldo completo a crédito. */
+  initialCredit?: boolean
   onCustomer: (id: string | null) => void; onNewCustomer: (c: Customer) => void
   onClose: () => void; onDone: (saleId: string, smsPhone: string | null) => void
   /** AUD-31: cuando el cobro no llega al servidor por falta de internet, la venta queda en cola. */
   onQueued: (sale: QueuedSale) => void
 }
 
-export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, onCustomer, onNewCustomer, onClose, onDone, onQueued }: Props) {
+export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, initialCredit, onCustomer, onNewCustomer, onClose, onDone, onQueued }: Props) {
   const { business, branch, profile } = useAuth()
   const { err } = useUi()
   const [rows, setRows] = useState<{ methodId: string; amount: string }[]>(() => (
-    initialMethodId ? [{ methodId: initialMethodId, amount: total.toFixed(2) }] : []
+    initialCredit ? [] : initialMethodId ? [{ methodId: initialMethodId, amount: total.toFixed(2) }] : []
   ))
   const [received, setReceived] = useState('')
   const [busy, setBusy] = useState(false)
@@ -130,7 +132,9 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           <h3>Forma de pago</h3>
           <div className="pay-methods">{methods.map((m) => (
             <button key={m.id} type="button" className={rows.some((r) => r.methodId === m.id) ? 'pay-chip on' : 'pay-chip'} onClick={() => payAll(m)}>Todo en {m.name}</button>
-          ))}</div>
+          ))}
+            <button type="button" className={rows.length === 0 ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setRows([])}>Todo a crédito</button>
+          </div>
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="row">
@@ -184,7 +188,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         <div className="modal-foot">
           <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
           <Button busy={busy} disabled={hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
-            Confirmar y Cobrar
+            {paid <= 0 && credit > 0 ? 'Confirmar venta a crédito' : 'Confirmar y Cobrar'}
           </Button>
         </div>
       </div>

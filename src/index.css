@@ -474,6 +474,8 @@ button.inv-row:active { transform: scale(.995); }
 .pos-fab { display: none; }
 @media (max-width: 999px) {
   .pos-fab { display: block; position: fixed; left: 1rem; right: 1rem; bottom: calc(.9rem + env(safe-area-inset-bottom)); z-index: 60; min-height: 56px; font-size: 1.05rem; font-weight: 800; border-radius: 16px; box-shadow: 0 12px 28px rgba(12, 27, 42, .35); }
+  /* El botón flotante es el único cobro en móvil: el botón dentro del carrito se esconde para no duplicarlo. */
+  .pos-cart > .btn { display: none; }
   /* AUD-72: el botón flotante no tapa el final del contenido. */
   .pos { padding-bottom: 5.5rem; }
 }
@@ -518,6 +520,9 @@ button.inv-row:active { transform: scale(.995); }
 .pay-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pay-chip { min-height: 48px; padding: .5rem .9rem; border-radius: 14px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .95rem; color: var(--ink); cursor: pointer; }
 .pay-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 800; }
+/* Crédito: borde punteado para distinguirlo de los pagos inmediatos (no es un pago, es un saldo). */
+.pay-chip-credit { border-style: dashed; border-width: 1.5px; }
+.pay-chip-credit.on { border-style: solid; }
 /* Carrito de venta: encabezado con contador, tarjetas por prenda y resumen fijo abajo */
 .cart-head h2 { display: flex; align-items: center; gap: .5rem; margin: 0; }
 .cart-count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 800; display: grid; place-items: center; }

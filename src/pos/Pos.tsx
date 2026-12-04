@@ -45,6 +45,8 @@ export default function Pos() {
   const [paying, setPaying] = useState(false)
   const [showDisc, setShowDisc] = useState(false)
   const [payMethod, setPayMethod] = useState<string | null>(null)
+  // Venta a crédito: el cobro se registra sin pago y queda como saldo del cliente elegido.
+  const [payCredit, setPayCredit] = useState(false)
   const [ticket, setTicket] = useState<{ saleId: string; customerName: string | null; smsPhone: string | null } | null>(null)
   // AUD-31: ventas cobradas sin internet, esperando a que vuelva la conexión.
   const [pending, setPending] = useState<QueuedSale[]>([])
@@ -208,7 +210,7 @@ export default function Pos() {
     if (!(await confirm(warn, { confirmText: 'Vaciar', danger: true }))) return
     if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
     if (profile) clearAmbiguousKeyAny(profile.id)
-    setCart(newCart())
+    setCart(newCart()); setPayCredit(false)
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
@@ -271,7 +273,7 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar un producto. Tip: escribe el SKU y pulsa Enter para agregarlo directo.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar. Tip: SKU + Enter agrega directo.</p>}
         {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
         <div className="prod-list">
           {shownGroups.map((g) => (
@@ -302,7 +304,7 @@ export default function Pos() {
                 Descuento{cart.discount > 0 ? ` −${money(cart.discount)}` : ''}
               </button>
             )}
-            {business?.allow_exchanges && <Link className="cart-action" to="/cambios">Cambio</Link>}
+            {business?.allow_exchanges && <Link className="cart-action" to="/cambios">Cambios</Link>}
             {cart.lines.length > 0 && <button type="button" className="link" onClick={() => void clearCart()}>Vaciar</button>}
           </div>
         </div>
@@ -331,7 +333,7 @@ export default function Pos() {
                 <span className="cart-info">
                   <strong>{name}</strong>
                   {detail && <small className="muted">{detail}</small>}
-                  <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : 'descuento'}</button></>}</small>
+                  <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : '+ Descuento'}</button></>}</small>
                   {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
                   <div className="qty">
                     <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Menos">−</button>
@@ -363,12 +365,14 @@ export default function Pos() {
             <h3>Método de pago</h3>
             <div className="pay-chips">
               {data.methods.map((m) => (
-                <button key={m.id} type="button" className={payMethod === m.id ? 'pay-chip on' : 'pay-chip'} onClick={() => setPayMethod(m.id)}>{m.name}</button>
+                <button key={m.id} type="button" className={payMethod === m.id && !payCredit ? 'pay-chip on' : 'pay-chip'} onClick={() => { setPayMethod(m.id); setPayCredit(false) }}>{m.name}</button>
               ))}
+              <button type="button" className={payCredit ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setPayCredit(true)}>Crédito</button>
             </div>
+            {payCredit && <p className="muted">Venta a crédito: al cobrar eliges el cliente que debe el total.</p>}
           </div>
         )}
-        <Button disabled={cart.lines.length === 0 || total <= 0} onClick={() => setPaying(true)}>Confirmar y Cobrar · {money(total)}</Button>
+        <Button disabled={cart.lines.length === 0 || total <= 0} onClick={() => setPaying(true)}>{payCredit ? `A crédito · ${money(total)}` : `Confirmar y Cobrar · ${money(total)}`}</Button>
       </aside>
 
       {/* Botón flotante de cobro (AUD-21): en el teléfono el carrito queda
@@ -376,7 +380,7 @@ export default function Pos() {
           que bajar hasta el final de la pantalla. */}
       {cart.lines.length > 0 && !paying && (
         <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0} onClick={() => setPaying(true)}>
-          Cobrar · {money(total)}
+          {payCredit ? `A crédito · ${money(total)}` : `Cobrar · ${money(total)}`}
         </button>
       )}
 
@@ -386,17 +390,17 @@ export default function Pos() {
       )}
       {quick && <QuickModal onClose={() => setQuick(false)} onAdd={(line) => { setCart((c) => ({ ...c, lines: [...c.lines, line] })); setQuick(false) }} />}
       {paying && data.session && (
-        <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id} initialMethodId={payMethod ?? undefined}
+        <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id} initialMethodId={payMethod ?? undefined} initialCredit={payCredit}
           onCustomer={(id) => setCart((c) => ({ ...c, customerId: id }))} onNewCustomer={(c) => data.setCustomers((x) => [...x, c])}
           onClose={() => setPaying(false)}
           onDone={(saleId, smsPhone) => {
             const c = data.customers.find((c) => c.id === cart.customerId)
             if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
             if (profile) clearAmbiguousKeyAny(profile.id)
-            setPaying(false); setCart(newCart()); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
+            setPaying(false); setCart(newCart()); setPayCredit(false); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
           }}
           onQueued={() => {
-            setPaying(false); setCart(newCart()); refreshPending()
+            setPaying(false); setCart(newCart()); setPayCredit(false); refreshPending()
             ok('Sin internet. La venta quedó guardada y se enviará sola cuando vuelva la conexión.')
           }} />
       )}
