@@ -302,6 +302,7 @@ html { scroll-padding-bottom: 1rem; overscroll-behavior: none; }
 /* Dashboard de Inicio (ya no repite el menú lateral): solo lo importante, con letra elegante (Fraunces) para títulos y cifras clave */
 .home .sec-title { font-family: 'Fraunces', Georgia, serif; font-size: 1.05rem; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--ink); }
 .dash-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.dash-stats-2 { grid-template-columns: repeat(2, 1fr); }
 .dash-stat { display: flex; flex-direction: column; gap: .1rem; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: .65rem .75rem; box-shadow: var(--shadow); min-width: 0; }
 .dash-stat:first-child { grid-column: 1 / -1; padding: .8rem .95rem; }
 .dash-stat:first-child strong { font-family: 'Fraunces', Georgia, serif; font-size: 1.65rem; font-weight: 600; }

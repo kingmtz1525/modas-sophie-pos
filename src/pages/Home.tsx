@@ -78,21 +78,24 @@ export default function Home() {
         const pr = await supabase.from('profiles').select('id,full_name,display_name').in('id', ids)
         if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
-      // Existencias bajas: variantes con stock en o por debajo del mínimo
-      try {
-        const [v, p, st] = await Promise.all([
-          fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
-          fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
-          fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
-        ])
-        const pm = new Map(p.map((x) => [x.id, x.name]))
-        const sm = new Map(st.map((x) => [x.variant_id, x.quantity]))
-        const rows: LowRow[] = v.filter((x) => isOwner || x.is_active).map((x) => ({
-          id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), stock: sm.get(x.id) ?? 0, min: x.min_stock,
-        })).filter((r) => r.stock <= r.min)
-        setLowCount(rows.length)
-        setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)).slice(0, 5))
-      } catch { setLowFailed(true) }
+      // Existencias bajas: solo el dueño las ve en su dash; al cajero no
+      // se le cargan (no las necesita para vender).
+      if (isOwner) {
+        try {
+          const [v, p, st] = await Promise.all([
+            fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+            fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
+            fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
+          ])
+          const pm = new Map(p.map((x) => [x.id, x.name]))
+          const sm = new Map(st.map((x) => [x.variant_id, x.quantity]))
+          const rows: LowRow[] = v.map((x) => ({
+            id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), stock: sm.get(x.id) ?? 0, min: x.min_stock,
+          })).filter((r) => r.stock <= r.min)
+          setLowCount(rows.length)
+          setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)).slice(0, 5))
+        } catch { setLowFailed(true) }
+      }
       // Créditos pendientes por cobrar
       try {
         const cr = await fetchAll<CreditRow>((a, b) => supabase.from('v_credits_pending').select('credit_id,customer_id,customer_name,phone,ticket_no,original_amount,balance,created_at').eq('branch_id', branch.id).order('created_at').order('credit_id').range(a, b))
@@ -143,11 +146,11 @@ export default function Home() {
               {!loadError && (
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
-                <div className="dash-stats">
+                <div className={isOwner ? 'dash-stats' : 'dash-stats dash-stats-2'}>
                   <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
                   <div className="dash-stat"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></div>
                   <div className="dash-stat"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
-                  <div className="dash-stat low"><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></div>
+                  {isOwner && <div className="dash-stat low"><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></div>}
                 </div>
               </section>
               )}
@@ -187,13 +190,13 @@ export default function Home() {
                 </section>
               )}
 
-              {lowFailed && (
+              {isOwner && lowFailed && (
                 <section className="stack">
                   <div className="row between"><h2 className="sec-title">Por reponer</h2></div>
                   <p className="muted">No se pudo cargar el stock bajo. <button className="link" onClick={() => void load()}>Reintentar</button></p>
                 </section>
               )}
-              {low.length > 0 && (
+              {isOwner && low.length > 0 && (
                 <section className="stack">
                   <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink}>Ver inventario</Link></div>
                   <div className="dash-list">
