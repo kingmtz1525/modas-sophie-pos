@@ -287,7 +287,26 @@ html { scroll-padding-bottom: 1rem; overscroll-behavior: none; }
 .brand-sub { margin: 0; font-size: .95rem; font-weight: 700; letter-spacing: .42em; text-indent: .42em; color: var(--accent); text-transform: uppercase; }
 .login-card { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 1.4rem; display: flex; flex-direction: column; gap: .8rem; box-shadow: 0 12px 36px rgba(35, 31, 32, .10); }
 .login-card .btn-primary { min-height: 52px; border-radius: 14px; font-size: 1.05rem; font-weight: 800; box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent); }
+/* Separador y botón "Continuar con Google": blanco con borde gris, como el
+   botón oficial de Google, a ancho completo igual que el botón principal. */
+.login-sep { display: flex; align-items: center; gap: .7rem; color: var(--muted); font-size: .85rem; }
+.login-sep::before, .login-sep::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.btn-google { background: #fff; color: #1f1f1f; border: 1px solid #dadce0; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.btn-google:hover:not(:disabled) { background: #f8f9fa; }
+.login-card .btn-google { min-height: 52px; border-radius: 14px; font-size: 1rem; font-weight: 700; }
 .login .fine { margin: 0; text-align: center; color: var(--muted); font-size: .88rem; line-height: 1.5; }
+/* Enlace discreto al Aviso de Privacidad al pie de la tarjeta de acceso. */
+.login-privacy { display: block; min-height: 44px; line-height: 44px; text-align: center; color: var(--muted); font-size: .85rem; text-decoration: underline; text-underline-offset: 3px; }
+.login-privacy:active { color: var(--accent); }
+/* Aviso de Privacidad: página pública, sin inicio de sesión. Google la revisa
+   para publicar la pantalla de consentimiento de OAuth. */
+.privacy { min-height: 100vh; min-height: 100dvh; display: grid; justify-items: center; padding: 2rem 1rem calc(2rem + env(safe-area-inset-bottom)); background: var(--bg); }
+.privacy-card { width: 100%; max-width: 640px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 1.6rem; display: flex; flex-direction: column; gap: .7rem; box-shadow: var(--shadow); }
+.privacy-card h1 { font-family: 'Fraunces', Georgia, serif; font-size: 1.6rem; font-weight: 600; }
+.privacy-card h2 { font-size: 1.05rem; margin-top: .5rem; }
+.privacy-card p { margin: 0; line-height: 1.6; }
+.privacy-brand { margin: 0; font-size: .8rem; font-weight: 700; letter-spacing: .18em; color: var(--accent); text-transform: uppercase; }
+.privacy-card .btn { margin-top: .6rem; align-self: flex-start; }
 /* Campos con icono: sobre para el correo, candado y ojo para la contraseña */
 .input-icon { display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: 0 .85rem; border: 1px solid #DCD2C6; border-radius: 14px; background: #fff; color: var(--muted); }
 .input-icon:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent); }

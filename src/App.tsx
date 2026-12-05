@@ -6,6 +6,9 @@ import { UiProvider } from './ui/ui'
 import Shell from './layout/Shell'
 import Login from './pages/Login'
 import Home from './pages/Home'
+// Aviso de Privacidad: se importa directo (no lazy) porque vive fuera del
+// Suspense de Shell y debe cargar sola, sin iniciar sesión.
+import Privacy from './pages/Privacy'
 
 // Cada pantalla se descarga solo cuando se abre: la app inicia más rápido y pesa menos en el teléfono.
 const Account = lazy(() => import('./pages/Account'))
@@ -53,6 +56,10 @@ export default function App() {
       <AuthProvider>
         <BrowserRouter>
           <Routes>
+            {/* Aviso de Privacidad: ruta pública, fuera del Gate — Google la
+                revisa sin iniciar sesión y se enlaza desde la pantalla de
+                consentimiento de OAuth. */}
+            <Route path="privacidad" element={<Privacy />} />
             <Route element={<Gate />}>
               <Route index element={<Home />} />
               <Route path="venta" element={<Pos />} />
