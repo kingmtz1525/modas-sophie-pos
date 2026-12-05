@@ -40,12 +40,12 @@ export default function Expenses() {
       const [e, s, p] = await Promise.all([
         fetchAll<Expense>((a, b) => supabase.from('expenses').select('id,concept,amount,expense_date,session_id,created_by,created_at').eq('branch_id', branch.id).gte('expense_date', from).lt('expense_date', to).order('expense_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b)),
         supabase.from('cash_sessions').select('id,cashier_id,opened_at').eq('branch_id', branch.id).eq('status', 'open'),
-        supabase.from('profiles').select('id,full_name'),
+        supabase.from('profiles').select('id,full_name,display_name'),
       ])
       if (s.error) throw s.error
       setRows(e.map((x) => ({ ...x, amount: Number(x.amount) })))
       setSessions(s.data as Session[])
-      setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
     } catch (x) { err(errText(x)) } finally { setLoading(false) }
   }, [branch, month, err])
   useEffect(() => { void load() }, [load])

@@ -58,11 +58,11 @@ export default function Inventory() {
       if (isOwner && !sellMode) {
         const [m, pr] = await Promise.all([
           supabase.from('inventory_movements').select('id,variant_id,movement_type,quantity_delta,quantity_after,note,created_by,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(0, movesLimit - 1),
-          supabase.from('profiles').select('id,full_name'),
+          supabase.from('profiles').select('id,full_name,display_name'),
         ])
         if (m.error) throw m.error
         setMoves(m.data as Mov[])
-        setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+        setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
   }, [business, branch, isOwner, sellMode, err, movesLimit])

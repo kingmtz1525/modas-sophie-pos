@@ -53,8 +53,8 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
       // los abonos, no todos los perfiles.
       const ids = [...new Set((p.data as Pay[]).map((x) => x.cashier_id))]
       if (ids.length > 0) {
-        const pr = await supabase.from('profiles').select('id,full_name').in('id', ids)
-        if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+        const pr = await supabase.from('profiles').select('id,full_name,display_name').in('id', ids)
+        if (!pr.error) setNames(Object.fromEntries(((pr.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
     } catch (e) { err(errText(e)) }
   }, [creditId, business, branch, profile, err])
@@ -135,7 +135,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
               <div className="t-row t-total"><span>Abono ({methodName(paidRow.payment_method_id)})</span><span>{money(paidRow.amount)}</span></div>
               <div className="t-row t-total"><span>Saldo actual</span><span>{money(paidRow.balance_after)}</span></div>
               <div className="t-line" />
-              <div className="t-center t-sub">Atendió: {profile?.full_name}</div>
+              <div className="t-center t-sub">Atendió: {names[paidRow.cashier_id] ?? (profile?.display_name?.trim() || profile?.full_name || 'Sin nombre')}</div>
             </div>
             <div className="row no-print"><Button variant="ghost" onClick={() => window.print()}>Imprimir</Button><Button onClick={() => setReceipt(null)}>Listo</Button></div>
           </div>

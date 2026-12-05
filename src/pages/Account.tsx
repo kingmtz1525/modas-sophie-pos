@@ -38,7 +38,7 @@ function QuickAccess() {
         const { data, error: e2 } = await supabase.rpc('enroll_device', { p_label: navigator.platform || 'Teléfono' })
         if (e2) throw e2
         const d = data as { device_id: string; secret: string }
-        const cred = { deviceId: d.device_id, secret: d.secret, name: (profile?.full_name || 'Empleado').split(' ')[0] }
+        const cred = { deviceId: d.device_id, secret: d.secret, name: (profile?.display_name || profile?.full_name || 'Usuario').split(' ')[0] }
         saveDevice(cred); setDevice(cred)
         ok('Listo: ya puedes entrar con tu PIN en este teléfono')
       } else ok('PIN actualizado')
@@ -171,7 +171,7 @@ export default function Account() {
     <div className="stack-lg narrow">
       <h1>Mi cuenta</h1>
       <div className="card">
-        <div className="row between"><p className="big">{profile?.full_name || 'Usuario'}</p><span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span></div>
+        <div className="row between"><p className="big">{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</p></div>
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       <DisplayName />

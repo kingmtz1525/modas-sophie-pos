@@ -166,8 +166,7 @@ export default function Shell() {
           <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
           <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
           <div className="who">
-            <strong>{profile?.full_name || 'Usuario'}</strong>
-            <span className="role-chip">{isOwner ? 'Dueño' : 'Cajero'}</span>
+            <strong>{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</strong>
           </div>
         </div>
         <nav>

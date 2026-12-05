@@ -60,8 +60,8 @@ export default function Caja() {
       setCuts(c.data as Cut[])
       const ids = [...new Set((c.data as Cut[]).map((x) => x.cashier_id))]
       if (ids.length > 0) {
-        const p = await supabase.from('profiles').select('id,full_name').in('id', ids)
-        if (!p.error) setCutNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+        const p = await supabase.from('profiles').select('id,full_name,display_name').in('id', ids)
+        if (!p.error) setCutNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
     } catch (e) { err(errText(e)); setSession(null) }
   }, [branch, profile, err, movesLimit])
@@ -190,7 +190,7 @@ export default function Caja() {
               <h2>Historial de cortes</h2>
               {cuts.map((c) => (
                 <div key={c.id} className="assign">
-                  <button type="button" className="link" onClick={() => void showCut(c.id)}>{cutNames[c.cashier_id] ?? 'Cajero'} · {dateTime(c.opened_at)} → {c.closed_at ? dateTime(c.closed_at) : 'sin cerrar'}</button>
+                  <button type="button" className="link" onClick={() => void showCut(c.id)}>{cutNames[c.cashier_id] ?? 'Sin nombre'} · {dateTime(c.opened_at)} → {c.closed_at ? dateTime(c.closed_at) : 'sin cerrar'}</button>
                   {cutDetail?.id === c.id && (
                     <>
                       <Summary s={cutDetail.s} showExpected={isOwner} />

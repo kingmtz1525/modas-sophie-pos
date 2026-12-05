@@ -17,7 +17,7 @@ const ACTIONS: Record<string, string> = {
   set_pin: 'Asignó PIN', reset_pin_lock: 'Desbloqueó PIN', clear_pin: 'Quitó PIN', pin_locked: 'PIN bloqueado (intentos)', pin_disabled: 'PIN desactivado (intentos)',
 }
 const ENTITIES: Record<string, string> = {
-  profiles: 'Empleado', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
+  profiles: 'Perfil', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
   payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
   sales: 'Venta', cash_sessions: 'Caja', cash_movements: 'Movimiento de caja', credit_payments: 'Abono a crédito', inventory_movements: 'Movimiento de existencias',
   devices: 'Teléfono', categories: 'Categoría', customers: 'Cliente',
@@ -62,10 +62,10 @@ export default function Audit() {
     if (badRange) { setRows([]); setMore(false); setLoading(false); return }
     setLoading(true)
     try {
-      const [r, p] = await Promise.all([build(0), supabase.from('profiles').select('id,full_name')])
+      const [r, p] = await Promise.all([build(0), supabase.from('profiles').select('id,full_name,display_name')])
       if (r.error) throw r.error
       setRows(r.data as Log[]); setMore((r.data as Log[]).length === PAGE)
-      setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string }[]).map((x) => [x.id, x.full_name])))
+      setNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
   }, [build, err, badRange])
   useEffect(() => { void load() }, [load])
