@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { applyTheme, logoForTheme, readLastTheme, useLogos } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
 import { errText } from '../lib/errors'
+import { useBackToClose } from '../lib/backStack'
 import { Button, Field, Icon } from '../ui/ui'
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
@@ -22,6 +23,9 @@ export default function Login() {
   // Recuperación de contraseña (AUD-33)
   const [forgot, setForgot] = useState(false)
   const [forgotSent, setForgotSent] = useState(false)
+  // Regresar del teléfono: de "Olvidé mi contraseña" vuelve a entrar
+  // (igual que el botón "Volver a entrar": resetea el envío y el error).
+  useBackToClose(forgot, () => { setForgot(false); setForgotSent(false); setError(null) })
   const [newPw, setNewPw] = useState('')
   const [newPw2, setNewPw2] = useState('')
   const padRef = useRef<HTMLDivElement>(null)

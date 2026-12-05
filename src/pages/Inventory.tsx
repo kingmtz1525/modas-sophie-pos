@@ -5,6 +5,7 @@ import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
 import { bustCatalogCache } from '../lib/catalogCache'
 import { addToCart, cartItemCount, readCart } from '../lib/cart'
+import { useBackToClose } from '../lib/backStack'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
@@ -94,6 +95,8 @@ export default function Inventory() {
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
   }, [baseRows])
   const selected = selectedId ? groups.find((g) => g.id === selectedId) ?? null : null
+  // Regresar del teléfono: del detalle de un modelo vuelve a la lista.
+  useBackToClose(selected !== null, () => setSelectedId(null))
   const shownGroups = useMemo(() => {
     const terms = norm(q).split(/\s+/).filter(Boolean)
     return groups.filter((g) => (filter === 'low' ? g.level !== 'ok' : true)

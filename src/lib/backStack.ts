@@ -14,6 +14,8 @@
  * `simulatePopstateForTests`. En la app real se usa `window.history`.
  */
 
+import { useEffect, useRef } from 'react'
+
 export interface BackHistoryLike {
   readonly state: unknown
   pushState(state: unknown, url: string): void
@@ -114,4 +116,21 @@ export function setBackHistoryForTests(history: BackHistoryLike) {
 /** Solo para tests: dispara el manejador de `popstate` como si el usuario pulsara atrás. */
 export function simulatePopstateForTests() {
   onPopState()
+}
+
+/**
+ * Regresar del teléfono para una vista interna (no modal): mientras `open`
+ * sea true, el regreso cierra la vista con `onClose` en vez de cambiar de
+ * ruta. Al cerrarse por su botón o enlace, la entrada se libera igual y no
+ * deja entradas fantasma. El `onClose` se resuelve por referencia
+ * actualizada (como el `onCloseRef` de Modal), no con el cierre capturado
+ * al registrar, para no cerrar con un estado viejo.
+ */
+export function useBackToClose(open: boolean, onClose: () => void) {
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose })
+  useEffect(() => {
+    if (!open) return
+    return registerBackAction(() => onCloseRef.current())
+  }, [open])
 }

@@ -5,6 +5,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { Button, Field, useUi } from '../ui/ui'
 import { fetchOpenSession } from '../pos/data'
+import { useBackToClose } from '../lib/backStack'
 import { withTimeout } from '../lib/timeout'
 import type { CashSession, CashSummary } from '../types'
 
@@ -29,6 +30,8 @@ export default function Caja() {
   const [cuts, setCuts] = useState<Cut[]>([])
   const [cutNames, setCutNames] = useState<Record<string, string>>({})
   const [cutDetail, setCutDetail] = useState<{ id: string; s: CashSummary } | null>(null)
+  // Regresar del teléfono: colapsa el resumen del corte abierto.
+  useBackToClose(cutDetail !== null, () => setCutDetail(null))
   const [closed, setClosed] = useState<CashSummary | null>(null)
   const [opening, setOpening] = useState('')
   const [type, setType] = useState<keyof typeof TYPES>('expense')
