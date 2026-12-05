@@ -21,6 +21,11 @@ export function cardProviders(methods: PayMethod[]): PayMethod[] {
   return methods.filter((m) => m.kind === 'card' && m.fee_percent !== null && m.fee_percent !== undefined)
 }
 
+/** Todos los métodos de tarjeta (Clip, Stori y la Tarjeta genérica), en el orden en que llegan. */
+export function cardMethods(methods: PayMethod[]): PayMethod[] {
+  return methods.filter((m) => m.kind === 'card')
+}
+
 export interface PrimarySelection {
   /** null = la primera fila usa un método sin grupo principal (kind 'other' o desconocido). */
   group: PayGroupKind | 'credit' | null
@@ -28,10 +33,10 @@ export interface PrimarySelection {
   providerId: string | null
 }
 
-/** Selección principal derivada de las filas de pago: sin filas = Crédito; si no, el kind de la primera fila. */
-export function primarySelection(rows: { methodId: string }[], methods: PayMethod[]): PrimarySelection {
-  if (rows.length === 0) return { group: 'credit', providerId: null }
-  const m = methods.find((x) => x.id === rows[0].methodId)
+/** Selección derivada de un solo método elegido (abonos, cambios, devoluciones). */
+export function methodSelection(methodId: string, methods: PayMethod[]): PrimarySelection {
+  if (!methodId) return { group: null, providerId: null }
+  const m = methods.find((x) => x.id === methodId)
   if (!m) return { group: null, providerId: null }
   if (m.kind === 'cash') return { group: 'cash', providerId: null }
   if (m.kind === 'transfer') return { group: 'transfer', providerId: null }
@@ -40,4 +45,10 @@ export function primarySelection(rows: { methodId: string }[], methods: PayMetho
     return { group: 'card', providerId: isProvider ? m.id : null }
   }
   return { group: null, providerId: null }
+}
+
+/** Selección principal derivada de las filas de pago: sin filas = Crédito; si no, el kind de la primera fila. */
+export function primarySelection(rows: { methodId: string }[], methods: PayMethod[]): PrimarySelection {
+  if (rows.length === 0) return { group: 'credit', providerId: null }
+  return methodSelection(rows[0].methodId, methods)
 }

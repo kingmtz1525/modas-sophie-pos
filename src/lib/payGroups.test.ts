@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardProviders, payGroups, primarySelection } from './payGroups'
+import { cardMethods, cardProviders, methodSelection, payGroups, primarySelection } from './payGroups'
 import type { PayMethod } from '../types'
 
 const efectivo: PayMethod = { id: 'ef', name: 'Efectivo', kind: 'cash' }
@@ -26,6 +26,35 @@ describe('cardProviders', () => {
   it('solo Clip y Stori (con comisión); la Tarjeta genérica no va', () => {
     expect(cardProviders(all).map((m) => m.name)).toEqual(['Clip', 'Stori'])
     expect(cardProviders([tarjeta, efectivo])).toEqual([])
+  })
+})
+
+describe('cardMethods', () => {
+  it('todos los métodos de tarjeta, incluida la genérica', () => {
+    expect(cardMethods(all).map((m) => m.name)).toEqual(['Clip', 'Stori', 'Tarjeta'])
+    expect(cardMethods([tarjeta, efectivo])).toEqual([tarjeta])
+    expect(cardMethods([efectivo, transferencia])).toEqual([])
+  })
+})
+
+describe('methodSelection', () => {
+  it('sin método no marca nada', () => {
+    expect(methodSelection('', all)).toEqual({ group: null, providerId: null })
+  })
+  it('Efectivo y Transferencia marcan su grupo', () => {
+    expect(methodSelection('ef', all)).toEqual({ group: 'cash', providerId: null })
+    expect(methodSelection('tr', all)).toEqual({ group: 'transfer', providerId: null })
+  })
+  it('Clip y Stori marcan Tarjeta y al proveedor', () => {
+    expect(methodSelection('cl', all)).toEqual({ group: 'card', providerId: 'cl' })
+    expect(methodSelection('st', all)).toEqual({ group: 'card', providerId: 'st' })
+  })
+  it('Tarjeta genérica marca Tarjeta sin proveedor', () => {
+    expect(methodSelection('tj', all)).toEqual({ group: 'card', providerId: null })
+  })
+  it('método desconocido o sin grupo no marca nada', () => {
+    expect(methodSelection('xx', all)).toEqual({ group: null, providerId: null })
+    expect(methodSelection('ot', [...all, otro])).toEqual({ group: null, providerId: null })
   })
 })
 

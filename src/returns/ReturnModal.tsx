@@ -3,10 +3,11 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
+import { cardMethods, cardProviders, methodSelection, PAY_GROUP_LABELS, payGroups, type PayGroupKind } from '../lib/payGroups'
 import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 
 interface Item { id: string; description: string; quantity: number; line_total: number }
-interface Method { id: string; name: string; kind: string }
+interface Method { id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other' }
 interface Sess { id: string; cashier_id: string; opened_at: string }
 
 /** Devolución parcial o cancelación de una venta (solo dueño). El servidor calcula el reembolso y nunca modifica la venta original. */
@@ -62,6 +63,18 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
   const chosen = useMemo(() => items.filter((it) => (full ? left(it) : qty[it.id] ?? 0) > 0), [items, qty, full, used]) // eslint-disable-line react-hooks/exhaustive-deps
   const anyLeft = items.some((it) => left(it) > 0)
 
+  // Selector agrupado como Cobrar: grupos en una línea (Efectivo / Tarjeta /
+  // Transferencia) y sub-fila con TODOS los métodos de tarjeta al tocar Tarjeta.
+  const groups = useMemo(() => payGroups(methods), [methods])
+  const cards = useMemo(() => cardMethods(methods), [methods])
+  const sel = methodSelection(methodId, methods)
+  const selectGroup = (kind: PayGroupKind) => {
+    const m = kind === 'card'
+      ? (cardProviders(methods)[0] ?? cards[0])
+      : groups.find((g) => g.kind === kind)?.methods[0]
+    if (m) setMethodId(m.id)
+  }
+
   const submit = async () => {
     if (reason.trim().length < 3) return err('Escribe el motivo (mínimo 3 letras)')
     if (chosen.length === 0) return err('Elige al menos un artículo')
@@ -100,20 +113,25 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
             )
           })}
           <Field label="Motivo (obligatorio)"><input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-          <div className="row">
-            <div className="field"><span>Reembolso por</span>
-              <div className="pay-methods">
-                {methods.map((m) => (
+          <div className="field"><span>Reembolso por</span>
+            <div className="pay-methods pay-groups">
+              {groups.map((g) => (
+                <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
+              ))}
+            </div>
+            {sel.group === 'card' && cards.length > 0 && (
+              <div className="pay-methods pay-providers">
+                {cards.map((m) => (
                   <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
                 ))}
               </div>
-            </div>
-            <PickerField label="Caja de donde sale" value={sessionId} onChange={setSessionId} placeholder="Elige caja…" options={
-              sessions.length === 0
-                ? [{ value: '', label: 'Sin caja abierta' }]
-                : sessions.map((s) => ({ value: s.id, label: `Caja abierta ${dateTime(s.opened_at)}` }))
-            } />
+            )}
           </div>
+          <PickerField label="Caja de donde sale" value={sessionId} onChange={setSessionId} placeholder="Elige caja…" options={
+            sessions.length === 0
+              ? [{ value: '', label: 'Sin caja abierta' }]
+              : sessions.map((s) => ({ value: s.id, label: `Caja abierta ${dateTime(s.opened_at)}` }))
+          } />
           <p className="muted">Primero se descuenta del saldo de crédito pendiente del cliente; el resto se devuelve con el método elegido. Las existencias se reintegran. La venta original no se modifica.</p>
           <Button variant="danger" onClick={submit} busy={busy}>{full ? 'Cancelar venta' : 'Registrar devolución'}</Button>
         </div>
