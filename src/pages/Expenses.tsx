@@ -5,7 +5,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney } from '../lib/money'
 import { fetchAll } from '../lib/fetchAll'
 import { monthLocal, todayLocal } from '../lib/dates'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 
 interface Expense { id: string; concept: string; amount: number; expense_date: string; session_id: string | null; created_by: string | null; created_at: string }
 interface Session { id: string; cashier_id: string; opened_at: string }
@@ -160,12 +160,10 @@ function NewExpense({ branchId, sessions, names, onClose, onDone }: {
           <Field label="Importe"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
           <Field label="Fecha"><input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
-        <Field label="¿Salió de una caja abierta?" hint="Si eliges una caja, el gasto baja su efectivo esperado.">
-          <select value={session} onChange={(e) => setSession(e.target.value)}>
-            <option value="">No, no salió de ninguna caja</option>
-            {sessions.map((s) => <option key={s.id} value={s.id}>Caja de {names[s.cashier_id] ?? 'Sin nombre'} (abierta {dateTime(s.opened_at)})</option>)}
-          </select>
-        </Field>
+        <PickerField label="¿Salió de una caja abierta?" hint="Si eliges una caja, el gasto baja su efectivo esperado." value={session} onChange={setSession} options={[
+          { value: '', label: 'No, no salió de ninguna caja' },
+          ...sessions.map((s) => ({ value: s.id, label: `Caja de ${names[s.cashier_id] ?? 'Sin nombre'} (abierta ${dateTime(s.opened_at)})` })),
+        ]} />
       </div>
       <div className="modal-foot">
         <Button onClick={submit} busy={busy}>Registrar gasto</Button>

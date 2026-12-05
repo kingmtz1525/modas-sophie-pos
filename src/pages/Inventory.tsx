@@ -8,7 +8,7 @@ import { addToCart, cartItemCount, readCart } from '../lib/cart'
 import { useBackToClose } from '../lib/backStack'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
 import { colorHex, colorLabel } from '../lib/colors'
 import { productIcon } from '../lib/productIcon'
 
@@ -306,20 +306,18 @@ export function MoveModal({ row, onClose, reload }: { row: Row; onClose: () => v
           {others.length > 0 && <button className={mode === 'transfer' ? 'tab on' : 'tab'} onClick={() => setMode('transfer')}>Traspaso</button>}
         </div>
         {mode === 'in' && (
-          <Field label="Tipo">
-            <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-              <option value="purchase_in">Entrada de mercancía</option>
-              <option value="initial">Inventario inicial</option>
-            </select>
-          </Field>
+          <div className="field"><span>Tipo</span>
+            <div className="pay-methods">
+              <button type="button" className={kind === 'purchase_in' ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setKind('purchase_in')}>Entrada de mercancía</button>
+              <button type="button" className={kind === 'initial' ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setKind('initial')}>Inventario inicial</button>
+            </div>
+          </div>
         )}
         {mode === 'transfer' && (
-          <Field label="Enviar a">
-            <select value={dest} onChange={(e) => setDest(e.target.value)}>
-              <option value="">Elige sucursal…</option>
-              {others.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Field>
+          <PickerField label="Enviar a" value={dest} onChange={setDest} options={[
+            { value: '', label: 'Elige sucursal…' },
+            ...others.map((b) => ({ value: b.id, label: b.name })),
+          ]} />
         )}
         <Field label={mode === 'in' ? 'Cantidad que entra' : mode === 'adjust' ? 'Cantidad contada (total real)' : 'Cantidad a enviar'}>
           <input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} />

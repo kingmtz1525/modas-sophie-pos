@@ -106,9 +106,13 @@ export default function Exchange() {
               <div className="sum-row"><span>Diferencia a pagar</span><strong className="due-amount">{money(due)}</strong></div>
               <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
             </div>
-            <Field label="Método de pago">
-              <select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-            </Field>
+            <div className="field"><span>Método de pago</span>
+              <div className="pay-methods">
+                {methods.map((m) => (
+                  <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
+                ))}
+              </div>
+            </div>
             <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: due }])} busy={busy} disabled={!navigator.onLine}>Cobrar {money(due)} y registrar cambio</Button>
           </div>
         )}

@@ -6,7 +6,7 @@ import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney, round2 } from '../lib/money'
 import { todayLocal } from '../lib/dates'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 
 interface Supplier { id: string; name: string; phone: string; notes: string; is_active: boolean }
 interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; status: string; created_at: string }
@@ -222,12 +222,10 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
     <Modal title="Nueva compra" onClose={onClose}>
       <div className="stack">
         <div className="row row-2">
-          <Field label="Proveedor">
-            <select value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-              <option value="">Sin proveedor</option>
-              {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
-          </Field>
+          <PickerField label="Proveedor" value={supplier} onChange={setSupplier} options={[
+            { value: '', label: 'Sin proveedor' },
+            ...suppliers.map((s) => ({ value: s.id, label: s.name })),
+          ]} />
           <Field label="Fecha"><input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} /></Field>
         </div>
         <div className="row row-2">

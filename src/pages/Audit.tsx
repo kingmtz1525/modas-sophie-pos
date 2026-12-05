@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime } from '../lib/money'
 import { clearAppErrors, readAppErrors, type AppError } from '../lib/errorLog'
-import { Button, Field, useUi } from '../ui/ui'
+import { Button, Field, PickerField, useUi } from '../ui/ui'
 
 interface Log { id: number; at: string; user_id: string | null; business_id: string | null; branch_id: string | null; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
 
@@ -101,8 +101,14 @@ export default function Audit() {
       <p className="muted">Registro de operaciones importantes, que nadie puede modificar ni borrar.</p>
       <div className="card stack">
         <div className="row row-2">
-          <Field label="Acción"><select value={action} onChange={(e) => setAction(e.target.value)}><option value="">Todas</option>{Object.entries(ACTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
-          <Field label="Sobre"><select value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">Todo</option>{Object.entries(ENTITIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+          <PickerField label="Acción" value={action} onChange={setAction} options={[
+            { value: '', label: 'Todas' },
+            ...Object.entries(ACTIONS).map(([k, v]) => ({ value: k, label: v })),
+          ]} />
+          <PickerField label="Sobre" value={entity} onChange={setEntity} options={[
+            { value: '', label: 'Todo' },
+            ...Object.entries(ENTITIES).map(([k, v]) => ({ value: k, label: v })),
+          ]} />
         </div>
         <div className="row row-2">
           <Field label="Desde"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>

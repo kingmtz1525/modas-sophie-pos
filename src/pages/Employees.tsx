@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { callEmployees } from '../lib/api'
 import { errText } from '../lib/errors'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 import { runOp } from '../lib/run'
 import type { Assignment } from '../types'
 
@@ -259,10 +259,7 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
           ))}
           {free.length > 0 && (
             <div className="row">
-              <select value={addBranch} onChange={(e) => setAddBranch(e.target.value)}>
-                <option value="">Agregar sucursal…</option>
-                {free.map((b) => <option key={b.id} value={b.id}>{bName(b.business_id)} · {b.name}</option>)}
-              </select>
+              <PickerField title="Agregar sucursal" placeholder="Agregar sucursal…" value={addBranch} onChange={setAddBranch} options={free.map((b) => ({ value: b.id, label: `${bName(b.business_id)} · ${b.name}` }))} />
               <Button variant="ghost" disabled={!addBranch} busy={busy} onClick={addAssign}>Asignar</Button>
             </div>
           )}

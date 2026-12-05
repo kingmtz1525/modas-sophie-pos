@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 
 interface Item { id: string; description: string; quantity: number; line_total: number }
 interface Method { id: string; name: string; kind: string }
@@ -101,13 +101,18 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
           })}
           <Field label="Motivo (obligatorio)"><input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <div className="row">
-            <Field label="Reembolso por"><select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
-            <Field label="Caja de donde sale">
-              <select value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
-                {sessions.length === 0 && <option value="">Sin caja abierta</option>}
-                {sessions.map((s) => <option key={s.id} value={s.id}>Caja abierta {dateTime(s.opened_at)}</option>)}
-              </select>
-            </Field>
+            <div className="field"><span>Reembolso por</span>
+              <div className="pay-methods">
+                {methods.map((m) => (
+                  <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
+                ))}
+              </div>
+            </div>
+            <PickerField label="Caja de donde sale" value={sessionId} onChange={setSessionId} placeholder="Elige caja…" options={
+              sessions.length === 0
+                ? [{ value: '', label: 'Sin caja abierta' }]
+                : sessions.map((s) => ({ value: s.id, label: `Caja abierta ${dateTime(s.opened_at)}` }))
+            } />
           </div>
           <p className="muted">Primero se descuenta del saldo de crédito pendiente del cliente; el resto se devuelve con el método elegido. Las existencias se reintegran. La venta original no se modifica.</p>
           <Button variant="danger" onClick={submit} busy={busy}>{full ? 'Cancelar venta' : 'Registrar devolución'}</Button>

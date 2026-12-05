@@ -202,7 +202,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         )}
         <section className="stack">
           <h3>Forma de pago</h3>
-          <div className="pay-methods">
+          <div className="pay-methods pay-groups">
             {groups.map((g) => (
               <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
             ))}
@@ -217,12 +217,16 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           )}
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
-            <div key={i} className="row">
-              <select value={r.methodId} onChange={(e) => setRow(i, { methodId: e.target.value })}>
-                {methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-              <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
-              <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
+            <div key={i} className="stack">
+              <div className="pay-methods">
+                {methods.map((m) => (
+                  <button key={m.id} type="button" className={r.methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setRow(i, { methodId: m.id })}>{m.name}</button>
+                ))}
+              </div>
+              <div className="row">
+                <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
+                <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
+              </div>
             </div>
           ))}
           {hasInvalid && <p className="bad">Revisa los importes: hay un valor que no es un número válido.</p>}

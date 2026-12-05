@@ -105,7 +105,7 @@ input::placeholder { color: #A79A92; font-weight: 400; }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 input:disabled, select:disabled { background: var(--tonal); color: var(--muted); }
 .stack > input, .stack > select, .stack-lg > input, .stack-lg > select { flex: none; }
-.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
+.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
 .search { max-width: 460px; flex: none; width: 100%; border-radius: 16px; }
 .row > .search { flex: 1 1 220px; }
 .stack > .search { max-width: none; }
@@ -537,6 +537,10 @@ button.inv-row:active { transform: scale(.995); }
 .pay-total { position: sticky; top: 3.6rem; z-index: 2; }
 /* Métodos de pago como cápsulas claras, en vez de píldoras sueltas de distinto ancho */
 .pay-methods { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* Fila superior de Cobrar: Efectivo / Tarjeta / Transferencia / Crédito
+   siempre en una sola línea (sin envolver), repartiendo el ancho. */
+.pay-groups { flex-wrap: nowrap; gap: .4rem; }
+.pay-groups .pay-chip { flex: 1 1 auto; min-width: 0; padding: .5rem .35rem; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pay-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pay-chip { min-height: 48px; padding: .5rem .9rem; border-radius: 14px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .95rem; color: var(--ink); cursor: pointer; }
 .pay-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 800; }
@@ -591,6 +595,15 @@ button.inv-row:active { transform: scale(.995); }
 .pick { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 44px; padding: 0 1rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; color: inherit; cursor: pointer; text-align: left; width: 100%; }
 .pick:hover { background: color-mix(in srgb, var(--accent) 8%, white); }
 .pick small { flex-shrink: 0; }
+.pick-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+/* Selector con el estilo de la app (reemplaza al desplegable nativo, que en
+   Android abre el menú oscuro del sistema): botón con la opción elegida
+   que abre un Modal con las opciones como filas táctiles. */
+.picker-field { display: flex; justify-content: space-between; align-items: center; gap: .6rem; width: 100%; min-height: 44px; padding: 0 .8rem; border: 1px solid #DCD2C6; border-radius: 10px; background: #fff; font: inherit; font-size: .98rem; font-weight: 500; color: var(--ink); cursor: pointer; text-align: left; }
+.picker-field > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-field svg { flex-shrink: 0; color: var(--muted); transform: rotate(90deg); }
+.picker-field:disabled { background: var(--tonal); color: var(--muted); cursor: not-allowed; }
+.row > .picker-field { flex: 1 1 140px; min-width: 0; width: auto; }
 .plain { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; flex-direction: column; gap: .5rem; }
 .plain li { min-width: 0; overflow-wrap: break-word; }
 .plain li strong:last-child { white-space: nowrap; }

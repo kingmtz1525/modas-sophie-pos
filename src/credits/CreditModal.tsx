@@ -98,9 +98,13 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                   <h3>Registrar abono</h3>
                   <Field label="Importe"><input inputMode="decimal" placeholder={String(credit.balance)} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
                   <button className="link" onClick={() => setAmount(String(credit.balance))}>Liquidar todo ({money(credit.balance)})</button>
-                  <Field label="Método de pago">
-                    <select value={methodId} onChange={(e) => setMethodId(e.target.value)}>{methods.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
-                  </Field>
+                  <div className="field"><span>Método de pago</span>
+                    <div className="pay-methods">
+                      {methods.map((m) => (
+                        <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
+                      ))}
+                    </div>
+                  </div>
                   <Button onClick={submit} busy={busy}>Registrar abono</Button>
                 </section>
               ) : (

@@ -84,6 +84,50 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   )
 }
 
+import { pickerLabel, type PickerOption } from '../lib/picker'
+
+/** Selector con el estilo de la app: un botón con la opción elegida que al
+ *  tocarlo abre un Modal con las opciones como filas táctiles de ancho
+ *  completo (la elegida marcada con el acento). Reemplaza al desplegable
+ *  nativo, que en Android abre el menú oscuro del sistema. La opción
+ *  vacía ("Todas"/"Sin categoría") se pasa como una opción más. */
+export function PickerField({ label, title, hint, value, options, onChange, placeholder, disabled }: {
+  label?: string; title?: string; hint?: string; value: string; options: PickerOption[]
+  onChange: (value: string) => void; placeholder?: string; disabled?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const shown = pickerLabel(value, options, placeholder)
+  const button = (
+    <button type="button" className="picker-field" disabled={disabled} onClick={() => setOpen(true)} aria-haspopup="dialog">
+      <span>{shown}</span>
+      <Icon name="chevron" size={18} />
+    </button>
+  )
+  return (
+    <>
+      {label !== undefined || hint !== undefined ? (
+        <div className="field">
+          {label !== undefined && <span>{label}</span>}
+          {button}
+          {hint && <small>{hint}</small>}
+        </div>
+      ) : button}
+      {open && (
+        <Modal title={title ?? label ?? 'Elegir'} onClose={() => setOpen(false)}>
+          <div className="stack">
+            {options.map((o) => (
+              <button key={o.value} type="button" className={o.value === value ? 'pick pick-on' : 'pick'} onClick={() => { onChange(o.value); setOpen(false) }}>
+                <span>{o.label}</span>
+                {o.value === value && <Icon name="check" size={18} />}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
 /** Pila de modales abiertos: Escape y la trampa de foco solo actúan sobre el de arriba. */
 const modalStack: Array<{ close: () => void }> = []
 

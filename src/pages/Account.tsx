@@ -179,12 +179,17 @@ export default function Account() {
       {!isOwner && <QuickAccess />}
       <div className="card stack">
         <h2>Bloqueo automático</h2>
-        <Field label="Bloquear tras inactividad" hint="Al bloquear se cierra la sesión; tus ventas en curso se conservan.">
-          <select value={idle} onChange={(e) => { const n = Number(e.target.value); setIdle(n); setIdleMinutes(n) }}>
-            {IDLE_OPTIONS.map((m) => <option key={m} value={m}>{m} min</option>)}
-            {isOwner && <option value={0}>Nunca</option>}
-          </select>
-        </Field>
+        <div className="field"><span>Bloquear tras inactividad</span>
+          <div className="pay-methods">
+            {IDLE_OPTIONS.map((m) => (
+              <button key={m} type="button" className={idle === m ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => { setIdle(m); setIdleMinutes(m) }}>{m} min</button>
+            ))}
+            {isOwner && (
+              <button type="button" className={idle === 0 ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => { setIdle(0); setIdleMinutes(0) }}>Nunca</button>
+            )}
+          </div>
+          <small>Al bloquear se cierra la sesión; tus ventas en curso se conservan.</small>
+        </div>
         <div className="row">
           <Button variant="ghost" onClick={() => void lock()}>Bloquear ahora</Button>
           <Button variant="danger" onClick={() => void signOut()}>Cerrar sesión</Button>

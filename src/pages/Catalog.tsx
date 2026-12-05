@@ -6,7 +6,7 @@ import { fetchAll, norm } from '../lib/fetchAll'
 import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
-import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
 import { productIcon } from '../lib/productIcon'
 import { runOp } from '../lib/run'
 import { MoveModal, type Row as StockRow } from './Inventory'
@@ -356,13 +356,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 
   const categoryField = (
     <>
-      <Field label="Categoría">
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-          <option value="">Sin categoría</option>
-          {cats.filter((c) => c.is_active || c.id === categoryId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          <option value={NEW_CAT}>➕ Nueva categoría…</option>
-        </select>
-      </Field>
+      <PickerField label="Categoría" value={categoryId} onChange={setCategoryId} options={[
+        { value: '', label: 'Sin categoría' },
+        ...cats.filter((c) => c.is_active || c.id === categoryId).map((c) => ({ value: c.id, label: c.name })),
+        { value: NEW_CAT, label: '➕ Nueva categoría…' },
+      ]} />
       {categoryId === NEW_CAT && <Field label="Nombre de la categoría nueva"><input maxLength={80} value={newCat} onChange={(e) => setNewCat(e.target.value)} /></Field>}
     </>
   )

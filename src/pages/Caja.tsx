@@ -172,12 +172,12 @@ export default function Caja() {
           </div>
           <form className="card stack" onSubmit={addMove}>
             <h2>Registrar movimiento de efectivo</h2>
-            <div className="row">
-              <select value={type} onChange={(e) => { setType(e.target.value as keyof typeof TYPES); moveKey.current = crypto.randomUUID() }}>
-                {(Object.keys(TYPES) as (keyof typeof TYPES)[]).map((k) => <option key={k} value={k}>{TYPES[k]}</option>)}
-              </select>
-              <input inputMode="decimal" required placeholder="Importe" value={amount} onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, '')); moveKey.current = crypto.randomUUID() }} />
+            <div className="pay-methods">
+              {(Object.keys(TYPES) as (keyof typeof TYPES)[]).map((k) => (
+                <button key={k} type="button" className={type === k ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => { setType(k); moveKey.current = crypto.randomUUID() }}>{TYPES[k]}</button>
+              ))}
             </div>
+            <input inputMode="decimal" required placeholder="Importe" value={amount} onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, '')); moveKey.current = crypto.randomUUID() }} />
             <Field label="Concepto"><input maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); moveKey.current = crypto.randomUUID() }} /></Field>
             <Button type="submit" busy={busy} disabled={!amount || !navigator.onLine}>Registrar</Button>
           </form>

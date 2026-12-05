@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { money } from '../lib/money'
 import { csvOf, type Report } from '../lib/reportCsv'
-import { Button, Field, useUi } from '../ui/ui'
+import { Button, Field, PickerField, useUi } from '../ui/ui'
 
 type Preset = 'today' | 'week' | 'month' | 'custom'
 
@@ -127,19 +127,15 @@ export default function Reports() {
           </div>
         )}
         <div className="row">
-          <Field label="Negocio">
-            <select value={businessId} onChange={(e) => { setBusinessId(e.target.value); setBranchId('') }}>
-              <option value="">Todos (consolidado)</option>
-              {businesses.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          </Field>
+          <PickerField label="Negocio" value={businessId} onChange={(v) => { setBusinessId(v); setBranchId('') }} options={[
+            { value: '', label: 'Todos (consolidado)' },
+            ...businesses.map((b) => ({ value: b.id, label: b.name })),
+          ]} />
           {businessId && (
-            <Field label="Sucursal">
-              <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-                <option value="">Todas</option>
-                {branches.filter((b) => b.business_id === businessId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </Field>
+            <PickerField label="Sucursal" value={branchId} onChange={setBranchId} options={[
+              { value: '', label: 'Todas' },
+              ...branches.filter((b) => b.business_id === businessId).map((b) => ({ value: b.id, label: b.name })),
+            ]} />
           )}
         </div>
         <button type="button" className={compare ? 'cat-chip on' : 'cat-chip'} onClick={() => setCompare(!compare)}>Comparar con período anterior</button>
