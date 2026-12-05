@@ -524,6 +524,9 @@ button.inv-row:active { transform: scale(.995); }
 /* Crédito: borde punteado para distinguirlo de los pagos inmediatos (no es un pago, es un saldo). */
 .pay-chip-credit { border-style: dashed; border-width: 1.5px; }
 .pay-chip-credit.on { border-style: solid; }
+/* Sub-fila de proveedores de tarjeta (Clip/Stori): misma familia de botones, algo más compacta. */
+.pay-providers { margin-top: -.1rem; }
+.pay-chip-sub { min-height: 40px; padding: .35rem .8rem; font-size: .9rem; border-radius: 12px; }
 /* Interruptor "Cobrar la comisión al cliente": casilla grande y texto claro. */
 .fee-toggle { display: flex; align-items: center; gap: .55rem; font-weight: 700; cursor: pointer; }
 .fee-toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex-shrink: 0; }

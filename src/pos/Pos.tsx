@@ -458,6 +458,7 @@ export default function Pos() {
       {quick && <QuickModal onClose={() => setQuick(false)} onAdd={(line) => { setCart((c) => ({ ...c, lines: [...c.lines, line] })); setQuick(false) }} />}
       {paying && data.session && (
         <PayModal cart={{ ...cart, discount: canDiscount ? cart.discount : 0 }} total={total} methods={data.methods} customers={data.customers} sessionId={data.session.id} initialMethodId={payMethod ?? undefined} initialCredit={payCredit}
+          canDiscount={canDiscount} onDiscount={(d) => setCart((c) => ({ ...c, discount: d }))}
           onCustomer={(id) => setCart((c) => ({ ...c, customerId: id }))} onNewCustomer={(c) => data.setCustomers((x) => [...x, c])}
           onClose={() => setPaying(false)}
           onDone={(saleId, smsPhone) => {

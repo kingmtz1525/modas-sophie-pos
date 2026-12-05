@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
 import { grossUpSurcharge, methodFee } from '../lib/fees'
+import { cardProviders, PAY_GROUP_LABELS, payGroups, primarySelection, type PayGroupKind } from '../lib/payGroups'
 import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
@@ -17,13 +18,16 @@ interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
   /** Venta a crédito: el cobro abre sin pago y con el saldo completo a crédito. */
   initialCredit?: boolean
+  /** Descuento total editable desde el cobro (solo si quien cobra puede descontar). */
+  canDiscount?: boolean
+  onDiscount?: (d: number) => void
   onCustomer: (id: string | null) => void; onNewCustomer: (c: Customer) => void
   onClose: () => void; onDone: (saleId: string, smsPhone: string | null) => void
   /** AUD-31: cuando el cobro no llega al servidor por falta de internet, la venta queda en cola. */
   onQueued: (sale: QueuedSale) => void
 }
 
-export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, initialCredit, onCustomer, onNewCustomer, onClose, onDone, onQueued }: Props) {
+export default function PayModal({ cart, total, methods, customers, sessionId, initialMethodId, initialCredit, canDiscount, onDiscount, onCustomer, onNewCustomer, onClose, onDone, onQueued }: Props) {
   const { business, branch, profile } = useAuth()
   const { err } = useUi()
   const [rows, setRows] = useState<{ methodId: string; amount: string }[]>(() => (
@@ -75,6 +79,39 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
   const payAll = (m: PayMethod) => setRows([{ methodId: m.id, amount: total.toFixed(2) }])
   const setRow = (i: number, patch: Partial<{ methodId: string; amount: string }>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+
+  // Grupos principales (Efectivo / Tarjeta / Transferencia) y proveedores
+  // de tarjeta con comisión (Clip/Stori); la selección se deriva de las filas,
+  // así que refleja también el método con el que se abrió el cobro desde Venta.
+  const groups = useMemo(() => payGroups(methods), [methods])
+  const providers = useMemo(() => cardProviders(methods), [methods])
+  const sel = primarySelection(rows, methods)
+  const selectGroup = (kind: PayGroupKind) => {
+    if (kind === 'card') {
+      // Tarjeta: la primera opción es el primer proveedor con comisión (Clip);
+      // si no hay proveedores, el primer método de tarjeta (la genérica).
+      const m = providers[0] ?? groups.find((g) => g.kind === 'card')?.methods[0]
+      if (m) payAll(m)
+      return
+    }
+    const m = groups.find((g) => g.kind === kind)?.methods[0]
+    if (m) payAll(m)
+  }
+  const selectProvider = (m: PayMethod) => payAll(m)
+
+  // Descuento total desde el cobro: se limita al subtotal (total + descuento
+  // actual) y se re-basan las filas a una sola con el método principal y el
+  // nuevo total; si estaba todo a crédito, las filas siguen vacías y el
+  // crédito es el nuevo total. El total y la comisión se recalculan solos
+  // cuando Pos pasa el total nuevo.
+  const changeDiscount = (raw: string) => {
+    if (!onDiscount) return
+    const subtotal = round2(total + cart.discount)
+    const d = Math.min(subtotal, Number(raw.replace(/[^0-9.]/g, '')) || 0)
+    onDiscount(d)
+    if (rows.length === 0) return
+    setRows([{ methodId: rows[0].methodId, amount: round2(subtotal - d).toFixed(2) }])
+  }
 
   const addCustomer = async () => {
     if (!business || !branch || newName.trim().length < 1) return
@@ -160,13 +197,24 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
     <Modal title="Cobrar" onClose={onClose}>
       <div className="stack-lg">
         <div className="total-box pay-total"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
+        {canDiscount && (
+          <label className="mini">Descuento total $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" onChange={(e) => changeDiscount(e.target.value)} /></label>
+        )}
         <section className="stack">
           <h3>Forma de pago</h3>
-          <div className="pay-methods">{methods.map((m) => (
-            <button key={m.id} type="button" className={rows.some((r) => r.methodId === m.id) ? 'pay-chip on' : 'pay-chip'} onClick={() => payAll(m)}>Todo en {m.name}</button>
-          ))}
-            <button type="button" className={rows.length === 0 ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setRows([])}>Todo a crédito</button>
+          <div className="pay-methods">
+            {groups.map((g) => (
+              <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
+            ))}
+            <button type="button" className={sel.group === 'credit' ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setRows([])}>Crédito</button>
           </div>
+          {sel.group === 'card' && providers.length > 0 && (
+            <div className="pay-methods pay-providers">
+              {providers.map((p) => (
+                <button key={p.id} type="button" className={sel.providerId === p.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => selectProvider(p)}>{p.name}</button>
+              ))}
+            </div>
+          )}
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="row">
