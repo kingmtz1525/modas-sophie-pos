@@ -3,14 +3,14 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
-import { clearAmbiguousKey, clearAmbiguousKeyAny, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
+import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 import type { Customer, PayMethod } from '../types'
 
 export interface CartLine { id: string; variantId: string | null; description: string; unitPrice: number; qty: number; discount: number }
-export interface Cart { lines: CartLine[]; customerId: string | null; discount: number; key: string }
+export interface Cart { lines: CartLine[]; customerId: string | null; discount: number; key: string; name: string }
 
 interface Props {
   cart: Cart; total: number; methods: PayMethod[]; customers: Customer[]; sessionId: string; initialMethodId?: string
@@ -116,7 +116,9 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         ? 'No se pudo confirmar el cobro. Es posible que la venta ya se haya registrado: no la vuelvas a cobrar. Reintenta con este mismo carrito o revisa Ventas.'
         : errText(error))
     }
-    if (profile) { clearAmbiguousKey(profile.id, branch.id); clearAmbiguousKeyAny(profile.id) }
+    // Con varios carritos, la clave ambigua solo se limpia si es la de este
+    // carrito: borrarla sin comprobar quitaría el aviso de otro carrito.
+    if (profile) { clearAmbiguousKeyIf(profile.id, branch.id, cart.key); clearAmbiguousKeyAnyIf(profile.id, cart.key) }
     onDone(data as string, smsPhone.trim() || null)
   }
 

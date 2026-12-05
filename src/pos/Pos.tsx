@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { branchKey, readJson, writeJson } from '../lib/storage'
 import { businessLogo, useLogos } from '../lib/theme'
 import { colorHex, colorLabel } from '../lib/colors'
 import { norm } from '../lib/fetchAll'
@@ -11,11 +10,9 @@ import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import Ticket from './Ticket'
-import { clearAmbiguousKey, clearAmbiguousKeyAny, readAmbiguousKey, readAmbiguousKeyAny } from '../lib/cart'
+import { activeCart, addCart, cartItemCount, clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, MAX_CARTS, newCartState, readAmbiguousKey, readAmbiguousKeyAny, readCarts, removeCart, renameCart, setActiveCart, updateActiveCart, writeCarts, type CartState } from '../lib/cart'
 import { readQueue, removeQueued, syncQueue, type QueuedSale } from '../lib/offlineQueue'
 import { dateTime } from '../lib/money'
-
-const newCart = (): Cart => ({ lines: [], customerId: null, discount: 0, key: crypto.randomUUID() })
 
 /** Un producto con todas sus variantes, para la cuadrícula del catálogo de venta. */
 interface ProdGroup {
@@ -28,16 +25,19 @@ export default function Pos() {
   useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const data = usePosData()
   const { err, ok, confirm } = useUi()
-  const cartKey = profile && branch ? branchKey(profile.id, branch.id, 'cart') : null
-  // El carrito vive por empleado y sucursal; sobrevive a bloqueos y recargas, y se borra al cambiar de sucursal o cerrar sesión.
-  const [cart, setCart] = useState<Cart>(() => (cartKey && readJson<Cart>(cartKey)) || newCart())
-  // AUD-60: si el teléfono no deja guardar, se avisa una vez en vez de perder el carrito en silencio.
+  // Carritos múltiples: viven por empleado y sucursal; sobreviven a bloqueos
+  // y recargas, y se borran al cambiar de sucursal o cerrar sesión.
+  const [carts, setCarts] = useState<CartState>(() => (profile && branch ? readCarts(profile.id, branch.id) : newCartState()))
+  const cart = activeCart(carts)
+  // Cambiar el carrito activo sin tocar los demás.
+  const setCart = (updater: Cart | ((c: Cart) => Cart)) => setCarts((s) => updateActiveCart(s, updater))
+  // AUD-60: si el teléfono no deja guardar, se avisa una vez en vez de perder los carritos en silencio.
   const saveFailed = useRef(false)
   useEffect(() => {
-    if (!cartKey) return
-    if (writeJson(cartKey, cart)) { saveFailed.current = false; return }
-    if (!saveFailed.current) { saveFailed.current = true; err('No se pudo guardar el carrito en este teléfono. Revisa el espacio disponible.') }
-  }, [cart, cartKey, err])
+    if (!profile || !branch) return
+    if (writeCarts(profile.id, branch.id, carts)) { saveFailed.current = false; return }
+    if (!saveFailed.current) { saveFailed.current = true; err('No se pudieron guardar los carritos en este teléfono. Revisa el espacio disponible.') }
+  }, [carts, profile, branch, err])
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('') // '' = todas las categorías
   const [pick, setPick] = useState<ProdGroup | null>(null)
@@ -194,9 +194,47 @@ export default function Pos() {
     if (st !== null && qty > st) err(`Solo hay ${st} disp. de ${line.description}`)
     patch(id, { qty: capped })
   }
-  /** Vaciar el carrito (AUD-07, AUD-22): siempre pide confirmación, y si hay
-   *  un cobro sin confirmar de este carrito avisa del riesgo de duplicar la
-   *  venta antes de descartar la clave. */
+  // Carritos múltiples: cambiar, crear, eliminar y renombrar. Al cambiar de
+  // carrito se resetean el descuento por línea abierto y el deshacer, que
+  // pertenecen al carrito anterior.
+  const switchCart = (key: string) => {
+    setCarts((s) => setActiveCart(s, key))
+    setDiscId(null); setRemoved(null)
+  }
+  const createCart = () => {
+    if (carts.carts.length >= MAX_CARTS) return err(`Solo puedes tener ${MAX_CARTS} carritos a la vez. Cobra o vacía uno para abrir otro.`)
+    setCarts((s) => addCart(s))
+    setDiscId(null); setRemoved(null)
+  }
+  const deleteCart = async (key: string) => {
+    const target = carts.carts.find((c) => c.key === key)
+    if (!target) return
+    if (target.lines.length > 0) {
+      const n = cartItemCount(target)
+      if (!(await confirm(`¿Eliminar "${target.name}" con ${n} artículo${n === 1 ? '' : 's'}? El carrito se descarta sin cobrar.`, { confirmText: 'Eliminar', danger: true }))) return
+    }
+    setCarts((s) => removeCart(s, key))
+    setDiscId(null); setRemoved(null)
+  }
+  // Al cobrar (o encolar) un carrito se elimina de la lista y se activa otro;
+  // si no queda ninguno, se crea un "Carrito 1" vacío.
+  const dropCart = (key: string) => {
+    setCarts((s) => removeCart(s, key))
+    setDiscId(null); setRemoved(null)
+  }
+  const [renaming, setRenaming] = useState<Cart | null>(null)
+  const [renameName, setRenameName] = useState('')
+  const openRename = (c: Cart) => { setRenaming(c); setRenameName(c.name) }
+  const saveRename = () => {
+    if (!renaming) return
+    if (!renameName.trim()) return err('Escribe un nombre para el carrito')
+    setCarts((s) => renameCart(s, renaming.key, renameName))
+    setRenaming(null)
+  }
+  /** Vaciar el carrito activo (AUD-07, AUD-22): siempre pide confirmación,
+   *  y si hay un cobro sin confirmar de este carrito avisa del riesgo de
+   *  duplicar la venta antes de descartar la clave. El carrito conserva su
+   *  nombre pero estrena clave de cobro, como un carrito nuevo. */
   const clearCart = async () => {
     // La clave ambigua se busca por sucursal y a nivel de empleado (AUD-07):
     // si el cajero cambió de sucursal tras un cobro sin confirmar, el aviso
@@ -208,9 +246,10 @@ export default function Pos() {
       ? 'Hay un cobro de este carrito que no se pudo confirmar (posible corte de internet). Si vacías y vuelves a cobrar la misma venta, podría cobrarse dos veces. Para no duplicarla, reintenta el cobro con este mismo carrito en vez de vaciarlo.\n\n¿Vaciar el carrito de todos modos?'
       : '¿Vaciar el carrito? Se quitan todos los artículos.'
     if (!(await confirm(warn, { confirmText: 'Vaciar', danger: true }))) return
-    if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
-    if (profile) clearAmbiguousKeyAny(profile.id)
-    setCart(newCart()); setPayCredit(false)
+    if (profile && branch) clearAmbiguousKeyIf(profile.id, branch.id, cart.key)
+    if (profile) clearAmbiguousKeyAnyIf(profile.id, cart.key)
+    setCart((c) => ({ lines: [], customerId: null, discount: 0, key: crypto.randomUUID(), name: c.name }))
+    setPayCredit(false); setDiscId(null); setRemoved(null)
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
@@ -225,6 +264,8 @@ export default function Pos() {
   const gross = round2(cart.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0))
   const discountTotal = round2(gross - total)
   const count = cart.lines.reduce((s, l) => s + l.qty, 0)
+  // Total de un carrito cualquiera, para mostrarlo en su pestaña.
+  const cartTotalOf = (c: Cart) => round2(c.lines.reduce((s, l) => s + l.qty * l.unitPrice - l.discount, 0) - (canDiscount ? c.discount : 0))
 
   if (data.loading) return <p className="muted">Cargando…</p>
   if (data.error) return <div className="alert alert-err">{data.error} <button className="link" onClick={() => void data.reload()}>Reintentar</button></div>
@@ -240,6 +281,29 @@ export default function Pos() {
 
   return (
     <div className="pos">
+      {/* Carritos múltiples: una pestaña por cliente. Tocar cambia de carrito
+          sin perder la venta de nadie; "+" abre uno nuevo y "×" lo elimina. */}
+      <div className="cart-tabs" role="tablist" aria-label="Carritos de compra">
+        {carts.carts.map((c) => {
+          const isActive = c.key === carts.activeId
+          const n = cartItemCount(c)
+          return (
+            <span key={c.key} className={isActive ? 'cart-tab on' : 'cart-tab'} role="tab" aria-selected={isActive}>
+              <button type="button" className="cart-tab-main" onClick={() => switchCart(c.key)} aria-label={`${c.name}, ${n} artículo${n === 1 ? '' : 's'}, ${money(cartTotalOf(c))}`}>
+                <strong>{c.name}</strong>
+                <small>{n} · {money(cartTotalOf(c))}</small>
+              </button>
+              {isActive && (
+                <button type="button" className="cart-tab-rename" aria-label={`Renombrar ${c.name}`} onClick={() => openRename(c)}>✎</button>
+              )}
+              <button type="button" className="cart-tab-x" aria-label={`Eliminar ${c.name}`} onClick={() => void deleteCart(c.key)}>×</button>
+            </span>
+          )
+        })}
+        {carts.carts.length < MAX_CARTS && (
+          <button type="button" className="cart-tab cart-tab-add" onClick={createCart}>+ Nuevo</button>
+        )}
+      </div>
       <section className="pos-catalog stack">
         {data.offline && (
           <div className="alert alert-warn">Sin internet: vendiendo con los datos guardados{data.offlineAt ? ` el ${dateTime(data.offlineAt)}` : ''}. Las ventas se enviarán solas cuando vuelva la conexión.</div>
@@ -395,14 +459,24 @@ export default function Pos() {
           onClose={() => setPaying(false)}
           onDone={(saleId, smsPhone) => {
             const c = data.customers.find((c) => c.id === cart.customerId)
-            if (profile && branch) clearAmbiguousKey(profile.id, branch.id)
-            if (profile) clearAmbiguousKeyAny(profile.id)
-            setPaying(false); setCart(newCart()); setPayCredit(false); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
+            if (profile && branch) clearAmbiguousKeyIf(profile.id, branch.id, cart.key)
+            if (profile) clearAmbiguousKeyAnyIf(profile.id, cart.key)
+            setPaying(false); dropCart(cart.key); setPayCredit(false); setTicket({ saleId, customerName: c?.name ?? null, smsPhone: smsPhone ?? c?.phone ?? null }); void data.reload()
           }}
           onQueued={() => {
-            setPaying(false); setCart(newCart()); setPayCredit(false); refreshPending()
+            setPaying(false); dropCart(cart.key); setPayCredit(false); refreshPending()
             ok('Sin internet. La venta quedó guardada y se enviará sola cuando vuelva la conexión.')
           }} />
+      )}
+      {renaming && (
+        <Modal title="Renombrar carrito" onClose={() => setRenaming(null)}>
+          <div className="stack">
+            <Field label="Nombre del carrito" hint="Ponle el nombre del cliente o de lo que está comprando, por ejemplo María o Blusa rosa.">
+              <input value={renameName} maxLength={40} onChange={(e) => setRenameName(e.target.value)} aria-label="Nombre del carrito" />
+            </Field>
+            <Button onClick={saveRename}>Guardar nombre</Button>
+          </div>
+        </Modal>
       )}
       {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} smsPhone={ticket.smsPhone} onClose={() => setTicket(null)} />}
     </div>
