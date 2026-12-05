@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
 import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
+import { registerBackAction } from '../lib/backStack'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void, onWarn: () => void) {
@@ -132,6 +133,11 @@ export default function Shell() {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDrawer(false) }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
+  }, [drawer])
+  // Regresar del teléfono: cierra el cajón sin cambiar de pantalla.
+  useEffect(() => {
+    if (!drawer) return
+    return registerBackAction(() => setDrawer(false))
   }, [drawer])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])

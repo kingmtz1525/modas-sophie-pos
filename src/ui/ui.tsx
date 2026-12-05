@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { registerBackAction } from '../lib/backStack'
 
 /** Bloquea el scroll de la página de fondo mientras una ventana o un cajón están abiertos.
     Lleva un contador por clase, para que dos ventanas apiladas no se desbloqueen entre sí. */
@@ -100,10 +101,14 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     const entry = { close: () => onCloseRef.current() }
     entryRef.current = entry
     modalStack.push(entry)
+    // Regresar del teléfono: empuja una entrada de historial para que el
+    // gesto/botón cierre este modal sin cambiar de pantalla.
+    const releaseBack = registerBackAction(() => onCloseRef.current())
     boxRef.current?.focus()
     return () => {
       const i = modalStack.indexOf(entry)
       if (i >= 0) modalStack.splice(i, 1)
+      releaseBack()
       prev?.focus?.()
     }
   }, [])
