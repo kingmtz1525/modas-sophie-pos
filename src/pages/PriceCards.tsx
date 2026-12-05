@@ -31,7 +31,8 @@ function PriceCard({ card, accent, logo, businessName, onRemove }: {
 }
 
 /** Cartulinas de precios: se eligen modelos del catálogo (o se escribe uno a mano)
- *  y se arma una hoja tamaño carta con 8 cartulinas para recortar y poner junto a cada prenda.
+ *  y se arman hojas tamaño carta con 2 cartulinas grandes cada una, una arriba
+ *  y otra abajo (la hoja partida por la mitad en vertical).
  *  Una sola cartulina por modelo: solo el nombre del modelo, su código cuando lo tenga y el precio en grande. */
 export default function PriceCards() {
   const { business } = useAuth()
@@ -54,6 +55,12 @@ export default function PriceCards() {
     () => [...groups.filter((g) => selected.has(g.productId)).map(productToCard), ...manuals],
     [groups, selected, manuals],
   )
+  // Dos cartulinas por hoja: una arriba y otra abajo. Cada hoja es una página carta completa.
+  const pages = useMemo(() => {
+    const out: PriceCardData[][] = []
+    for (let i = 0; i < cards.length; i += 2) out.push(cards.slice(i, i + 2))
+    return out
+  }, [cards])
 
   const toggleProduct = (productId: string) => setSelected((prev) => {
     const next = new Set(prev)
@@ -83,12 +90,12 @@ export default function PriceCards() {
 
       <div className="card no-print">
         <h2>Elige los modelos</h2>
-        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: el nombre, el código cuando lo tenga y el precio en grande. Al imprimir, cada hoja tamaño carta trae 8 cartulinas para recortar.</p>
+        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: el nombre, el código cuando lo tenga y el precio en grande. Al imprimir, cada hoja tamaño carta trae 2 cartulinas grandes: una arriba y otra abajo.</p>
         <input className="search" placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
         <div className="row">
           <Button variant="ghost" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</Button>
           <Button variant="ghost" disabled={selected.size === 0} onClick={clearSelection}>Quitar todas</Button>
-          <span className="muted">{cards.length === 1 ? '1 cartulina en la hoja' : `${cards.length} cartulinas en la hoja`}</span>
+          <span className="muted">{cards.length === 1 ? '1 cartulina · 1 hoja' : `${cards.length} cartulinas · ${pages.length} ${pages.length === 1 ? 'hoja' : 'hojas'}`}</span>
         </div>
         {loading ? <p className="muted">Cargando catálogo…</p> : error ? (
           <div className="stack">
@@ -134,19 +141,19 @@ export default function PriceCards() {
 
       {cards.length > 0 ? (
         <div className="stack no-print">
-          <p className="muted">Vista previa: así sale la hoja. Al imprimir solo se ven las cartulinas, sin los botones ni esta lista.</p>
+          <p className="muted">Vista previa: así salen las hojas, con 2 cartulinas por hoja. Al imprimir solo se ven las cartulinas, sin los botones ni esta lista.</p>
         </div>
       ) : (
         <p className="muted no-print">Selecciona al menos un modelo, o agrega una tarjeta manual, para ver las cartulinas.</p>
       )}
-      {cards.length > 0 && (
-        <div className="price-sheet">
-          {cards.map((c) => (
+      {pages.map((page, i) => (
+        <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
+          {page.map((c) => (
             <PriceCard key={c.id} card={c} accent={accent} logo={logo} businessName={business?.name ?? ''}
               onRemove={c.manual ? () => setManuals((prev) => prev.filter((m) => m.id !== c.id)) : undefined} />
           ))}
         </div>
-      )}
+      ))}
     </div>
   )
 }
