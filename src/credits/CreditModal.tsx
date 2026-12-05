@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney } from '../lib/money'
-import { cardMethods, cardProviders, methodSelection, PAY_GROUP_LABELS, payGroups, type PayGroupKind } from '../lib/payGroups'
+import { PayMethodGroups } from '../pos/PayMethodPicker'
 import Ticket from '../pos/Ticket'
 import { Button, Field, Modal, useUi } from '../ui/ui'
 
 interface Credit { id: string; sale_id: string; original_amount: number; balance: number; status: 'open' | 'paid'; created_at: string }
 interface Pay { id: string; amount: number; balance_before: number; balance_after: number; payment_method_id: string; cashier_id: string; created_at: string }
-interface Method { id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other' }
+interface Method { id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other'; fee_percent?: number | null }
 
 /** Detalle de un crédito: historial de abonos y registro de nuevos abonos (el servidor valida permiso, caja y saldo). */
 export default function CreditModal({ creditId, customerName, onClose, onChanged }: {
@@ -39,7 +39,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
       const cr = c.data as Credit
       const [p, m, s, sale] = await Promise.all([
         supabase.from('credit_payments').select('id,amount,balance_before,balance_after,payment_method_id,cashier_id,created_at').eq('credit_id', creditId).order('created_at'),
-        supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
+        supabase.from('payment_methods').select('id,name,kind,fee_percent').eq('business_id', business.id).eq('is_active', true).order('name'),
         supabase.from('cash_sessions').select('id').eq('branch_id', branch.id).eq('cashier_id', profile.id).eq('status', 'open').maybeSingle(),
         supabase.from('sales').select('ticket_no').eq('id', cr.sale_id).maybeSingle(), // solo visible si la venta es del usuario o es dueño
       ])
@@ -80,18 +80,6 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
   const methodName = (id: string) => methods.find((m) => m.id === id)?.name ?? ''
   const paidRow = receipt ? pays.find((p) => p.id === receipt) : null
 
-  // Selector agrupado como Cobrar: grupos en una línea (Efectivo / Tarjeta /
-  // Transferencia) y sub-fila con TODOS los métodos de tarjeta al tocar Tarjeta.
-  const groups = useMemo(() => payGroups(methods), [methods])
-  const cards = useMemo(() => cardMethods(methods), [methods])
-  const sel = methodSelection(methodId, methods)
-  const selectGroup = (kind: PayGroupKind) => {
-    const m = kind === 'card'
-      ? (cardProviders(methods)[0] ?? cards[0])
-      : groups.find((g) => g.kind === kind)?.methods[0]
-    if (m) setMethodId(m.id)
-  }
-
   return (
     <Modal title={`Crédito · ${customerName}`} onClose={onClose}>
       {!credit ? <p className="muted">Cargando…</p> : (
@@ -112,18 +100,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                   <Field label="Importe"><input inputMode="decimal" placeholder={String(credit.balance)} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
                   <button className="link" onClick={() => setAmount(String(credit.balance))}>Liquidar todo ({money(credit.balance)})</button>
                   <div className="field"><span>Método de pago</span>
-                    <div className="pay-methods pay-groups">
-                      {groups.map((g) => (
-                        <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
-                      ))}
-                    </div>
-                    {sel.group === 'card' && cards.length > 0 && (
-                      <div className="pay-methods pay-providers">
-                        {cards.map((m) => (
-                          <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
-                        ))}
-                      </div>
-                    )}
+                    <PayMethodGroups methods={methods} methodId={methodId || null} onMethod={setMethodId} />
                   </div>
                   <Button onClick={submit} busy={busy}>Registrar abono</Button>
                 </section>

@@ -537,11 +537,14 @@ button.inv-row:active { transform: scale(.995); }
 .pay-total { position: sticky; top: 3.6rem; z-index: 2; }
 /* Métodos de pago como cápsulas claras, en vez de píldoras sueltas de distinto ancho */
 .pay-methods { display: flex; flex-wrap: wrap; gap: .5rem; }
-/* Fila superior de Cobrar: Efectivo / Tarjeta / Transferencia / Crédito
+/* Fila superior de Cobrar: Efectivo / Transferencia / Tarjeta / Crédito
    siempre en una sola línea (sin envolver), repartiendo el ancho. */
 .pay-groups { flex-wrap: nowrap; gap: .4rem; }
 .pay-groups .pay-chip { flex: 1 1 auto; min-width: 0; padding: .5rem .35rem; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pay-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* Método del renglón de pago en Cobrar: etiqueta compacta que se puede
+   tocar; abre el mismo selector agrupado para cambiar solo ese renglón. */
+.pay-row-method { display: flex; justify-content: space-between; align-items: center; gap: .5rem; width: 100%; min-height: 44px; padding: 0 .8rem; border: 1px solid var(--line); border-radius: 12px; background: #fff; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; text-align: left; }
+.pay-row-method .chev { color: var(--muted); font-weight: 400; font-size: 1.2rem; line-height: 1; }
 .pay-chip { min-height: 48px; padding: .5rem .9rem; border-radius: 14px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .95rem; color: var(--ink); cursor: pointer; }
 .pay-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 800; }
 /* Crédito: borde punteado para distinguirlo de los pagos inmediatos (no es un pago, es un saldo). */

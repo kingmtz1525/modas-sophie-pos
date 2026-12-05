@@ -9,6 +9,7 @@ import { money, round2 } from '../lib/money'
 import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
+import { PayMethodGroups } from './PayMethodPicker'
 import Ticket from './Ticket'
 import { activeCart, addCart, cartItemCount, clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, MAX_CARTS, newCartState, readAmbiguousKey, readAmbiguousKeyAny, readCarts, removeCart, renameCart, setActiveCart, updateActiveCart, writeCarts, type CartState } from '../lib/cart'
 import { readQueue, removeQueued, syncQueue, type QueuedSale } from '../lib/offlineQueue'
@@ -427,12 +428,7 @@ export default function Pos() {
         {data.methods.length > 0 && cart.lines.length > 0 && (
           <div className="stack">
             <h3>Método de pago</h3>
-            <div className="pay-chips">
-              {data.methods.map((m) => (
-                <button key={m.id} type="button" className={payMethod === m.id && !payCredit ? 'pay-chip on' : 'pay-chip'} onClick={() => { setPayMethod(m.id); setPayCredit(false) }}>{m.name}</button>
-              ))}
-              <button type="button" className={payCredit ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setPayCredit(true)}>Crédito</button>
-            </div>
+            <PayMethodGroups methods={data.methods} methodId={payCredit ? null : payMethod} onMethod={(id) => { setPayMethod(id); setPayCredit(false) }} credit={{ active: payCredit, onSelect: () => setPayCredit(true) }} />
             {payCredit && <p className="muted">Venta a crédito: al cobrar eliges el cliente que debe el total.</p>}
           </div>
         )}

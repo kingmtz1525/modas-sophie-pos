@@ -11,8 +11,8 @@ const otro: PayMethod = { id: 'ot', name: 'Otro', kind: 'other' }
 const all = [clip, efectivo, stori, tarjeta, transferencia]
 
 describe('payGroups', () => {
-  it('agrupa en orden Efectivo, Tarjeta, Transferencia', () => {
-    expect(payGroups(all).map((g) => g.kind)).toEqual(['cash', 'card', 'transfer'])
+  it('agrupa en orden Efectivo, Transferencia, Tarjeta', () => {
+    expect(payGroups(all).map((g) => g.kind)).toEqual(['cash', 'transfer', 'card'])
     expect(payGroups(all).find((g) => g.kind === 'card')?.methods.map((m) => m.name))
       .toEqual(['Clip', 'Stori', 'Tarjeta'])
   })

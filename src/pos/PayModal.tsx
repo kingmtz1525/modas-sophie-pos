@@ -4,11 +4,11 @@ import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
 import { grossUpSurcharge, methodFee } from '../lib/fees'
-import { cardProviders, PAY_GROUP_LABELS, payGroups, primarySelection, type PayGroupKind } from '../lib/payGroups'
 import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
 import { Button, Field, Modal, useUi } from '../ui/ui'
+import { PayMethodGroups } from './PayMethodPicker'
 import type { Customer, PayMethod } from '../types'
 
 export interface CartLine { id: string; variantId: string | null; description: string; unitPrice: number; qty: number; discount: number }
@@ -43,6 +43,9 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   // Recargo por pago con tarjeta: apagado por defecto; el cliente decide
   // si lo paga. Solo aparece cuando hay un renglón con Clip o Stori.
   const [chargeFee, setChargeFee] = useState(false)
+  // Renglón cuyo método se está cambiando (abre el selector agrupado en
+  // un modal; al elegir se cambia solo ese renglón y se cierra).
+  const [editRow, setEditRow] = useState<number | null>(null)
 
   // Los importes se validan de verdad (AUD-06): un valor mal escrito como
   // "12.34.56" ya no se convierte en 0 y desaparece en silencio; el cobro se
@@ -78,26 +81,8 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   }, [customers, cq])
 
   const payAll = (m: PayMethod) => setRows([{ methodId: m.id, amount: total.toFixed(2) }])
+  const payAllById = (id: string) => { const m = methodById.get(id); if (m) payAll(m) }
   const setRow = (i: number, patch: Partial<{ methodId: string; amount: string }>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)))
-
-  // Grupos principales (Efectivo / Tarjeta / Transferencia) y proveedores
-  // de tarjeta con comisión (Clip/Stori); la selección se deriva de las filas,
-  // así que refleja también el método con el que se abrió el cobro desde Venta.
-  const groups = useMemo(() => payGroups(methods), [methods])
-  const providers = useMemo(() => cardProviders(methods), [methods])
-  const sel = primarySelection(rows, methods)
-  const selectGroup = (kind: PayGroupKind) => {
-    if (kind === 'card') {
-      // Tarjeta: la primera opción es el primer proveedor con comisión (Clip);
-      // si no hay proveedores, el primer método de tarjeta (la genérica).
-      const m = providers[0] ?? groups.find((g) => g.kind === 'card')?.methods[0]
-      if (m) payAll(m)
-      return
-    }
-    const m = groups.find((g) => g.kind === kind)?.methods[0]
-    if (m) payAll(m)
-  }
-  const selectProvider = (m: PayMethod) => payAll(m)
 
   // Descuento total desde el cobro: se limita al subtotal (total + descuento
   // actual) y se re-basan las filas a una sola con el método principal y el
@@ -202,33 +187,28 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         )}
         <section className="stack">
           <h3>Forma de pago</h3>
-          <div className="pay-methods pay-groups">
-            {groups.map((g) => (
-              <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
-            ))}
-            <button type="button" className={sel.group === 'credit' ? 'pay-chip pay-chip-credit on' : 'pay-chip pay-chip-credit'} onClick={() => setRows([])}>Crédito</button>
-          </div>
-          {sel.group === 'card' && providers.length > 0 && (
-            <div className="pay-methods pay-providers">
-              {providers.map((p) => (
-                <button key={p.id} type="button" className={sel.providerId === p.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => selectProvider(p)}>{p.name}</button>
-              ))}
-            </div>
-          )}
+          {/* Selector unificado: 4 grupos en una línea; Tarjeta abre Clip/Stori.
+              La selección se deriva de las filas, así que refleja también el
+              método con el que se abrió el cobro desde Venta. */}
+          <PayMethodGroups methods={methods} methodId={rows[0]?.methodId ?? null} onMethod={payAllById} credit={{ active: rows.length === 0, onSelect: () => setRows([]) }} />
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="stack">
-              <div className="pay-methods">
-                {methods.map((m) => (
-                  <button key={m.id} type="button" className={r.methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setRow(i, { methodId: m.id })}>{m.name}</button>
-                ))}
-              </div>
+              <button type="button" className="pay-row-method" onClick={() => setEditRow(i)}>
+                <span>{methodById.get(r.methodId)?.name ?? 'Método de pago'}</span>
+                <span className="chev" aria-hidden="true">›</span>
+              </button>
               <div className="row">
                 <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
                 <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
               </div>
             </div>
           ))}
+          {editRow !== null && rows[editRow] && (
+            <Modal title="Forma de pago" onClose={() => setEditRow(null)}>
+              <PayMethodGroups methods={methods} methodId={rows[editRow].methodId} onMethod={(id) => { setRow(editRow, { methodId: id }); setEditRow(null) }} />
+            </Modal>
+          )}
           {hasInvalid && <p className="bad">Revisa los importes: hay un valor que no es un número válido.</p>}
           {methods.length > 0 && (
             <button className="link" onClick={() => setRows((r) => [...r, { methodId: methods[0].id, amount: Math.max(0, credit).toFixed(2) }])}>+ Agregar otro pago (pago combinado)</button>

@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { money, round2 } from '../lib/money'
-import { cardMethods, cardProviders, methodSelection, PAY_GROUP_LABELS, payGroups, type PayGroupKind } from '../lib/payGroups'
+import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
 import { Button, Field, useUi } from '../ui/ui'
@@ -45,11 +45,6 @@ export default function Exchange() {
   const { business, branch } = useAuth()
   const { ok, err } = useUi()
   const { loading, error, rows, stock, methods, session, reload } = usePosData()
-  // Selector agrupado como Cobrar: grupos en una línea (Efectivo / Tarjeta /
-  // Transferencia) y sub-fila con TODOS los métodos de tarjeta al tocar Tarjeta.
-  // Los useMemo van antes de los retornos tempranos (regla de los hooks).
-  const groups = useMemo(() => payGroups(methods), [methods])
-  const cards = useMemo(() => cardMethods(methods), [methods])
   const [ticket, setTicket] = useState('')
   const [orig, setOrig] = useState<VariantRow | null>(null)
   const [next, setNext] = useState<VariantRow | null>(null)
@@ -66,13 +61,6 @@ export default function Exchange() {
   if (!session) return <div className="alert alert-warn">Para registrar un cambio necesitas una caja abierta. <Link className="link" to="/caja">Ir a Caja</Link></div>
 
   const cashMethod = methods.find((m) => m.kind === 'cash') ?? methods[0]
-  const sel = methodSelection(methodId, methods)
-  const selectGroup = (kind: PayGroupKind) => {
-    const m = kind === 'card'
-      ? (cardProviders(methods)[0] ?? cards[0])
-      : groups.find((g) => g.kind === kind)?.methods[0]
-    if (m) setMethodId(m.id)
-  }
   const send = async (payments: { method_id: string; amount: number }[]) => {
     const t = Number(ticket)
     if (!Number.isInteger(t) || t < 1) return err('Escribe el número de ticket de la venta original')
@@ -120,18 +108,7 @@ export default function Exchange() {
               <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
             </div>
             <div className="field"><span>Método de pago</span>
-              <div className="pay-methods pay-groups">
-                {groups.map((g) => (
-                  <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
-                ))}
-              </div>
-              {sel.group === 'card' && cards.length > 0 && (
-                <div className="pay-methods pay-providers">
-                  {cards.map((m) => (
-                    <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
-                  ))}
-                </div>
-              )}
+              <PayMethodGroups methods={methods} methodId={methodId || null} onMethod={setMethodId} />
             </div>
             <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: due }])} busy={busy} disabled={!navigator.onLine}>Cobrar {money(due)} y registrar cambio</Button>
           </div>

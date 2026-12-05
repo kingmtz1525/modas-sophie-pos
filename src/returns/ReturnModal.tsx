@@ -3,11 +3,11 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { cardMethods, cardProviders, methodSelection, PAY_GROUP_LABELS, payGroups, type PayGroupKind } from '../lib/payGroups'
+import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 
 interface Item { id: string; description: string; quantity: number; line_total: number }
-interface Method { id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other' }
+interface Method { id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other'; fee_percent?: number | null }
 interface Sess { id: string; cashier_id: string; opened_at: string }
 
 /** Devolución parcial o cancelación de una venta (solo dueño). El servidor calcula el reembolso y nunca modifica la venta original. */
@@ -33,7 +33,7 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
       try {
         const [i, m, s] = await Promise.all([
           supabase.from('sale_items').select('id,description,quantity,line_total').eq('sale_id', saleId).order('id'),
-          supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
+          supabase.from('payment_methods').select('id,name,kind,fee_percent').eq('business_id', business.id).eq('is_active', true).order('name'),
           supabase.from('cash_sessions').select('id,cashier_id,opened_at').eq('branch_id', branch.id).eq('status', 'open'),
         ])
         for (const r of [i, m, s]) if (r.error) throw r.error
@@ -62,18 +62,6 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
   const left = (it: Item) => Math.max(0, it.quantity - (used[it.id] ?? 0))
   const chosen = useMemo(() => items.filter((it) => (full ? left(it) : qty[it.id] ?? 0) > 0), [items, qty, full, used]) // eslint-disable-line react-hooks/exhaustive-deps
   const anyLeft = items.some((it) => left(it) > 0)
-
-  // Selector agrupado como Cobrar: grupos en una línea (Efectivo / Tarjeta /
-  // Transferencia) y sub-fila con TODOS los métodos de tarjeta al tocar Tarjeta.
-  const groups = useMemo(() => payGroups(methods), [methods])
-  const cards = useMemo(() => cardMethods(methods), [methods])
-  const sel = methodSelection(methodId, methods)
-  const selectGroup = (kind: PayGroupKind) => {
-    const m = kind === 'card'
-      ? (cardProviders(methods)[0] ?? cards[0])
-      : groups.find((g) => g.kind === kind)?.methods[0]
-    if (m) setMethodId(m.id)
-  }
 
   const submit = async () => {
     if (reason.trim().length < 3) return err('Escribe el motivo (mínimo 3 letras)')
@@ -114,18 +102,7 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
           })}
           <Field label="Motivo (obligatorio)"><input maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           <div className="field"><span>Reembolso por</span>
-            <div className="pay-methods pay-groups">
-              {groups.map((g) => (
-                <button key={g.kind} type="button" className={sel.group === g.kind ? 'pay-chip on' : 'pay-chip'} onClick={() => selectGroup(g.kind)}>{PAY_GROUP_LABELS[g.kind]}</button>
-              ))}
-            </div>
-            {sel.group === 'card' && cards.length > 0 && (
-              <div className="pay-methods pay-providers">
-                {cards.map((m) => (
-                  <button key={m.id} type="button" className={methodId === m.id ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => setMethodId(m.id)}>{m.name}</button>
-                ))}
-              </div>
-            )}
+            <PayMethodGroups methods={methods} methodId={methodId || null} onMethod={setMethodId} />
           </div>
           <PickerField label="Caja de donde sale" value={sessionId} onChange={setSessionId} placeholder="Elige caja…" options={
             sessions.length === 0

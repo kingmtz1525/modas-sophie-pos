@@ -7,9 +7,10 @@ export const PAY_GROUP_LABELS: Record<PayGroupKind, string> = {
   card: 'Tarjeta',
   transfer: 'Transferencia',
 }
-const GROUP_ORDER: PayGroupKind[] = ['cash', 'card', 'transfer']
+const GROUP_ORDER: PayGroupKind[] = ['cash', 'transfer', 'card']
 
-/** Grupos con al menos un método, en orden Efectivo, Tarjeta, Transferencia. */
+/** Grupos con al menos un método, en orden Efectivo, Transferencia, Tarjeta
+ *  (el orden que pidió el dueño 2026-12-05). */
 export function payGroups(methods: PayMethod[]): { kind: PayGroupKind; methods: PayMethod[] }[] {
   return GROUP_ORDER
     .map((kind) => ({ kind, methods: methods.filter((m) => m.kind === kind) }))
