@@ -168,7 +168,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}
             onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} title={t.kind === 'err' ? 'Toca para cerrar' : undefined}>
-            {t.text}{t.kind === 'err' && <span aria-hidden="true"> ✕</span>}
+            {t.kind === 'ok' && <span className="toast-mark" aria-hidden="true">✓ </span>}{t.text}{t.kind === 'err' && <span className="toast-mark" aria-hidden="true"> ✕</span>}
           </div>
         ))}
       </div>

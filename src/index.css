@@ -271,9 +271,10 @@ html { scroll-padding-bottom: 1rem; overscroll-behavior: none; }
 .modal-body .stack > .btn-primary, .modal-body .stack-lg > .btn-primary { width: 100%; }
 @media (max-width: 480px) { .modal-foot { margin-left: -1rem; margin-right: -1rem; padding-left: 1rem; padding-right: 1rem; } }
 @media (min-width: 700px) { .overlay { align-items: center; } .modal { border-radius: 24px; } .modal::before { display: none; } }
-.toasts { position: fixed; bottom: calc(1rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: .5rem; z-index: 60; width: min(92vw, 460px); }
-.toast { padding: .85rem 1rem; border-radius: 12px; background: var(--ink); color: #fff; font-weight: 500; box-shadow: 0 4px 16px rgba(0, 0, 0, .25); border-left: 5px solid; animation: sheet .2s ease-out; }
-.toast-ok { border-color: #4ade80; } .toast-err { border-color: #f87171; }
+.toasts { position: fixed; bottom: calc(5.25rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .5rem; z-index: 60; width: min(92vw, 460px); pointer-events: none; }
+.toast { width: fit-content; max-width: min(92vw, 460px); padding: .85rem 1rem; border-radius: var(--radius); background: var(--card); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-lg); border: 1px solid var(--line); border-left: 5px solid; animation: sheet .2s ease-out; pointer-events: auto; cursor: pointer; }
+.toast-ok { border-left-color: var(--accent); } .toast-err { border-left-color: var(--err); }
+.toast-mark { color: var(--accent); font-weight: 800; } .toast-err .toast-mark { color: var(--err); }
 
 /* Inicio de sesión y PIN */
 /* Login boutique: fondo arena con curva tostada, logo, tarjeta blanca de acceso */
