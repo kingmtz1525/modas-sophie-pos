@@ -35,9 +35,14 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   const [btMsg, setBtMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const [btPrinter, setBtPrinter] = useState<string | null>(() => getSavedPrinterName())
   // Ancho del papel de la impresora térmica (58 mm o 80 mm): se guarda en
-  // este teléfono para que el ticket quepa en el rollo de la impresora.
-  const [width, setWidthState] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
-  const setWidth = (w: '58' | '80') => { setWidthState(w); try { localStorage.setItem('msp.ticket-width', w) } catch { /* sin almacenamiento */ } }
+  // este teléfono y se cambia en Mi cuenta → Ticket e impresora, para que
+  // en la venta no haya que elegirlo cada vez: Imprimir usa ese tamaño
+  // directo, igual que el envío por Bluetooth.
+  const [width] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
+  // Nota de entrega oculta por ahora: Cesar no tiene envíos todavía.
+  // Cuando los tenga, poner SHOW_DELIVERY en true y vuelve a aparecer
+  // en la venta (impresión normal y por Bluetooth).
+  const SHOW_DELIVERY = false
   // Nota de entrega: el mismo ticket + un bloque de firma para quien entrega
   // la mercancía. Es un botón aparte (no automático) para no gastar papel en
   // las ventas de mostrador. Al terminar de imprimir, el bloque se quita.
@@ -191,14 +196,11 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             )}
           </div>
           <div className="row no-print">
-            <Button variant="ghost" onClick={printTicket}>Imprimir</Button>
-            <Button variant="ghost" onClick={printDelivery}>Nota de entrega</Button>
+            <Button onClick={printTicket}>Imprimir</Button>
             {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(false)}>Bluetooth</Button>}
-            {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(true)}>Nota por Bluetooth</Button>}
-            <span className="muted" style={{ alignSelf: 'center' }}>Papel:</span>
-            <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
-            <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>
-            <Button onClick={onClose}>Listo</Button>
+            {SHOW_DELIVERY && <Button variant="ghost" onClick={printDelivery}>Nota de entrega</Button>}
+            {isBluetoothSupported() && SHOW_DELIVERY && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(true)}>Nota por Bluetooth</Button>}
+            <Button variant="ghost" onClick={onClose}>Listo</Button>
           </div>
           {(btPrinter || btMsg) && (
             <div className="no-print">

@@ -149,6 +149,21 @@ function ChangePassword() {
   )
 }
 
+function TicketPaper() {
+  const [width, setWidthState] = useState<'58' | '80'>(() => (localStorage.getItem('msp.ticket-width') === '58' ? '58' : '80'))
+  const setWidth = (w: '58' | '80') => { setWidthState(w); try { localStorage.setItem('msp.ticket-width', w) } catch { /* sin almacenamiento */ } }
+  return (
+    <div className="card stack">
+      <h2>Ticket e impresora</h2>
+      <p className="muted">El tamaño del rollo de tu impresora térmica. Se usa al imprimir el ticket y al enviarlo por Bluetooth, sin preguntarlo en cada venta.</p>
+      <div className="row">
+        <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
+        <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>
+      </div>
+    </div>
+  )
+}
+
 export default function Account() {
   const { profile, isOwner, business, branch, lock, signOut } = useAuth()
   const [idle, setIdle] = useState(getIdleMinutes())
@@ -160,6 +175,7 @@ export default function Account() {
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       <DisplayName />
+      <TicketPaper />
       {!isOwner && <QuickAccess />}
       <div className="card stack">
         <h2>Bloqueo automático</h2>
