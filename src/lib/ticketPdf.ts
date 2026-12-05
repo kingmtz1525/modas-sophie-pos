@@ -126,7 +126,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
       left: `${l.quantity} x ${money(l.unitPrice)}${l.discount > 0 ? ` (-${money(l.discount)})` : ''}`,
       right: money(l.lineTotal),
     })
-    ops.push({ t: 'gap', h: 3 })
+    ops.push({ t: 'gap', h: 6 })
   }
   ops.push(
     { t: 'sep' },
@@ -149,7 +149,9 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   // altura exacta, para que el PDF no salga con una página larga y vacía.
   const measure = new jsPDF({ unit: 'pt', format: [PAGE_W, 1200], orientation: 'portrait' })
   const usable = PAGE_W - MARGIN * 2
-  const lineH = (size: number) => size * 1.35
+  // Interlineado con más aire que antes (1.45): el ticket se veía
+  // amontonado, sobre todo al abrir el PDF en el teléfono.
+  const lineH = (size: number) => size * 1.45
   /** Alto del recuadro de la política: rellenos, título, plazo en negrita y
    *  cada condición en su renglón con aire entre renglones. La misma
    *  fórmula se usa al medir y al dibujar, para que el rectángulo no
@@ -261,10 +263,16 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     doc.setFontSize(op.size ?? FONT)
     setColor(op.color)
     const parts = doc.splitTextToSize(op.text, usable) as string[]
+    // La línea base va a y + 8, igual que en las filas ('row'): antes se
+    // avanzaba primero y se dibujaba en y, así que la descripción de un
+    // artículo quedaba a solo 8 pt de su renglón de cantidad y los
+    // caracteres se tocaban (el "encimado" que se veía en el teléfono).
+    // El avance por renglón sigue siendo lineH, así que la medida total
+    // no cambia.
     for (const part of parts) {
+      if (op.center) doc.text(part, PAGE_W / 2, y + 8, { align: 'center' })
+      else doc.text(part, MARGIN, y + 8)
       y += lineH(op.size ?? FONT)
-      if (op.center) doc.text(part, PAGE_W / 2, y, { align: 'center' })
-      else doc.text(part, MARGIN, y)
     }
   }
   return doc.output('blob')
