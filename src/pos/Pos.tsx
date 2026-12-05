@@ -441,8 +441,11 @@ export default function Pos() {
 
       {/* Botón flotante de cobro (AUD-21): en el teléfono el carrito queda
           abajo de todo, así que el cobro siempre está a un toque, sin tener
-          que bajar hasta el final de la pantalla. */}
-      {cart.lines.length > 0 && !paying && (
+          que bajar hasta el final de la pantalla. Se esconde mientras haya
+          un modal abierto: con z-index por encima del overlay tapaba el
+          botón del modal (p. ej. "Guardar nombre" al renombrar) y no se
+          podía usar. */}
+      {cart.lines.length > 0 && !paying && !pick && !quick && !renaming && !ticket && (
         <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0} onClick={() => setPaying(true)}>
           {payCredit ? `A crédito · ${money(total)}` : `Cobrar · ${money(total)}`}
         </button>

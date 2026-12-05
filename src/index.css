@@ -473,7 +473,7 @@ button.inv-row:active { transform: scale(.995); }
 /* Botón flotante de cobro en Venta (AUD-21): solo en móvil, donde el carrito queda abajo. */
 .pos-fab { display: none; }
 @media (max-width: 999px) {
-  .pos-fab { display: block; position: fixed; left: 1rem; right: 1rem; bottom: calc(.9rem + env(safe-area-inset-bottom)); z-index: 60; min-height: 56px; font-size: 1.05rem; font-weight: 800; border-radius: 16px; box-shadow: 0 12px 28px rgba(12, 27, 42, .35); }
+  .pos-fab { display: block; position: fixed; left: 1rem; right: 1rem; bottom: calc(.9rem + env(safe-area-inset-bottom)); z-index: 45; min-height: 56px; font-size: 1.05rem; font-weight: 800; border-radius: 16px; box-shadow: 0 12px 28px rgba(12, 27, 42, .35); } /* z-index por debajo del overlay (50): nunca debe tapar un modal */
   /* El botón flotante es el único cobro en móvil: el botón dentro del carrito se esconde para no duplicarlo. */
   .pos-cart > .btn { display: none; }
   /* AUD-72: el botón flotante no tapa el final del contenido. */
