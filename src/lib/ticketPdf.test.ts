@@ -55,4 +55,10 @@ describe('buildTicketPdf', () => {
     const badAccent = await buildTicketPdf({ ...sample, accent: 'no-es-un-color', logo: null })
     expect(badAccent.size).toBeGreaterThan(500)
   })
+
+  it('genera un PDF válido con el recargo por pago con tarjeta', async () => {
+    const blob = await buildTicketPdf({ ...sample, surcharge: 10.18, total: 660.18, pays: [{ method: 'Clip', amount: 660.18 }] })
+    expect(blob.type).toBe('application/pdf')
+    expect(blob.size).toBeGreaterThan(500)
+  })
 })

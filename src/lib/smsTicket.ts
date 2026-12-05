@@ -30,6 +30,7 @@ export function smsTicketTextFull(d: TicketPdfData): string {
     `Subtotal: ${money(d.subtotal)}`,
   ]
   if (d.discount > 0) lines.push(`Descuento: -${money(d.discount)}`)
+  if ((d.surcharge ?? 0) > 0) lines.push(`Comisión por pago con tarjeta: ${money(d.surcharge)}`)
   lines.push(`TOTAL: ${money(d.total)}`)
   for (const p of d.pays) lines.push(`Pago ${p.method}: ${money(p.amount)}`)
   if (d.received !== null) lines.push(`Efectivo recibido: ${money(d.received)}`)

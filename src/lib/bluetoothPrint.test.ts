@@ -69,6 +69,23 @@ describe('buildTicketLines', () => {
     expect(texts.some((t) => t.includes('7 días'))).toBe(true)
     expect(texts.some((t) => t.includes('reembolso'))).toBe(true)
   })
+  it('muestra la comisión por pago con tarjeta antes del TOTAL, sin pasar el ancho', () => {
+    for (const width of ['58', '80'] as const) {
+      const cols = width === '58' ? 32 : 48
+      const lines = buildTicketLines({ ...sample, surcharge: 10.18, total: 589.68 }, width)
+      const texts = lines.map((op) => ('left' in op ? `${op.left}${op.right}` : op.text))
+      expect(texts.some((t) => t.includes('Comisión por pago con tarjeta'))).toBe(true)
+      expect(texts.some((t) => t.includes('$10.18'))).toBe(true)
+      const feeIdx = texts.findIndex((t) => t.includes('Comisión por pago con tarjeta'))
+      const totalIdx = texts.findIndex((t) => t.includes('TOTAL'))
+      expect(feeIdx).toBeGreaterThan(-1)
+      expect(feeIdx).toBeLessThan(totalIdx)
+      for (const op of lines) {
+        if ('left' in op) expect(op.left.length + 1 + op.right.length).toBeLessThanOrEqual(cols)
+        else expect(op.text.length).toBeLessThanOrEqual(cols)
+      }
+    }
+  })
 })
 
 describe('buildTicketEscPos', () => {

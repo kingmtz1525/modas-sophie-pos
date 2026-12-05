@@ -2,14 +2,14 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
-import { dateTime, money } from '../lib/money'
+import { dateTime, money, round2 } from '../lib/money'
 import { businessLogo, readableAccent, useLogos } from '../lib/theme'
 import { buildTicketPdf, EXCHANGE_POLICY, POLICY_HEADER, POLICY_LEAD, type TicketPdfData } from '../lib/ticketPdf'
 import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
 
-interface Sale { id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null }
+interface Sale { id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null; surcharge_amount: number; fee_amount: number }
 interface Item { id: string; description: string; quantity: number; unit_price: number; discount: number; line_total: number }
 interface Pay { id: string; payment_method_id: string; amount: number }
 
@@ -59,7 +59,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     (async () => {
       try {
         const [s, i, p, m] = await Promise.all([
-          supabase.from('sales').select('id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount').eq('id', saleId).single(),
+          supabase.from('sales').select('id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount,surcharge_amount,fee_amount').eq('id', saleId).single(),
           supabase.from('sale_items').select('id,description,quantity,unit_price,discount,line_total').eq('sale_id', saleId).order('id'),
           supabase.from('sale_payments').select('id,payment_method_id,amount').eq('sale_id', saleId),
           supabase.from('payment_methods').select('id,name'),
@@ -83,6 +83,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
       subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
       pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
       received: sale.received_amount, change: sale.change_amount, credit: sale.credit_amount,
+      surcharge: sale.surcharge_amount ?? 0,
       accent: business?.accent_color ?? null, logo: logo ?? null,
     }
   }
@@ -169,6 +170,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             <div className="t-totalbox">
               <div className="t-row"><span>Subtotal</span><span>{money(sale.subtotal)}</span></div>
               {Number(sale.discount) > 0 && <div className="t-row"><span>Descuento</span><span>−{money(sale.discount)}</span></div>}
+              {Number(sale.surcharge_amount) > 0 && <div className="t-row"><span>Comisión por pago con tarjeta</span><span>{money(sale.surcharge_amount)}</span></div>}
               <div className="t-row t-total"><span>TOTAL</span><span>{money(sale.total)}</span></div>
               {pays.map((p) => <div key={p.id} className="t-row"><span>Pago {methods[p.payment_method_id] ?? ''}</span><span>{money(p.amount)}</span></div>)}
               {sale.received_amount !== null && <div className="t-row"><span>Efectivo recibido</span><span>{money(sale.received_amount)}</span></div>}
@@ -195,6 +197,15 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
               </>
             )}
           </div>
+          {/* Comisión y neto: solo para el negocio, no se imprime en el
+              ticket del cliente. "Recibes" es el total cobrado menos la
+              comisión del proveedor. */}
+          {(Number(sale.fee_amount) > 0 || Number(sale.surcharge_amount) > 0) && (
+            <div className="card no-print">
+              <div className="sum-row"><span>Comisión</span><strong>{money(sale.fee_amount)}</strong></div>
+              <div className="sum-row"><span>Recibes</span><strong>{money(round2(sale.total - sale.fee_amount))}</strong></div>
+            </div>
+          )}
           <div className="row no-print">
             <Button onClick={printTicket}>Imprimir</Button>
             {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(false)}>Bluetooth</Button>}

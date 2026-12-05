@@ -60,6 +60,11 @@ describe('smsTicketTextFull', () => {
     expect(t).toContain('TOTAL: $360.00')
     expect(t).toContain('Cambio: $40.00')
   })
+  it('muestra la comisión por pago con tarjeta antes del TOTAL', () => {
+    const t = smsTicketTextFull({ ...sample, surcharge: 10.18, total: 370.18, pays: [{ method: 'Clip', amount: 370.18 }] })
+    expect(t).toContain('Comisión por pago con tarjeta: $10.18')
+    expect(t.indexOf('Comisión por pago con tarjeta')).toBeLessThan(t.indexOf('TOTAL: $370.18'))
+  })
 })
 
 describe('smsUrl', () => {

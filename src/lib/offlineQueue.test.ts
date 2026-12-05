@@ -63,6 +63,16 @@ describe('cola de ventas sin internet (AUD-31)', () => {
     expect(rpcMock).toHaveBeenCalledWith('create_sale', expect.objectContaining({ p_key: 'k1', p_branch: 'b1', p_session: 's1' }))
   })
 
+  it('syncQueue manda el recargo (p_surcharge) y 0 si la venta no lo trae', async () => {
+    queueSale('u1', 'b1', { ...sale('k1'), surcharge: 10.18 })
+    queueSale('u1', 'b1', sale('k2', 200))
+    rpcMock.mockResolvedValue({ data: 'sale-uuid', error: null })
+    const r = await syncQueue('u1', 'b1')
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOffline: false })
+    expect(rpcMock).toHaveBeenNthCalledWith(1, 'create_sale', expect.objectContaining({ p_key: 'k1', p_surcharge: 10.18 }))
+    expect(rpcMock).toHaveBeenNthCalledWith(2, 'create_sale', expect.objectContaining({ p_key: 'k2', p_surcharge: 0 }))
+  })
+
   it('un error de red detiene el envío y la venta queda en cola', async () => {
     queueSale('u1', 'b1', sale('k1'))
     rpcMock.mockResolvedValue({ data: null, error: { message: 'Failed to fetch' } })

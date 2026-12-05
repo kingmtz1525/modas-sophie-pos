@@ -3,6 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText, isNetworkError } from '../lib/errors'
 import { cleanAmountInput, money, parseMoney, round2 } from '../lib/money'
+import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
@@ -35,6 +36,9 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   const [newPhone, setNewPhone] = useState('')
   const [adding, setAdding] = useState(false)
   const [cq, setCq] = useState('')
+  // Recargo por pago con tarjeta: apagado por defecto; el cliente decide
+  // si lo paga. Solo aparece cuando hay un renglón con Clip o Stori.
+  const [chargeFee, setChargeFee] = useState(false)
 
   // Los importes se validan de verdad (AUD-06): un valor mal escrito como
   // "12.34.56" ya no se convierte en 0 y desaparece en silencio; el cobro se
@@ -46,6 +50,24 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   const cashPaid = round2(rows.reduce((s, r, i) => s + (methods.find((m) => m.id === r.methodId)?.kind === 'cash' && !Number.isNaN(rowAmounts[i]) ? rowAmounts[i] : 0), 0))
   const receivedAmt = received === '' ? null : parseMoney(received)
   const change = receivedAmt !== null && cashPaid > 0 ? round2(receivedAmt - cashPaid) : null
+  // Recargo por pago con tarjeta: los renglones guardan el monto BASE de
+  // mercancía; si el cliente acepta pagar la comisión, lo cobrado de cada
+  // renglón con tarjeta es base + recargo exacto (gross-up) y el total a
+  // cobrar sube con la suma de recargos. Apagado, la comisión la absorbe el
+  // dueño y el cobro es el normal. Sin renglones con tarjeta no hay bloque
+  // (tampoco si todo queda a crédito).
+  const methodById = useMemo(() => new Map(methods.map((m) => [m.id, m])), [methods])
+  const feeRows = rows
+    .map((r, i) => ({ method: methodById.get(r.methodId), base: Number.isNaN(rowAmounts[i]) ? 0 : rowAmounts[i] }))
+    .filter((x): x is { method: PayMethod; base: number } => !!x.method && x.method.fee_percent !== null && x.method.fee_percent !== undefined && x.base > 0)
+  const showFee = feeRows.length > 0
+  // Lo que se le cobraría al cliente si acepta (recargo exacto) y lo que
+  // pagaría el dueño si la absorbe (comisión sobre lo cobrado sin recargo).
+  const feeIfCharged = round2(feeRows.reduce((s, x) => s + grossUpSurcharge(x.base, x.method), 0))
+  const feeIfAbsorbed = round2(feeRows.reduce((s, x) => s + methodFee(x.base, x.method), 0))
+  const surcharge = chargeFee ? feeIfCharged : 0
+  const chargeTotal = round2(total + surcharge)
+  const chargedPaid = round2(paid + surcharge)
   const shownCustomers = useMemo(() => {
     const t = cq.trim().toLowerCase()
     return customers.filter((c) => !t || c.name.toLowerCase().includes(t) || c.phone.includes(t)).slice(0, 6)
@@ -77,7 +99,14 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
     const items = cart.lines.map((l) => (l.variantId
       ? { variant_id: l.variantId, quantity: l.qty, discount: l.discount }
       : { description: l.description, quantity: l.qty, unit_price: l.unitPrice, discount: l.discount }))
-    const payments = rows.map((r, i) => ({ method_id: r.methodId, amount: rowAmounts[i] })).filter((r) => r.amount > 0)
+    // Lo que se cobra de cada renglón: la base, más el recargo exacto si el
+    // cliente aceptó pagar la comisión de ese método.
+    const payments = rows.map((r, i) => {
+      const m = methodById.get(r.methodId)
+      const base = rowAmounts[i]
+      const extra = chargeFee && m && m.fee_percent !== null && m.fee_percent !== undefined ? grossUpSurcharge(base, m) : 0
+      return { method_id: r.methodId, amount: round2(base + extra) }
+    }).filter((r) => r.amount > 0)
     // La clave del carrito evita ventas duplicadas si hay reintentos o cortes de internet
     // AUD-12: si el servidor no responde en 30 s, se avisa en vez de quedarse en "ocupado".
     const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('create_sale', {
@@ -86,6 +115,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
       // AUD-41: el efectivo recibido y el cambio quedan guardados en la venta.
       p_received: cashPaid > 0 && receivedAmt !== null ? receivedAmt : null,
       p_change: cashPaid > 0 && change !== null && change > 0 ? change : null,
+      p_surcharge: surcharge,
     })), 30000, 'El cobro').catch((e: unknown) => ({ data: null, error: e }))
     setBusy(false)
     if (error) {
@@ -99,7 +129,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           customerId: cart.customerId, discount: cart.discount,
           received: cashPaid > 0 && receivedAmt !== null ? receivedAmt : null,
           change: cashPaid > 0 && change !== null && change > 0 ? change : null,
-          smsPhone: smsPhone.trim() || null, total,
+          smsPhone: smsPhone.trim() || null, total: chargeTotal, surcharge,
           createdAt: new Date().toISOString(), lastError: null,
         }
         if (queueSale(profile.id, branch.id, queued)) { onQueued(queued); return }
@@ -151,6 +181,20 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           {methods.length > 0 && (
             <button className="link" onClick={() => setRows((r) => [...r, { methodId: methods[0].id, amount: Math.max(0, credit).toFixed(2) }])}>+ Agregar otro pago (pago combinado)</button>
           )}
+          {showFee && (
+            <div className="sum-box">
+              <div className="sum-row"><span>Total</span><strong>{money(total)}</strong></div>
+              <div className="sum-row"><span>Comisión por pago con tarjeta</span><strong>{money(chargeFee ? feeIfCharged : feeIfAbsorbed)}</strong></div>
+              <div className="sum-row sum-total"><span>A cobrar</span><strong>{money(chargeTotal)}</strong></div>
+              <label className="fee-toggle">
+                <input type="checkbox" checked={chargeFee} onChange={(e) => setChargeFee(e.target.checked)} />
+                <span>Cobrar la comisión al cliente</span>
+              </label>
+              <p className="muted">{chargeFee
+                ? 'El cliente aceptó pagar la comisión: el total a cobrar ya la incluye y el ticket la muestra.'
+                : 'Apagado, la comisión la absorbes tú: recibes el total menos la comisión.'}</p>
+            </div>
+          )}
           {cashPaid > 0 && (
             <Field label="Efectivo recibido (opcional)" hint={change !== null ? (change >= 0 ? `Cambio a entregar: ${money(change)}` : `Faltan ${money(-change)}`) : undefined}>
               <input inputMode="decimal" value={received} onChange={(e) => setReceived(cleanAmountInput(e.target.value))} />
@@ -188,7 +232,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         )}
 
         <div className="modal-foot">
-          <p className="fine">{credit > 0 ? `${money(paid)} cobrado · ${money(credit)} a crédito` : `${money(total)} cobrado`}</p>
+          <p className="fine">{credit > 0 ? `${money(chargedPaid)} cobrado · ${money(credit)} a crédito` : `${money(chargeTotal)} cobrado`}</p>
           <Button busy={busy} disabled={hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
             {paid <= 0 && credit > 0 ? 'Confirmar venta a crédito' : 'Confirmar y Cobrar'}
           </Button>

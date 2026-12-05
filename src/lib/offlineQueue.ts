@@ -43,6 +43,8 @@ export interface QueuedSale {
   change: number | null
   smsPhone: string | null
   total: number
+  /** Recargo por pago con tarjeta que el cliente aceptó pagar (0 si no hubo). */
+  surcharge?: number
   createdAt: string
   /** Último error al intentar enviarla (null si nunca se ha intentado). */
   lastError: string | null
@@ -93,6 +95,7 @@ export async function syncQueue(userId: string, branchId: string): Promise<{ sen
       p_key: sale.key,
       p_received: sale.received,
       p_change: sale.change,
+      p_surcharge: sale.surcharge ?? 0,
     })
     if (!error && data) {
       removeQueued(userId, branchId, sale.key)

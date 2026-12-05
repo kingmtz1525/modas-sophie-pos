@@ -160,6 +160,9 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth, delivery 
   out.push(sep)
   addRow('Subtotal', money(d.subtotal))
   if (d.discount > 0) addRow('Descuento', `-${money(d.discount)}`)
+  // La etiqueta completa no cabe en una sola línea de 32 columnas (58 mm):
+  // va en su propio renglón y el importe a la derecha en el siguiente.
+  if ((d.surcharge ?? 0) > 0) { addText('Comisión por pago con tarjeta'); addRow('', money(d.surcharge)) }
   addRow('TOTAL', money(d.total), true)
   for (const p of d.pays) addRow(`Pago ${p.method}`, money(p.amount))
   if (d.received !== null) addRow('Efectivo recibido', money(d.received))

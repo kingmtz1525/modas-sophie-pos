@@ -25,6 +25,8 @@ export interface TicketPdfData {
   received: number | null
   change: number | null
   credit: number
+  /** Recargo por pago con tarjeta que pagó el cliente (0 si no hubo). */
+  surcharge?: number
   /** Color del negocio (hex, p. ej. #be185d): tiñe el nombre, las líneas y el total. */
   accent?: string | null
   /** Logo del negocio (data URI PNG): se dibuja arriba; si no hay, sale el nombre en texto. */
@@ -131,6 +133,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     { t: 'row', left: 'Subtotal', right: money(d.subtotal) },
   )
   if (d.discount > 0) ops.push({ t: 'row', left: 'Descuento', right: `-${money(d.discount)}` })
+  if ((d.surcharge ?? 0) > 0) ops.push({ t: 'row', left: 'Comisión por pago con tarjeta', right: money(d.surcharge) })
   ops.push({ t: 'row', left: 'TOTAL', right: money(d.total), bold: true, color: 'accent', box: true })
   for (const p of d.pays) ops.push({ t: 'row', left: `Pago ${p.method}`, right: money(p.amount) })
   if (d.received !== null) ops.push({ t: 'row', left: 'Efectivo recibido', right: money(d.received) })

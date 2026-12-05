@@ -67,7 +67,7 @@ export function usePosData() {
         cached(`prods:${business.id}`, () => fetchAll<PosProduct>((a, b) => supabase.from('products').select('id,business_id,name,brand,compatible_models,category_id').eq('business_id', business.id).eq('is_active', true).order('name').order('id').range(a, b))),
         cached(`vars:${business.id}`, () => fetchAll<Variant>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,sale_price,min_stock').eq('business_id', business.id).eq('is_active', true).order('sku').order('id').range(a, b))),
         cached(`stock:${branch.id}`, () => fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b))),
-        supabase.from('payment_methods').select('id,name,kind').eq('business_id', business.id).eq('is_active', true).order('name'),
+        supabase.from('payment_methods').select('id,name,kind,fee_percent,fee_fixed,fee_iva').eq('business_id', business.id).eq('is_active', true).order('name'),
         cached(`cust:${branch.id}`, () => fetchAll<Customer>((a, b) => supabase.from('customers').select('id,name,phone').eq('branch_id', branch.id).eq('is_active', true).order('name').order('id').range(a, b))),
         fetchOpenSession(branch.id, profile.id),
         supabase.from('categories').select('id,name').eq('business_id', business.id).eq('is_active', true).order('name'),
