@@ -506,6 +506,20 @@ $$;
 
 
 --
+-- Name: set_updated_at(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.set_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+                                                                                              begin
+                                                                                                new.updated_at = now();
+                                                                                                  return new;
+                                                                                                  end;
+                                                                                                  $$;
+
+
+--
 -- Name: store_pin(uuid, text, uuid); Type: FUNCTION; Schema: private; Owner: -
 --
 
@@ -518,6 +532,46 @@ CREATE FUNCTION private.store_pin(p_user uuid, p_pin text, p_by uuid) RETURNS vo
   on conflict (user_id) do update
     set pin_hash = excluded.pin_hash, failed_attempts = 0, locked_until = null, disabled = false,
         updated_at = now(), updated_by = excluded.updated_by;
+$$;
+
+
+--
+-- Name: sync_finance_debt_paid(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.sync_finance_debt_paid() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+declare
+  v_debt uuid := case when TG_OP = 'DELETE' then old.debt_id else new.debt_id end;
+begin
+  update public.finance_debts d
+     set paid = (select coalesce(sum(p.amount), 0)
+                   from public.finance_debt_payments p
+                  where p.debt_id = v_debt)
+   where d.id = v_debt;
+  return case when TG_OP = 'DELETE' then old else new end;
+end;
+$$;
+
+
+--
+-- Name: sync_finance_loan_paid(); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.sync_finance_loan_paid() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+declare
+  v_loan uuid := case when TG_OP = 'DELETE' then old.loan_id else new.loan_id end;
+begin
+  update public.finance_loans l
+     set paid = (select coalesce(sum(p.amount), 0)
+                   from public.finance_loan_payments p
+                  where p.loan_id = v_loan)
+   where l.id = v_loan;
+  return case when TG_OP = 'DELETE' then old else new end;
+end;
 $$;
 
 
@@ -597,6 +651,150 @@ begin
   return t || jsonb_build_object('counted', s.counted_amount, 'difference', s.difference);
 end;
 $$;
+
+
+--
+-- Name: checador_bootstrap(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_bootstrap() RETURNS text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+                                                                                                                                                              declare
+                                                                                                                                                                v_uid uuid := auth.uid();
+                                                                                                                                                                  v_email text := coalesce((auth.jwt() ->> 'email'), '');
+                                                                                                                                                                    v_level text;
+                                                                                                                                                                      v_count int;
+                                                                                                                                                                      begin
+                                                                                                                                                                        if v_uid is null then
+                                                                                                                                                                            raise exception 'not authenticated';
+                                                                                                                                                                              end if;
+                                                                                                                                                                                select level into v_level
+                                                                                                                                                                                  from public.checador_users where user_id = v_uid;
+                                                                                                                                                                                    if found then
+                                                                                                                                                                                        return v_level;
+                                                                                                                                                                                          end if;
+                                                                                                                                                                                            select count(*) into v_count from public.checador_users;
+                                                                                                                                                                                              insert into public.checador_users (user_id, level, name)
+                                                                                                                                                                                                values (v_uid, case when v_count = 0 then 'dueno' else 'checador' end, v_email);
+                                                                                                                                                                                                  return case when v_count = 0 then 'dueno' else 'checador' end;
+                                                                                                                                                                                                  end;
+                                                                                                                                                                                                  $$;
+
+
+--
+-- Name: checador_can_access_route(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_can_access_route(p_route_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+        select public.checador_is_boss() or exists (
+            select 1 from public.checador_route_access
+                where user_id = auth.uid() and route_id = p_route_id
+                  );
+                  $$;
+
+
+--
+-- Name: checador_can_edit_route(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_can_edit_route(p_route_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+                    select public.checador_is_owner() or (
+                        public.checador_my_level() = 'checador' and exists (
+                              select 1 from public.checador_route_access
+                                    where user_id = auth.uid() and route_id = p_route_id
+                                        )
+                                          );
+                                          $$;
+
+
+--
+-- Name: checador_can_see_driver(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_can_see_driver(p_driver_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+                                                                                            select public.checador_is_boss()
+                                                                                                or exists (
+                                                                                                      select 1 from public.checador_drivers d
+                                                                                                            where d.id = p_driver_id and d.user_id = auth.uid()
+                                                                                                                )
+                                                                                                                    or exists (
+                                                                                                                          select 1 from public.checador_units u
+                                                                                                                                where u.driver_id = p_driver_id and public.checador_can_see_unit(u.id)
+                                                                                                                                    )
+                                                                                                                                        or exists (
+                                                                                                                                              select 1 from public.checador_role_items i
+                                                                                                                                                    join public.checador_roles r on r.id = i.role_id
+                                                                                                                                                          where i.driver_id = p_driver_id and public.checador_can_access_route(r.route_id)
+                                                                                                                                                              );
+                                                                                                                                                              $$;
+
+
+--
+-- Name: checador_can_see_unit(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_can_see_unit(p_unit_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+                                            select public.checador_is_boss()
+                                                or exists (
+                                                      select 1 from public.checador_units u
+                                                            where u.id = p_unit_id and u.user_id = auth.uid()
+                                                                )
+                                                                    or exists (
+                                                                          select 1 from public.checador_role_items i
+                                                                                join public.checador_roles r on r.id = i.role_id
+                                                                                      where i.unit_id = p_unit_id and public.checador_can_access_route(r.route_id)
+                                                                                          );
+                                                                                          $$;
+
+
+--
+-- Name: checador_is_boss(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_is_boss() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+      select public.checador_my_level() in ('dueno', 'jefe');
+      $$;
+
+
+--
+-- Name: checador_is_owner(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_is_owner() RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+    select public.checador_my_level() = 'dueno';
+    $$;
+
+
+--
+-- Name: checador_my_level(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.checador_my_level() RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select level from public.checador_users where user_id = auth.uid();
+  $$;
 
 
 --
@@ -963,10 +1161,10 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
 
 
 --
--- Name: create_sale(uuid, uuid, jsonb, jsonb, uuid, numeric, text, uuid, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+-- Name: create_sale(uuid, uuid, jsonb, jsonb, uuid, numeric, text, uuid, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb, p_payments jsonb, p_customer uuid DEFAULT NULL::uuid, p_discount numeric DEFAULT 0, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid, p_received numeric DEFAULT NULL::numeric, p_change numeric DEFAULT NULL::numeric) RETURNS uuid
+CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb, p_payments jsonb, p_customer uuid DEFAULT NULL::uuid, p_discount numeric DEFAULT 0, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid, p_received numeric DEFAULT NULL::numeric, p_change numeric DEFAULT NULL::numeric, p_surcharge numeric DEFAULT 0) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $_$
@@ -979,6 +1177,9 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
       v_paid numeric := 0; v_credit numeric; v_quick integer := 0; v_cnt integer;
       v_ticket integer; v_item_id uuid; v_can_discount boolean; v_method uuid; v_amt numeric;
       v_global numeric := coalesce(p_discount, 0);
+      v_surcharge numeric := coalesce(p_surcharge, 0);
+      v_fee numeric := 0;
+      v_fee_pct numeric; v_fee_fix numeric; v_fee_iva boolean;
     begin
       if v_uid is null or not private.has_branch_access(p_branch) then
         raise exception 'Operación no permitida' using errcode = '42501';
@@ -1000,6 +1201,7 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
       if p_payments is null then p_payments := '[]'; end if;
       if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
       if v_global < 0 then raise exception 'Descuento no válido'; end if;
+      if v_surcharge < 0 then raise exception 'Recargo no válido'; end if;
       if p_received is not null and (p_received < 0 or p_received > 100000000) then raise exception 'Efectivo recibido no válido'; end if;
       if p_change is not null and (p_change < 0 or p_change > 100000000) then raise exception 'Cambio no válido'; end if;
       v_can_discount := private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = p_branch and a.is_active and a.can_discount);
@@ -1030,12 +1232,18 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
       if v_global > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
       if v_global > v_gross - v_item_disc then raise exception 'Descuento mayor al importe'; end if;
       v_discount := v_item_disc + v_global;
-      v_total := v_gross - v_discount;
+      v_total := v_gross - v_discount + round(v_surcharge, 2);
       if v_total <= 0 then raise exception 'El total debe ser mayor a cero'; end if;
       for v_pay in select * from jsonb_array_elements(p_payments) loop
         v_amt := (v_pay->>'amount')::numeric;
         if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
         if not exists (select 1 from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then raise exception 'Método no válido'; end if;
+        -- Comisión del método (Clip/Stori): se calcula sobre lo que se cobró
+        -- en ese renglón, ya con el recargo incluido si lo hubo.
+        select m.fee_percent, m.fee_fixed, m.fee_iva into v_fee_pct, v_fee_fix, v_fee_iva from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid;
+        if v_fee_pct is not null then
+          v_fee := v_fee + round((round(v_amt, 2) * v_fee_pct / 100 + coalesce(v_fee_fix, 0)) * (case when v_fee_iva is false then 1 else 1.16 end), 2);
+        end if;
         v_paid := v_paid + round(v_amt, 2);
       end loop;
       if v_paid > v_total then raise exception 'El pago excede el total'; end if;
@@ -1044,7 +1252,7 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
         if p_customer is null or not exists (select 1 from public.customers c where c.id = p_customer and c.branch_id = p_branch and c.is_active) then raise exception 'Cliente no válido para esta venta'; end if;
       end if;
       insert into public.branch_counters (branch_id, last_ticket) values (p_branch, 1) on conflict (branch_id) do update set last_ticket = public.branch_counters.last_ticket + 1 returning last_ticket into v_ticket;
-      insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind, subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key, received_amount, change_amount) values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket, case when v_quick = v_cnt then 'quick' else 'normal' end, v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key, case when p_received is null then null else round(p_received, 2) end, case when p_change is null then null else round(p_change, 2) end) returning id into v_sale;
+      insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind, subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key, received_amount, change_amount, surcharge_amount, fee_amount) values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket, case when v_quick = v_cnt then 'quick' else 'normal' end, v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key, case when p_received is null then null else round(p_received, 2) end, case when p_change is null then null else round(p_change, 2) end, round(v_surcharge, 2), round(v_fee, 2)) returning id into v_sale;
       for v_line in select * from jsonb_array_elements(v_lines) loop
         insert into public.sale_items (sale_id, business_id, branch_id, variant_id, description, quantity, unit_price, discount, line_total) values (v_sale, v_biz, p_branch, nullif(v_line->>'variant_id', '')::uuid, v_line->>'description', (v_line->>'quantity')::integer, (v_line->>'unit_price')::numeric, (v_line->>'discount')::numeric, (v_line->>'line_total')::numeric) returning id into v_item_id;
         insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known) values (v_item_id, v_biz, (v_line->>'unit_cost')::numeric, (v_line->>'cost_known')::boolean);
@@ -1058,7 +1266,7 @@ CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb,
       if v_credit > 0 then
         insert into public.credits (sale_id, business_id, branch_id, customer_id, original_amount, balance) values (v_sale, v_biz, p_branch, p_customer, v_credit, v_credit);
       end if;
-      perform private.audit('sale', 'sales', v_sale, v_biz, p_branch, jsonb_build_object('ticket', v_ticket, 'total', v_total, 'paid', v_paid, 'credit', v_credit, 'customer_id', p_customer, 'session_id', p_session, 'received', p_received, 'change', p_change));
+      perform private.audit('sale', 'sales', v_sale, v_biz, p_branch, jsonb_build_object('ticket', v_ticket, 'total', v_total, 'paid', v_paid, 'credit', v_credit, 'customer_id', p_customer, 'session_id', p_session, 'received', p_received, 'change', p_change, 'surcharge', round(v_surcharge, 2), 'fee', round(v_fee, 2)));
       return v_sale;
     end;
     $_$;
@@ -2070,6 +2278,315 @@ CREATE TABLE public.categories (
 
 
 --
+-- Name: checador_bases; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_bases (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    route_id uuid NOT NULL,
+    name text NOT NULL,
+    side text DEFAULT 'central'::text NOT NULL,
+    lat numeric(9,6),
+    lng numeric(9,6),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_bases_lat_check CHECK (((lat IS NULL) OR ((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric)))),
+    CONSTRAINT checador_bases_lng_check CHECK (((lng IS NULL) OR ((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))),
+    CONSTRAINT checador_bases_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT checador_bases_side_check CHECK ((side = ANY (ARRAY['central'::text, 'destino'::text])))
+);
+
+
+--
+-- Name: checador_checkins; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_checkins (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    role_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    checkpoint_id uuid NOT NULL,
+    round_index integer NOT NULL,
+    expected_at timestamp with time zone NOT NULL,
+    actual_at timestamp with time zone,
+    delta_minutes integer,
+    status text,
+    source text,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_checkins_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT checador_checkins_round_check CHECK ((round_index >= 1)),
+    CONSTRAINT checador_checkins_source_check CHECK (((source IS NULL) OR (source = ANY (ARRAY['gps'::text, 'manual'::text])))),
+    CONSTRAINT checador_checkins_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['a_tiempo'::text, 'tarde'::text, 'temprano'::text, 'talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text]))))
+);
+
+
+--
+-- Name: checador_checkpoint_times; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_checkpoint_times (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    checkpoint_id uuid NOT NULL,
+    band_start time without time zone NOT NULL,
+    band_end time without time zone NOT NULL,
+    expected_minutes integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_checkpoint_times_band_check CHECK ((band_end > band_start)),
+    CONSTRAINT checador_checkpoint_times_expected_check CHECK ((expected_minutes >= 0))
+);
+
+
+--
+-- Name: checador_checkpoints; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_checkpoints (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    route_id uuid NOT NULL,
+    name text NOT NULL,
+    order_index integer DEFAULT 0 NOT NULL,
+    direction text DEFAULT 'salida'::text NOT NULL,
+    lat numeric(9,6),
+    lng numeric(9,6),
+    radius_m integer DEFAULT 100 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_checkpoints_direction_check CHECK ((direction = ANY (ARRAY['salida'::text, 'retorno'::text]))),
+    CONSTRAINT checador_checkpoints_lat_check CHECK (((lat IS NULL) OR ((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric)))),
+    CONSTRAINT checador_checkpoints_lng_check CHECK (((lng IS NULL) OR ((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))),
+    CONSTRAINT checador_checkpoints_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT checador_checkpoints_radius_check CHECK (((radius_m >= 10) AND (radius_m <= 5000)))
+);
+
+
+--
+-- Name: checador_drivers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_drivers (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    phone text DEFAULT ''::text NOT NULL,
+    license text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'activo'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_drivers_license_check CHECK ((length(license) <= 40)),
+    CONSTRAINT checador_drivers_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT checador_drivers_phone_check CHECK ((length(phone) <= 20)),
+    CONSTRAINT checador_drivers_status_check CHECK ((status = ANY (ARRAY['activo'::text, 'inactivo'::text])))
+);
+
+
+--
+-- Name: checador_permits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_permits (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit_id uuid NOT NULL,
+    name text NOT NULL,
+    expires_at date NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_permits_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT checador_permits_notes_check CHECK ((length(notes) <= 300))
+);
+
+
+--
+-- Name: checador_positions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_positions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit_id uuid NOT NULL,
+    role_id uuid,
+    lat numeric(9,6) NOT NULL,
+    lng numeric(9,6) NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_positions_lat_check CHECK (((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric))),
+    CONSTRAINT checador_positions_lng_check CHECK (((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))
+);
+
+
+--
+-- Name: checador_report_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_report_entries (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    work_date date NOT NULL,
+    unit_number text DEFAULT ''::text NOT NULL,
+    entry_type text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_report_entries_note_check CHECK ((length(note) <= 500)),
+    CONSTRAINT checador_report_entries_type_check CHECK ((entry_type = ANY (ARRAY['taller'::text, 'permiso'::text, 'se_salio'::text, 'sancion'::text, 'otro'::text]))),
+    CONSTRAINT checador_report_entries_unit_check CHECK ((length(unit_number) <= 20))
+);
+
+
+--
+-- Name: checador_role_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_role_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    role_id uuid NOT NULL,
+    unit_id uuid,
+    order_index integer DEFAULT 0 NOT NULL,
+    departure_time time without time zone NOT NULL,
+    driver_id uuid,
+    mark text DEFAULT ''::text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_role_items_mark_check CHECK ((length(mark) <= 10)),
+    CONSTRAINT checador_role_items_note_check CHECK ((length(note) <= 300))
+);
+
+
+--
+-- Name: checador_role_rounds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_role_rounds (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    item_id uuid NOT NULL,
+    round_index integer NOT NULL,
+    central_at time without time zone,
+    destination_at time without time zone,
+    status text,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_role_rounds_index_check CHECK ((round_index >= 1)),
+    CONSTRAINT checador_role_rounds_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT checador_role_rounds_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text]))))
+);
+
+
+--
+-- Name: checador_role_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_role_templates (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    name text DEFAULT 'Base'::text NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    items jsonb DEFAULT '[]'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_role_templates_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT checador_role_templates_notes_check CHECK ((length(notes) <= 1000))
+);
+
+
+--
+-- Name: checador_roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_roles (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    work_date date NOT NULL,
+    notes text DEFAULT ''::text NOT NULL,
+    status text DEFAULT 'programado'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_roles_notes_check CHECK ((length(notes) <= 2000)),
+    CONSTRAINT checador_roles_status_check CHECK ((status = ANY (ARRAY['programado'::text, 'en_curso'::text, 'terminado'::text])))
+);
+
+
+--
+-- Name: checador_route_access; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_route_access (
+    user_id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    granted_by uuid,
+    granted_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: checador_routes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_routes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    description text DEFAULT ''::text NOT NULL,
+    format text DEFAULT 'vueltas'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_routes_description_check CHECK ((length(description) <= 300)),
+    CONSTRAINT checador_routes_format_check CHECK ((format = ANY (ARRAY['vueltas'::text, 'salidas'::text]))),
+    CONSTRAINT checador_routes_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
+);
+
+
+--
+-- Name: checador_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_units (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    unit_number text NOT NULL,
+    plates text DEFAULT ''::text NOT NULL,
+    brand text DEFAULT ''::text NOT NULL,
+    model_year integer,
+    status text DEFAULT 'activa'::text NOT NULL,
+    driver_id uuid,
+    notes text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_units_brand_check CHECK ((length(brand) <= 60)),
+    CONSTRAINT checador_units_notes_check CHECK ((length(notes) <= 300)),
+    CONSTRAINT checador_units_number_check CHECK (((length(unit_number) >= 1) AND (length(unit_number) <= 20))),
+    CONSTRAINT checador_units_plates_check CHECK ((length(plates) <= 20)),
+    CONSTRAINT checador_units_status_check CHECK ((status = ANY (ARRAY['activa'::text, 'taller'::text, 'fuera'::text]))),
+    CONSTRAINT checador_units_year_check CHECK (((model_year IS NULL) OR ((model_year >= 1980) AND (model_year <= 2100))))
+);
+
+
+--
+-- Name: checador_users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_users (
+    user_id uuid NOT NULL,
+    level text DEFAULT 'checador'::text NOT NULL,
+    name text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_users_level_check CHECK ((level = ANY (ARRAY['dueno'::text, 'jefe'::text, 'checador'::text]))),
+    CONSTRAINT checador_users_name_check CHECK ((length(name) <= 120))
+);
+
+
+--
+-- Name: checador_workshops; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_workshops (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    unit_id uuid NOT NULL,
+    work_date date NOT NULL,
+    description text NOT NULL,
+    cost numeric(12,2) DEFAULT 0 NOT NULL,
+    status text DEFAULT 'programado'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_workshops_cost_check CHECK ((cost >= (0)::numeric)),
+    CONSTRAINT checador_workshops_description_check CHECK (((length(description) >= 1) AND (length(description) <= 300))),
+    CONSTRAINT checador_workshops_status_check CHECK ((status = ANY (ARRAY['programado'::text, 'en_taller'::text, 'terminado'::text])))
+);
+
+
+--
 -- Name: credit_payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2218,6 +2735,102 @@ CREATE TABLE public.expenses (
 
 
 --
+-- Name: finance_debt_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_debt_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    debt_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    paid_at timestamp with time zone DEFAULT now() NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    CONSTRAINT finance_debt_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT finance_debt_payments_note_check CHECK ((length(note) <= 300))
+);
+
+
+--
+-- Name: finance_debts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_debts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    direction text NOT NULL,
+    person text NOT NULL,
+    total numeric(12,2) NOT NULL,
+    paid numeric(12,2) DEFAULT 0 NOT NULL,
+    due_date date,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_debts_direction_check CHECK ((direction = ANY (ARRAY['por_pagar'::text, 'por_cobrar'::text]))),
+    CONSTRAINT finance_debts_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT finance_debts_paid_check CHECK (((paid >= (0)::numeric) AND (paid <= total))),
+    CONSTRAINT finance_debts_person_check CHECK (((length(person) >= 1) AND (length(person) <= 80))),
+    CONSTRAINT finance_debts_total_check CHECK ((total > (0)::numeric))
+);
+
+
+--
+-- Name: finance_entries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_entries (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    scope text NOT NULL,
+    kind text NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    category text DEFAULT ''::text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    entry_date date DEFAULT CURRENT_DATE NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_entries_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT finance_entries_category_check CHECK ((length(category) <= 60)),
+    CONSTRAINT finance_entries_kind_check CHECK ((kind = ANY (ARRAY['ingreso'::text, 'egreso'::text]))),
+    CONSTRAINT finance_entries_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT finance_entries_scope_check CHECK ((scope = ANY (ARRAY['personal'::text, 'negocio'::text])))
+);
+
+
+--
+-- Name: finance_loan_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_loan_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    loan_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    paid_at timestamp with time zone DEFAULT now() NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    CONSTRAINT finance_loan_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT finance_loan_payments_note_check CHECK ((length(note) <= 300))
+);
+
+
+--
+-- Name: finance_loans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_loans (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    direction text NOT NULL,
+    person text NOT NULL,
+    total numeric(12,2) NOT NULL,
+    paid numeric(12,2) DEFAULT 0 NOT NULL,
+    due_date date,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_loans_direction_check CHECK ((direction = ANY (ARRAY['otorgado'::text, 'obtenido'::text]))),
+    CONSTRAINT finance_loans_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT finance_loans_paid_check CHECK (((paid >= (0)::numeric) AND (paid <= total))),
+    CONSTRAINT finance_loans_person_check CHECK (((length(person) >= 1) AND (length(person) <= 80))),
+    CONSTRAINT finance_loans_total_check CHECK ((total > (0)::numeric))
+);
+
+
+--
 -- Name: inventory_movements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2272,6 +2885,9 @@ CREATE TABLE public.payment_methods (
     kind text NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    fee_percent numeric,
+    fee_fixed numeric DEFAULT 0 NOT NULL,
+    fee_iva boolean DEFAULT true NOT NULL,
     CONSTRAINT payment_methods_kind_check CHECK ((kind = ANY (ARRAY['cash'::text, 'card'::text, 'transfer'::text, 'other'::text]))),
     CONSTRAINT payment_methods_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 40)))
 );
@@ -2548,7 +3164,9 @@ CREATE TABLE public.sales (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     received_amount numeric,
     change_amount numeric,
-    CONSTRAINT sales_check CHECK ((total = (subtotal - discount))),
+    surcharge_amount numeric DEFAULT 0 NOT NULL,
+    fee_amount numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT sales_check CHECK ((total = ((subtotal - discount) + surcharge_amount))),
     CONSTRAINT sales_check1 CHECK (((paid_amount + credit_amount) = total)),
     CONSTRAINT sales_check2 CHECK (((credit_amount = (0)::numeric) OR (customer_id IS NOT NULL))),
     CONSTRAINT sales_credit_amount_check CHECK ((credit_amount >= (0)::numeric)),
@@ -2814,6 +3432,190 @@ ALTER TABLE ONLY public.categories
 
 
 --
+-- Name: checador_bases checador_bases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_bases
+    ADD CONSTRAINT checador_bases_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_checkins checador_checkins_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkins
+    ADD CONSTRAINT checador_checkins_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_checkins checador_checkins_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkins
+    ADD CONSTRAINT checador_checkins_unique UNIQUE (role_id, item_id, checkpoint_id, round_index);
+
+
+--
+-- Name: checador_checkpoint_times checador_checkpoint_times_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkpoint_times
+    ADD CONSTRAINT checador_checkpoint_times_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_checkpoint_times checador_checkpoint_times_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkpoint_times
+    ADD CONSTRAINT checador_checkpoint_times_unique UNIQUE (checkpoint_id, band_start);
+
+
+--
+-- Name: checador_checkpoints checador_checkpoints_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkpoints
+    ADD CONSTRAINT checador_checkpoints_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_drivers checador_drivers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_drivers
+    ADD CONSTRAINT checador_drivers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_permits checador_permits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_permits
+    ADD CONSTRAINT checador_permits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_positions checador_positions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_positions
+    ADD CONSTRAINT checador_positions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_report_entries checador_report_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_report_entries
+    ADD CONSTRAINT checador_report_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_role_items checador_role_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_items
+    ADD CONSTRAINT checador_role_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_role_rounds checador_role_rounds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_rounds
+    ADD CONSTRAINT checador_role_rounds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_role_rounds checador_role_rounds_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_rounds
+    ADD CONSTRAINT checador_role_rounds_unique UNIQUE (item_id, round_index);
+
+
+--
+-- Name: checador_role_templates checador_role_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_templates
+    ADD CONSTRAINT checador_role_templates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_role_templates checador_role_templates_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_templates
+    ADD CONSTRAINT checador_role_templates_unique UNIQUE (user_id, route_id);
+
+
+--
+-- Name: checador_roles checador_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_roles
+    ADD CONSTRAINT checador_roles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_roles checador_roles_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_roles
+    ADD CONSTRAINT checador_roles_unique UNIQUE (user_id, route_id, work_date);
+
+
+--
+-- Name: checador_route_access checador_route_access_pk; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_access
+    ADD CONSTRAINT checador_route_access_pk PRIMARY KEY (user_id, route_id);
+
+
+--
+-- Name: checador_routes checador_routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_routes
+    ADD CONSTRAINT checador_routes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_units checador_units_number_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_number_unique UNIQUE (user_id, unit_number);
+
+
+--
+-- Name: checador_units checador_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_users checador_users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_users
+    ADD CONSTRAINT checador_users_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: checador_workshops checador_workshops_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_workshops
+    ADD CONSTRAINT checador_workshops_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: credit_payments credit_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2915,6 +3717,46 @@ ALTER TABLE ONLY public.expenses
 
 ALTER TABLE ONLY public.expenses
     ADD CONSTRAINT expenses_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_debt_payments finance_debt_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_debt_payments
+    ADD CONSTRAINT finance_debt_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_debts finance_debts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_debts
+    ADD CONSTRAINT finance_debts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_entries finance_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_entries
+    ADD CONSTRAINT finance_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_loan_payments finance_loan_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_loan_payments
+    ADD CONSTRAINT finance_loan_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_loans finance_loans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_loans
+    ADD CONSTRAINT finance_loans_pkey PRIMARY KEY (id);
 
 
 --
@@ -3317,6 +4159,111 @@ CREATE UNIQUE INDEX cash_sessions_one_open ON public.cash_sessions USING btree (
 
 
 --
+-- Name: checador_bases_route_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_bases_route_idx ON public.checador_bases USING btree (route_id);
+
+
+--
+-- Name: checador_checkins_item_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_checkins_item_idx ON public.checador_checkins USING btree (item_id, round_index);
+
+
+--
+-- Name: checador_checkins_role_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_checkins_role_idx ON public.checador_checkins USING btree (role_id, expected_at);
+
+
+--
+-- Name: checador_checkpoint_times_checkpoint_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_checkpoint_times_checkpoint_idx ON public.checador_checkpoint_times USING btree (checkpoint_id, band_start);
+
+
+--
+-- Name: checador_checkpoints_route_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_checkpoints_route_idx ON public.checador_checkpoints USING btree (route_id, order_index);
+
+
+--
+-- Name: checador_permits_unit_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_permits_unit_idx ON public.checador_permits USING btree (unit_id, expires_at);
+
+
+--
+-- Name: checador_positions_unit_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_positions_unit_idx ON public.checador_positions USING btree (unit_id, recorded_at DESC);
+
+
+--
+-- Name: checador_report_entries_route_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_report_entries_route_date_idx ON public.checador_report_entries USING btree (route_id, work_date);
+
+
+--
+-- Name: checador_role_items_role_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_role_items_role_idx ON public.checador_role_items USING btree (role_id, order_index);
+
+
+--
+-- Name: checador_role_rounds_item_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_role_rounds_item_idx ON public.checador_role_rounds USING btree (item_id, round_index);
+
+
+--
+-- Name: checador_roles_user_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_roles_user_date_idx ON public.checador_roles USING btree (user_id, work_date);
+
+
+--
+-- Name: checador_route_access_route_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_route_access_route_idx ON public.checador_route_access USING btree (route_id, user_id);
+
+
+--
+-- Name: checador_units_driver_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_units_driver_idx ON public.checador_units USING btree (driver_id);
+
+
+--
+-- Name: checador_units_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_units_user_idx ON public.checador_units USING btree (user_id);
+
+
+--
+-- Name: checador_workshops_unit_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_workshops_unit_idx ON public.checador_workshops USING btree (unit_id, work_date DESC);
+
+
+--
 -- Name: credit_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3454,6 +4401,62 @@ CREATE UNIQUE INDEX expenses_key_uq ON public.expenses USING btree (created_by, 
 --
 
 CREATE INDEX expenses_session_idx ON public.expenses USING btree (session_id, branch_id);
+
+
+--
+-- Name: finance_debt_payments_debt_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_debt_payments_debt_idx ON public.finance_debt_payments USING btree (debt_id);
+
+
+--
+-- Name: finance_debts_user_direction_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_debts_user_direction_idx ON public.finance_debts USING btree (user_id, direction);
+
+
+--
+-- Name: finance_debts_user_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_debts_user_due_idx ON public.finance_debts USING btree (user_id, due_date);
+
+
+--
+-- Name: finance_entries_user_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_entries_user_date_idx ON public.finance_entries USING btree (user_id, entry_date DESC);
+
+
+--
+-- Name: finance_entries_user_scope_kind_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_entries_user_scope_kind_idx ON public.finance_entries USING btree (user_id, scope, kind);
+
+
+--
+-- Name: finance_loan_payments_loan_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_loan_payments_loan_idx ON public.finance_loan_payments USING btree (loan_id);
+
+
+--
+-- Name: finance_loans_user_direction_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_loans_user_direction_idx ON public.finance_loans USING btree (user_id, direction);
+
+
+--
+-- Name: finance_loans_user_due_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_loans_user_due_idx ON public.finance_loans USING btree (user_id, due_date);
 
 
 --
@@ -4017,6 +5020,20 @@ CREATE TRIGGER businesses_seed_payment_methods AFTER INSERT ON public.businesses
 
 
 --
+-- Name: finance_debt_payments finance_debt_payments_sync; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER finance_debt_payments_sync AFTER INSERT OR DELETE OR UPDATE ON public.finance_debt_payments FOR EACH ROW EXECUTE FUNCTION private.sync_finance_debt_paid();
+
+
+--
+-- Name: finance_loan_payments finance_loan_payments_sync; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER finance_loan_payments_sync AFTER INSERT OR DELETE OR UPDATE ON public.finance_loan_payments FOR EACH ROW EXECUTE FUNCTION private.sync_finance_loan_paid();
+
+
+--
 -- Name: assignments assignments_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4110,6 +5127,230 @@ ALTER TABLE ONLY public.cash_sessions
 
 ALTER TABLE ONLY public.categories
     ADD CONSTRAINT categories_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: checador_bases checador_bases_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_bases
+    ADD CONSTRAINT checador_bases_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_checkins checador_checkins_checkpoint_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkins
+    ADD CONSTRAINT checador_checkins_checkpoint_id_fkey FOREIGN KEY (checkpoint_id) REFERENCES public.checador_checkpoints(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_checkins checador_checkins_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkins
+    ADD CONSTRAINT checador_checkins_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.checador_role_items(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_checkins checador_checkins_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkins
+    ADD CONSTRAINT checador_checkins_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.checador_roles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_checkpoint_times checador_checkpoint_times_checkpoint_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkpoint_times
+    ADD CONSTRAINT checador_checkpoint_times_checkpoint_id_fkey FOREIGN KEY (checkpoint_id) REFERENCES public.checador_checkpoints(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_checkpoints checador_checkpoints_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_checkpoints
+    ADD CONSTRAINT checador_checkpoints_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_drivers checador_drivers_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_drivers
+    ADD CONSTRAINT checador_drivers_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_permits checador_permits_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_permits
+    ADD CONSTRAINT checador_permits_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_positions checador_positions_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_positions
+    ADD CONSTRAINT checador_positions_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.checador_roles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_positions checador_positions_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_positions
+    ADD CONSTRAINT checador_positions_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_report_entries checador_report_entries_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_report_entries
+    ADD CONSTRAINT checador_report_entries_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_report_entries checador_report_entries_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_report_entries
+    ADD CONSTRAINT checador_report_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_role_items checador_role_items_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_items
+    ADD CONSTRAINT checador_role_items_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_role_items checador_role_items_role_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_items
+    ADD CONSTRAINT checador_role_items_role_id_fkey FOREIGN KEY (role_id) REFERENCES public.checador_roles(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_role_items checador_role_items_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_items
+    ADD CONSTRAINT checador_role_items_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_role_rounds checador_role_rounds_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_rounds
+    ADD CONSTRAINT checador_role_rounds_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.checador_role_items(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_role_templates checador_role_templates_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_templates
+    ADD CONSTRAINT checador_role_templates_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_role_templates checador_role_templates_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_role_templates
+    ADD CONSTRAINT checador_role_templates_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_roles checador_roles_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_roles
+    ADD CONSTRAINT checador_roles_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_roles checador_roles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_roles
+    ADD CONSTRAINT checador_roles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_route_access checador_route_access_granted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_access
+    ADD CONSTRAINT checador_route_access_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_route_access checador_route_access_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_access
+    ADD CONSTRAINT checador_route_access_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_route_access checador_route_access_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_access
+    ADD CONSTRAINT checador_route_access_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_routes checador_routes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_routes
+    ADD CONSTRAINT checador_routes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_units checador_units_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_units checador_units_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: checador_users checador_users_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_users
+    ADD CONSTRAINT checador_users_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_workshops checador_workshops_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_workshops
+    ADD CONSTRAINT checador_workshops_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE CASCADE;
 
 
 --
@@ -4262,6 +5503,46 @@ ALTER TABLE ONLY public.expenses
 
 ALTER TABLE ONLY public.expenses
     ADD CONSTRAINT expenses_session_id_branch_id_fkey FOREIGN KEY (session_id, branch_id) REFERENCES public.cash_sessions(id, branch_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_debt_payments finance_debt_payments_debt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_debt_payments
+    ADD CONSTRAINT finance_debt_payments_debt_id_fkey FOREIGN KEY (debt_id) REFERENCES public.finance_debts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_debts finance_debts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_debts
+    ADD CONSTRAINT finance_debts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_entries finance_entries_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_entries
+    ADD CONSTRAINT finance_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_loan_payments finance_loan_payments_loan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_loan_payments
+    ADD CONSTRAINT finance_loan_payments_loan_id_fkey FOREIGN KEY (loan_id) REFERENCES public.finance_loans(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_loans finance_loans_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_loans
+    ADD CONSTRAINT finance_loans_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
 
 
 --
@@ -4802,6 +6083,362 @@ CREATE POLICY categories_update_owner ON public.categories FOR UPDATE TO authent
 
 
 --
+-- Name: checador_bases; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_bases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_bases checador_bases_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_bases_owner ON public.checador_bases TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_bases checador_bases_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_bases_read ON public.checador_bases FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_checkins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_checkins ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_checkins checador_checkins_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkins_read ON public.checador_checkins FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_checkins.role_id) AND public.checador_can_access_route(r.route_id)))));
+
+
+--
+-- Name: checador_checkins checador_checkins_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkins_write ON public.checador_checkins TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_checkins.role_id) AND public.checador_can_edit_route(r.route_id))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_checkins.role_id) AND public.checador_can_edit_route(r.route_id)))));
+
+
+--
+-- Name: checador_checkpoint_times; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_checkpoint_times ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_checkpoint_times checador_checkpoint_times_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkpoint_times_owner ON public.checador_checkpoint_times TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_checkpoint_times checador_checkpoint_times_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkpoint_times_read ON public.checador_checkpoint_times FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.checador_checkpoints c
+  WHERE ((c.id = checador_checkpoint_times.checkpoint_id) AND public.checador_can_access_route(c.route_id)))));
+
+
+--
+-- Name: checador_checkpoints; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_checkpoints ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_checkpoints checador_checkpoints_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkpoints_owner ON public.checador_checkpoints TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_checkpoints checador_checkpoints_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_checkpoints_read ON public.checador_checkpoints FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_drivers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_drivers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_drivers checador_drivers_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_drivers_owner ON public.checador_drivers TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_drivers checador_drivers_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_drivers_read ON public.checador_drivers FOR SELECT TO authenticated USING (public.checador_can_see_driver(id));
+
+
+--
+-- Name: checador_permits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_permits ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_permits checador_permits_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_permits_owner ON public.checador_permits TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_permits checador_permits_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_permits_read ON public.checador_permits FOR SELECT TO authenticated USING ((public.checador_is_boss() OR public.checador_can_see_unit(unit_id)));
+
+
+--
+-- Name: checador_positions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_positions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_positions checador_positions_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_positions_read ON public.checador_positions FOR SELECT TO authenticated USING ((public.checador_is_boss() OR public.checador_can_see_unit(unit_id)));
+
+
+--
+-- Name: checador_positions checador_positions_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_positions_write ON public.checador_positions TO authenticated USING ((public.checador_is_owner() OR public.checador_can_see_unit(unit_id))) WITH CHECK ((public.checador_is_owner() OR public.checador_can_see_unit(unit_id)));
+
+
+--
+-- Name: checador_report_entries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_report_entries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_report_entries checador_report_entries_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_report_entries_read ON public.checador_report_entries FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_report_entries checador_report_entries_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_report_entries_write ON public.checador_report_entries TO authenticated USING (public.checador_can_edit_route(route_id)) WITH CHECK (public.checador_can_edit_route(route_id));
+
+
+--
+-- Name: checador_role_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_role_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_role_items checador_role_items_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_items_read ON public.checador_role_items FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_role_items.role_id) AND public.checador_can_access_route(r.route_id)))));
+
+
+--
+-- Name: checador_role_items checador_role_items_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_items_write ON public.checador_role_items TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_role_items.role_id) AND public.checador_can_edit_route(r.route_id))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.checador_roles r
+  WHERE ((r.id = checador_role_items.role_id) AND public.checador_can_edit_route(r.route_id)))));
+
+
+--
+-- Name: checador_role_rounds; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_role_rounds ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_role_rounds checador_role_rounds_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_rounds_read ON public.checador_role_rounds FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM (public.checador_role_items i
+     JOIN public.checador_roles r ON ((r.id = i.role_id)))
+  WHERE ((i.id = checador_role_rounds.item_id) AND public.checador_can_access_route(r.route_id)))));
+
+
+--
+-- Name: checador_role_rounds checador_role_rounds_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_rounds_write ON public.checador_role_rounds TO authenticated USING ((EXISTS ( SELECT 1
+   FROM (public.checador_role_items i
+     JOIN public.checador_roles r ON ((r.id = i.role_id)))
+  WHERE ((i.id = checador_role_rounds.item_id) AND public.checador_can_edit_route(r.route_id))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM (public.checador_role_items i
+     JOIN public.checador_roles r ON ((r.id = i.role_id)))
+  WHERE ((i.id = checador_role_rounds.item_id) AND public.checador_can_edit_route(r.route_id)))));
+
+
+--
+-- Name: checador_role_templates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_role_templates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_role_templates checador_role_templates_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_templates_read ON public.checador_role_templates FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_role_templates checador_role_templates_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_role_templates_write ON public.checador_role_templates TO authenticated USING (public.checador_can_edit_route(route_id)) WITH CHECK (public.checador_can_edit_route(route_id));
+
+
+--
+-- Name: checador_roles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_roles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_roles checador_roles_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_roles_read ON public.checador_roles FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_roles checador_roles_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_roles_write ON public.checador_roles TO authenticated USING (public.checador_can_edit_route(route_id)) WITH CHECK (public.checador_can_edit_route(route_id));
+
+
+--
+-- Name: checador_route_access; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_route_access ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_route_access checador_route_access_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_route_access_owner ON public.checador_route_access TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_route_access checador_route_access_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_route_access_read ON public.checador_route_access FOR SELECT TO authenticated USING ((public.checador_is_owner() OR (auth.uid() = user_id)));
+
+
+--
+-- Name: checador_routes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_routes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_routes checador_routes_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_routes_owner ON public.checador_routes TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_routes checador_routes_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_routes_read ON public.checador_routes FOR SELECT TO authenticated USING (public.checador_can_access_route(id));
+
+
+--
+-- Name: checador_units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_units checador_units_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_units_owner ON public.checador_units TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_units checador_units_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_units_read ON public.checador_units FOR SELECT TO authenticated USING (public.checador_can_see_unit(id));
+
+
+--
+-- Name: checador_users; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_users ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_users checador_users_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_users_owner ON public.checador_users TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_users checador_users_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_users_read ON public.checador_users FOR SELECT TO authenticated USING ((public.checador_is_owner() OR (auth.uid() = user_id)));
+
+
+--
+-- Name: checador_workshops; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_workshops ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_workshops checador_workshops_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_workshops_owner ON public.checador_workshops TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
 -- Name: credit_payments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4917,6 +6554,79 @@ ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY expenses_select ON public.expenses FOR SELECT TO authenticated USING ((( SELECT private.is_owner() AS is_owner) OR ((created_by = ( SELECT auth.uid() AS uid)) AND ( SELECT private.has_branch_access(expenses.branch_id) AS has_branch_access))));
+
+
+--
+-- Name: finance_debt_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_debt_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_debt_payments finance_debt_payments_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_debt_payments_own ON public.finance_debt_payments TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_debts d
+  WHERE ((d.id = finance_debt_payments.debt_id) AND (d.user_id = auth.uid()))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_debts d
+  WHERE ((d.id = finance_debt_payments.debt_id) AND (d.user_id = auth.uid())))));
+
+
+--
+-- Name: finance_debts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_debts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_debts finance_debts_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_debts_own ON public.finance_debts TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_entries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_entries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_entries finance_entries_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_entries_own ON public.finance_entries TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_loan_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_loan_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_loan_payments finance_loan_payments_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_loan_payments_own ON public.finance_loan_payments TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_loans l
+  WHERE ((l.id = finance_loan_payments.loan_id) AND (l.user_id = auth.uid()))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_loans l
+  WHERE ((l.id = finance_loan_payments.loan_id) AND (l.user_id = auth.uid())))));
+
+
+--
+-- Name: finance_loans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_loans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_loans finance_loans_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_loans_own ON public.finance_loans TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
 
 
 --
