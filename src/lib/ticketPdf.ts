@@ -38,6 +38,17 @@ export interface TicketPdfData {
 const PAGE_W = 226.77
 const MARGIN = 10
 const FONT = 10
+/** Alto del recuadro rosa del TOTAL: con más aire que antes (22.5 pt) para
+ *  que el total respire. La misma constante se usa al medir y al dibujar,
+ *  para que la altura del PDF siga exacta. */
+const TOTAL_BOX_H = 32
+/** Tamaños del renglón TOTAL: la etiqueta en 11 pt y el monto un poco más
+ *  grande (13 pt), en la misma línea base. */
+const TOTAL_LABEL_SIZE = 11
+const TOTAL_AMOUNT_SIZE = 13
+/** Altura de las mayúsculas de Helvética (718/1000 em): centra la línea
+ *  base para que el texto quede centrado de verdad en el recuadro. */
+const CAP_HEIGHT = 0.718
 
 type Op =
   | { t: 'text'; text: string; bold?: boolean; center?: boolean; size?: number; color?: 'accent' }
@@ -172,7 +183,7 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     if (op.t === 'sep') { height += 11; continue }
     if (op.t === 'image') { height += op.h; continue }
     if (op.t === 'policy') { height += policyBoxHeight(measure, op.lead, op.lines); continue }
-    if (op.t === 'row') { height += op.box ? lineH(FONT) + 8 : lineH(FONT); continue }
+    if (op.t === 'row') { height += op.box ? TOTAL_BOX_H : lineH(FONT); continue }
     measure.setFont('helvetica', op.bold ? 'bold' : 'normal')
     measure.setFontSize(op.size ?? FONT)
     height += (measure.splitTextToSize(op.text, usable) as string[]).length * lineH(op.size ?? FONT)
@@ -240,15 +251,23 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
     }
     if (op.t === 'row') {
       if (op.box && accentTint) {
-        const bh = lineH(FONT) + 8
+        // Recuadro del TOTAL: fondo clarito con el tinte del negocio y
+        // borde fino con el color de acento, como el recuadro de la
+        // política, con las esquinas redondeadas. La línea base se centra
+        // por altura de mayúsculas: antes iba en y + 12 fijo y el texto
+        // quedaba cargado hacia arriba (4 pt arriba, 10.5 pt abajo).
         doc.setFillColor(accentTint[0], accentTint[1], accentTint[2])
-        doc.rect(MARGIN, y, usable, bh, 'F')
+        if (accent) doc.setDrawColor(accent[0], accent[1], accent[2])
+        else doc.setDrawColor(120)
+        doc.roundedRect(MARGIN, y, usable, TOTAL_BOX_H, 4, 4, 'FD')
+        const base = y + TOTAL_BOX_H / 2 + (TOTAL_AMOUNT_SIZE * CAP_HEIGHT) / 2
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(11)
         setColor(op.color)
-        doc.text(op.left, MARGIN + 6, y + 12)
-        doc.text(op.right, PAGE_W - MARGIN - 6, y + 12, { align: 'right' })
-        y += bh
+        doc.setFontSize(TOTAL_LABEL_SIZE)
+        doc.text(op.left, MARGIN + 6, base)
+        doc.setFontSize(TOTAL_AMOUNT_SIZE)
+        doc.text(op.right, PAGE_W - MARGIN - 6, base, { align: 'right' })
+        y += TOTAL_BOX_H
         continue
       }
       doc.setFont('helvetica', op.bold ? 'bold' : 'normal')
