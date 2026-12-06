@@ -180,7 +180,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   useEffect(() => { if (customer?.phone) setSmsPhone(customer.phone) }, [customer?.id, customer?.phone])
   return (
     <Modal title="Cobrar" onClose={onClose}>
-      <div className="stack-lg">
+      <div className="stack-lg pay-modal">
         <div className="total-box pay-total"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
         {canDiscount && (
           <label className="mini">Descuento total $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" onChange={(e) => changeDiscount(e.target.value)} /></label>
@@ -269,7 +269,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           </section>
         )}
 
-        <div className="modal-foot">
+        <div className="modal-foot pay-foot">
           <p className="fine">{credit > 0 ? `${money(chargedPaid)} cobrado · ${money(credit)} a crédito` : `${money(chargeTotal)} cobrado`}</p>
           <Button busy={busy} disabled={hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
             {paid <= 0 && credit > 0 ? 'Confirmar venta a crédito' : 'Confirmar y Cobrar'}

@@ -535,6 +535,18 @@ button.inv-row:active { transform: scale(.995); }
 .total-box span { font-weight: 700; font-size: 1rem; color: var(--muted); }
 .total-box strong { font-size: clamp(1.35rem, 6.5vw, 1.6rem); font-weight: 800; letter-spacing: -.02em; white-space: nowrap; color: var(--accent); font-variant-numeric: tabular-nums; }
 .pay-total { position: sticky; top: 3.6rem; z-index: 2; }
+/* Cobrar más limpio, como la pantalla de confirmación de la foto: el total
+   más protagonista (monto más grande y con más aire), más separación entre
+   las secciones del modal, y el botón de confirmar en grande. Solo visual:
+   no cambia el contenido ni el orden de nada. */
+.pay-total { padding: 1rem 1.1rem; }
+.pay-total strong { font-size: clamp(1.7rem, 8vw, 2.1rem); }
+.pay-modal { gap: 1.15rem; }
+.pay-modal .stack { gap: .75rem; }
+/* Botón "Confirmar y Cobrar" en grande (min-height 64px, texto más grande):
+   la sombra usa el color de acento del negocio, no un color fijo, así que
+   es fiusha en Modas Sophie y azul en SOPHIE PHONE. */
+.modal-foot.pay-foot .btn-primary { min-height: 64px; font-size: 1.15rem; font-weight: 800; border-radius: 16px; box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent); }
 /* Métodos de pago como cápsulas claras, en vez de píldoras sueltas de distinto ancho */
 .pay-methods { display: flex; flex-wrap: wrap; gap: .5rem; }
 /* Fila superior de Cobrar: Efectivo / Transferencia / Tarjeta / Crédito
