@@ -194,10 +194,16 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           {rows.length === 0 && <p className="muted">Toca una forma de pago para cubrir el total, o deja el saldo a crédito eligiendo un cliente abajo.</p>}
           {rows.map((r, i) => (
             <div key={i} className="stack">
-              <button type="button" className="pay-row-method" onClick={() => setEditRow(i)}>
-                <span>{methodById.get(r.methodId)?.name ?? 'Método de pago'}</span>
-                <span className="chev" aria-hidden="true">›</span>
-              </button>
+              {/* El método del renglón solo se muestra cuando hay pago
+                  combinado (2+ renglones): con un solo renglón el selector
+                  de arriba ya dice el método, y repetirlo aquí es justo
+                  lo que se veía duplicado. */}
+              {rows.length > 1 && (
+                <button type="button" className="pay-row-method" onClick={() => setEditRow(i)}>
+                  <span>{methodById.get(r.methodId)?.name ?? 'Método de pago'}</span>
+                  <span className="chev" aria-hidden="true">›</span>
+                </button>
+              )}
               <div className="row">
                 <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
                 <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
