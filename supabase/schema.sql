@@ -847,6 +847,50 @@ end;
 $$;
 
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: quiniela_participants; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_participants (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    round_id uuid NOT NULL,
+    name text NOT NULL,
+    phone text,
+    paid boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    submitted_at timestamp with time zone,
+    payment_status text DEFAULT 'pendiente'::text NOT NULL,
+    CONSTRAINT quiniela_participants_payment_status_check CHECK ((payment_status = ANY (ARRAY['pendiente'::text, 'confirmado'::text])))
+);
+
+
+--
+-- Name: confirm_quiniela_payment(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.confirm_quiniela_payment(participant_id uuid) RETURNS public.quiniela_participants
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+                                              declare
+                                                v_row public.quiniela_participants;
+                                                begin
+                                                  update public.quiniela_participants
+                                                       set payment_status = 'confirmado'
+                                                          where id = participant_id
+                                                            returning * into v_row;
+                                                              if v_row is null then
+                                                                  raise exception 'participante no encontrado';
+                                                                    end if;
+                                                                      return v_row;
+                                                                      end;
+                                                                      $$;
+
+
 --
 -- Name: create_exchange(uuid, uuid, integer, uuid, uuid, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
@@ -1760,6 +1804,73 @@ $_$;
 
 
 --
+-- Name: quiniela_block_late_pick(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.quiniela_block_late_pick() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+                                                                      begin
+                                                                        if exists (
+                                                                            select 1 from public.quiniela_matches m
+                                                                                where m.id = new.match_id and m.kickoff_at <= now()
+                                                                                  ) then
+                                                                                      raise exception 'No se pueden registrar pronósticos después del inicio del partido';
+                                                                                        end if;
+                                                                                          return new;
+                                                                                          end;
+                                                                                          $$;
+
+
+--
+-- Name: quiniela_participants_block_name_after_submit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.quiniela_participants_block_name_after_submit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+                           begin
+                             if old.submitted_at is not null
+                                  and (new.name is distinct from old.name
+                                            or new.phone is distinct from old.phone) then
+                                                raise exception 'esta quiniela ya fue enviada: ya no se puede cambiar el nombre';
+                                                  end if;
+                                                    return new;
+                                                    end;
+                                                    $$;
+
+
+--
+-- Name: quiniela_picks_block_after_submit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.quiniela_picks_block_after_submit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+  declare
+    v_submitted_at timestamptz;
+    begin
+      select submitted_at into v_submitted_at
+          from public.quiniela_participants
+             where id = new.participant_id;
+               if v_submitted_at is not null then
+                   raise exception 'esta quiniela ya fue enviada y no se puede modificar';
+                     end if;
+                       return new;
+                       end;
+                       $$;
+
+
+--
+-- Name: quiniela_picks_check_kickoff(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.quiniela_picks_check_kickoff() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$ declare v_kickoff timestamptz; begin select kickoff into v_kickoff from public.quiniela_matches where id = new.match_id; if v_kickoff is null then raise exception 'partido no encontrado'; end if; if v_kickoff <= now() then raise exception 'este partido ya empezó: ya no se puede pronosticar'; end if; return new; end; $$;
+
+
+--
 -- Name: record_cash_movement(uuid, text, numeric, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2119,10 +2230,6 @@ end;
 $$;
 
 
-SET default_tablespace = '';
-
-SET default_table_access_method = heap;
-
 --
 -- Name: assignments; Type: TABLE; Schema: public; Owner: -
 --
@@ -2316,7 +2423,7 @@ CREATE TABLE public.checador_checkins (
     CONSTRAINT checador_checkins_note_check CHECK ((length(note) <= 300)),
     CONSTRAINT checador_checkins_round_check CHECK ((round_index >= 1)),
     CONSTRAINT checador_checkins_source_check CHECK (((source IS NULL) OR (source = ANY (ARRAY['gps'::text, 'manual'::text])))),
-    CONSTRAINT checador_checkins_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['a_tiempo'::text, 'tarde'::text, 'temprano'::text, 'talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text]))))
+    CONSTRAINT checador_checkins_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['a_tiempo'::text, 'tarde'::text, 'temprano'::text, 'talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text, 'mantenimiento'::text, 'sin_chofer'::text, 'enfermo'::text, 'no_trabajo'::text, 'doctor'::text, 'no_hubo'::text, 'no_saco'::text, 'descompuesta'::text, 'no_arranco'::text, 'servicio'::text, 'ponchado'::text, 'vacio'::text, 'personal'::text, 'familiar'::text, 'motor'::text, 'puerta'::text, 'muelle'::text]))))
 );
 
 
@@ -2350,11 +2457,35 @@ CREATE TABLE public.checador_checkpoints (
     lng numeric(9,6),
     radius_m integer DEFAULT 100 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    bearing_deg numeric,
+    line_length_m numeric,
     CONSTRAINT checador_checkpoints_direction_check CHECK ((direction = ANY (ARRAY['salida'::text, 'retorno'::text]))),
     CONSTRAINT checador_checkpoints_lat_check CHECK (((lat IS NULL) OR ((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric)))),
     CONSTRAINT checador_checkpoints_lng_check CHECK (((lng IS NULL) OR ((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))),
     CONSTRAINT checador_checkpoints_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
     CONSTRAINT checador_checkpoints_radius_check CHECK (((radius_m >= 10) AND (radius_m <= 5000)))
+);
+
+
+--
+-- Name: checador_departures; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_departures (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    route_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    round_index integer NOT NULL,
+    base_id uuid,
+    base_name text DEFAULT ''::text NOT NULL,
+    unit_id uuid,
+    departed_at timestamp with time zone NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_departures_base_name_check CHECK ((length(base_name) <= 80)),
+    CONSTRAINT checador_departures_round_check CHECK ((round_index >= 1)),
+    CONSTRAINT checador_departures_source_check CHECK ((source = ANY (ARRAY['manual'::text, 'gps'::text])))
 );
 
 
@@ -2462,7 +2593,7 @@ CREATE TABLE public.checador_role_rounds (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT checador_role_rounds_index_check CHECK ((round_index >= 1)),
     CONSTRAINT checador_role_rounds_note_check CHECK ((length(note) <= 300)),
-    CONSTRAINT checador_role_rounds_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text]))))
+    CONSTRAINT checador_role_rounds_status_check CHECK (((status IS NULL) OR (status = ANY (ARRAY['talacha'::text, 'se_salio'::text, 'pago'::text, 'sancion'::text, 'no_subio'::text, 'no_llego'::text, 'taller'::text, 'permiso'::text, 'mantenimiento'::text, 'sin_chofer'::text, 'enfermo'::text, 'no_trabajo'::text, 'doctor'::text, 'no_hubo'::text, 'no_saco'::text, 'descompuesta'::text, 'no_arranco'::text, 'servicio'::text, 'ponchado'::text, 'vacio'::text, 'personal'::text, 'familiar'::text, 'motor'::text, 'puerta'::text, 'muelle'::text]))))
 );
 
 
@@ -2510,6 +2641,23 @@ CREATE TABLE public.checador_route_access (
     route_id uuid NOT NULL,
     granted_by uuid,
     granted_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: checador_route_paths; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_route_paths (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    route_id uuid NOT NULL,
+    order_index integer NOT NULL,
+    lat double precision NOT NULL,
+    lng double precision NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_route_paths_lat_check CHECK (((lat >= ('-90'::integer)::double precision) AND (lat <= (90)::double precision))),
+    CONSTRAINT checador_route_paths_lng_check CHECK (((lng >= ('-180'::integer)::double precision) AND (lng <= (180)::double precision))),
+    CONSTRAINT checador_route_paths_order_check CHECK ((order_index >= 0))
 );
 
 
@@ -2990,6 +3138,81 @@ CREATE TABLE public.purchases (
     CONSTRAINT purchases_note_check CHECK ((length(note) <= 300)),
     CONSTRAINT purchases_status_check CHECK ((status = ANY (ARRAY['completed'::text, 'voided'::text]))),
     CONSTRAINT purchases_total_check CHECK ((total >= (0)::numeric))
+);
+
+
+--
+-- Name: quiniela_matches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_matches (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    round_id uuid NOT NULL,
+    "position" integer,
+    home_team text NOT NULL,
+    away_team text NOT NULL,
+    home_logo_url text,
+    away_logo_url text,
+    kickoff timestamp with time zone,
+    result text,
+    espn_event_id text,
+    home_short text,
+    away_short text,
+    home_score integer,
+    away_score integer,
+    status text DEFAULT 'scheduled'::text NOT NULL,
+    league text DEFAULT 'Liga MX'::text,
+    CONSTRAINT quiniela_matches_result_check CHECK ((result = ANY (ARRAY['home'::text, 'draw'::text, 'away'::text])))
+);
+
+
+--
+-- Name: quiniela_picks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_picks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    round_id uuid,
+    participant_id uuid NOT NULL,
+    match_id uuid NOT NULL,
+    pick text NOT NULL,
+    points integer DEFAULT 0,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT quiniela_picks_pick_check CHECK ((pick = ANY (ARRAY['home'::text, 'draw'::text, 'away'::text])))
+);
+
+
+--
+-- Name: quiniela_publications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_publications (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    round_id uuid NOT NULL,
+    kind text,
+    url text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    match_id uuid,
+    channel text,
+    text text,
+    CONSTRAINT quiniela_publications_kind_check CHECK ((kind = ANY (ARRAY['image'::text, 'link'::text])))
+);
+
+
+--
+-- Name: quiniela_rounds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_rounds (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    title text NOT NULL,
+    code text NOT NULL,
+    status text DEFAULT 'draft'::text NOT NULL,
+    closes_at timestamp with time zone,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT quiniela_rounds_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'open'::text, 'closed'::text])))
 );
 
 
@@ -3480,6 +3703,22 @@ ALTER TABLE ONLY public.checador_checkpoints
 
 
 --
+-- Name: checador_departures checador_departures_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_departures checador_departures_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_unique UNIQUE (item_id, round_index);
+
+
+--
 -- Name: checador_drivers checador_drivers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3573,6 +3812,22 @@ ALTER TABLE ONLY public.checador_roles
 
 ALTER TABLE ONLY public.checador_route_access
     ADD CONSTRAINT checador_route_access_pk PRIMARY KEY (user_id, route_id);
+
+
+--
+-- Name: checador_route_paths checador_route_paths_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_paths
+    ADD CONSTRAINT checador_route_paths_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: checador_route_paths checador_route_paths_route_order_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_paths
+    ADD CONSTRAINT checador_route_paths_route_order_unique UNIQUE (route_id, order_index);
 
 
 --
@@ -3877,6 +4132,78 @@ ALTER TABLE ONLY public.purchases
 
 ALTER TABLE ONLY public.purchases
     ADD CONSTRAINT purchases_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_matches quiniela_matches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_matches
+    ADD CONSTRAINT quiniela_matches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_matches quiniela_matches_round_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_matches
+    ADD CONSTRAINT quiniela_matches_round_id_position_key UNIQUE (round_id, "position");
+
+
+--
+-- Name: quiniela_participants quiniela_participants_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_participants
+    ADD CONSTRAINT quiniela_participants_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_participants quiniela_participants_round_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_participants
+    ADD CONSTRAINT quiniela_participants_round_id_name_key UNIQUE (round_id, name);
+
+
+--
+-- Name: quiniela_picks quiniela_picks_participant_id_match_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_picks
+    ADD CONSTRAINT quiniela_picks_participant_id_match_id_key UNIQUE (participant_id, match_id);
+
+
+--
+-- Name: quiniela_picks quiniela_picks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_picks
+    ADD CONSTRAINT quiniela_picks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_publications quiniela_publications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_publications
+    ADD CONSTRAINT quiniela_publications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_rounds quiniela_rounds_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_rounds
+    ADD CONSTRAINT quiniela_rounds_code_key UNIQUE (code);
+
+
+--
+-- Name: quiniela_rounds quiniela_rounds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_rounds
+    ADD CONSTRAINT quiniela_rounds_pkey PRIMARY KEY (id);
 
 
 --
@@ -4194,6 +4521,13 @@ CREATE INDEX checador_checkpoints_route_idx ON public.checador_checkpoints USING
 
 
 --
+-- Name: checador_departures_item_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_departures_item_idx ON public.checador_departures USING btree (item_id);
+
+
+--
 -- Name: checador_permits_unit_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4240,6 +4574,13 @@ CREATE INDEX checador_roles_user_date_idx ON public.checador_roles USING btree (
 --
 
 CREATE INDEX checador_route_access_route_idx ON public.checador_route_access USING btree (route_id, user_id);
+
+
+--
+-- Name: checador_route_paths_route_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX checador_route_paths_route_idx ON public.checador_route_paths USING btree (route_id, order_index);
 
 
 --
@@ -4460,6 +4801,41 @@ CREATE INDEX finance_loans_user_due_idx ON public.finance_loans USING btree (use
 
 
 --
+-- Name: idx_quiniela_matches_round; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_quiniela_matches_round ON public.quiniela_matches USING btree (round_id);
+
+
+--
+-- Name: idx_quiniela_participants_round; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_quiniela_participants_round ON public.quiniela_participants USING btree (round_id);
+
+
+--
+-- Name: idx_quiniela_picks_match; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_quiniela_picks_match ON public.quiniela_picks USING btree (match_id);
+
+
+--
+-- Name: idx_quiniela_picks_participant; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_quiniela_picks_participant ON public.quiniela_picks USING btree (participant_id);
+
+
+--
+-- Name: idx_quiniela_publications_round; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_quiniela_publications_round ON public.quiniela_publications USING btree (round_id);
+
+
+--
 -- Name: inventory_movements_branch_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4604,6 +4980,13 @@ CREATE UNIQUE INDEX purchases_key_uq ON public.purchases USING btree (created_by
 --
 
 CREATE INDEX purchases_supplier_idx ON public.purchases USING btree (supplier_id, business_id);
+
+
+--
+-- Name: quiniela_matches_espn_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX quiniela_matches_espn_idx ON public.quiniela_matches USING btree (espn_event_id);
 
 
 --
@@ -5034,6 +5417,27 @@ CREATE TRIGGER finance_loan_payments_sync AFTER INSERT OR DELETE OR UPDATE ON pu
 
 
 --
+-- Name: quiniela_participants quiniela_participants_after_submit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER quiniela_participants_after_submit BEFORE UPDATE ON public.quiniela_participants FOR EACH ROW EXECUTE FUNCTION public.quiniela_participants_block_name_after_submit();
+
+
+--
+-- Name: quiniela_picks quiniela_picks_after_submit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER quiniela_picks_after_submit BEFORE INSERT OR UPDATE ON public.quiniela_picks FOR EACH ROW EXECUTE FUNCTION public.quiniela_picks_block_after_submit();
+
+
+--
+-- Name: quiniela_picks quiniela_picks_kickoff; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER quiniela_picks_kickoff BEFORE INSERT OR UPDATE ON public.quiniela_picks FOR EACH ROW EXECUTE FUNCTION public.quiniela_picks_check_kickoff();
+
+
+--
 -- Name: assignments assignments_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5178,6 +5582,46 @@ ALTER TABLE ONLY public.checador_checkpoints
 
 
 --
+-- Name: checador_departures checador_departures_base_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_base_id_fkey FOREIGN KEY (base_id) REFERENCES public.checador_bases(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_departures checador_departures_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_item_id_fkey FOREIGN KEY (item_id) REFERENCES public.checador_role_items(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_departures checador_departures_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_departures checador_departures_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_departures checador_departures_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_departures
+    ADD CONSTRAINT checador_departures_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
 -- Name: checador_drivers checador_drivers_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5311,6 +5755,14 @@ ALTER TABLE ONLY public.checador_route_access
 
 ALTER TABLE ONLY public.checador_route_access
     ADD CONSTRAINT checador_route_access_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_route_paths checador_route_paths_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_route_paths
+    ADD CONSTRAINT checador_route_paths_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE CASCADE;
 
 
 --
@@ -5690,6 +6142,70 @@ ALTER TABLE ONLY public.purchases
 
 
 --
+-- Name: quiniela_matches quiniela_matches_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_matches
+    ADD CONSTRAINT quiniela_matches_round_id_fkey FOREIGN KEY (round_id) REFERENCES public.quiniela_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_participants quiniela_participants_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_participants
+    ADD CONSTRAINT quiniela_participants_round_id_fkey FOREIGN KEY (round_id) REFERENCES public.quiniela_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_picks quiniela_picks_match_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_picks
+    ADD CONSTRAINT quiniela_picks_match_id_fkey FOREIGN KEY (match_id) REFERENCES public.quiniela_matches(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_picks quiniela_picks_participant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_picks
+    ADD CONSTRAINT quiniela_picks_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES public.quiniela_participants(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_picks quiniela_picks_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_picks
+    ADD CONSTRAINT quiniela_picks_round_id_fkey FOREIGN KEY (round_id) REFERENCES public.quiniela_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_publications quiniela_publications_match_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_publications
+    ADD CONSTRAINT quiniela_publications_match_id_fkey FOREIGN KEY (match_id) REFERENCES public.quiniela_matches(id) ON DELETE SET NULL;
+
+
+--
+-- Name: quiniela_publications quiniela_publications_round_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_publications
+    ADD CONSTRAINT quiniela_publications_round_id_fkey FOREIGN KEY (round_id) REFERENCES public.quiniela_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_rounds quiniela_rounds_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_rounds
+    ADD CONSTRAINT quiniela_rounds_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id);
+
+
+--
 -- Name: sale_exchange_payments sale_exchange_payments_exchange_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5970,6 +6486,41 @@ CREATE POLICY audit_log_select_owner ON public.audit_log FOR SELECT TO authentic
 
 
 --
+-- Name: quiniela_matches auth write matches; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "auth write matches" ON public.quiniela_matches USING ((auth.role() = 'authenticated'::text)) WITH CHECK ((auth.role() = 'authenticated'::text));
+
+
+--
+-- Name: quiniela_participants auth write participants; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "auth write participants" ON public.quiniela_participants USING ((auth.role() = 'authenticated'::text)) WITH CHECK ((auth.role() = 'authenticated'::text));
+
+
+--
+-- Name: quiniela_picks auth write picks; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "auth write picks" ON public.quiniela_picks USING ((auth.role() = 'authenticated'::text)) WITH CHECK ((auth.role() = 'authenticated'::text));
+
+
+--
+-- Name: quiniela_publications auth write publications; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "auth write publications" ON public.quiniela_publications USING ((auth.role() = 'authenticated'::text)) WITH CHECK ((auth.role() = 'authenticated'::text));
+
+
+--
+-- Name: quiniela_rounds auth write rounds; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "auth write rounds" ON public.quiniela_rounds USING ((auth.role() = 'authenticated'::text)) WITH CHECK ((auth.role() = 'authenticated'::text));
+
+
+--
 -- Name: branch_counters; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6171,6 +6722,26 @@ CREATE POLICY checador_checkpoints_read ON public.checador_checkpoints FOR SELEC
 
 
 --
+-- Name: checador_departures; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_departures ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_departures checador_departures_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_departures_read ON public.checador_departures FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
+
+
+--
+-- Name: checador_departures checador_departures_write; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_departures_write ON public.checador_departures TO authenticated USING (public.checador_can_edit_route(route_id)) WITH CHECK (public.checador_can_edit_route(route_id));
+
+
+--
 -- Name: checador_drivers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6363,6 +6934,26 @@ CREATE POLICY checador_route_access_owner ON public.checador_route_access TO aut
 --
 
 CREATE POLICY checador_route_access_read ON public.checador_route_access FOR SELECT TO authenticated USING ((public.checador_is_owner() OR (auth.uid() = user_id)));
+
+
+--
+-- Name: checador_route_paths; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_route_paths ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_route_paths checador_route_paths_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_route_paths_owner ON public.checador_route_paths TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
+
+
+--
+-- Name: checador_route_paths checador_route_paths_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_route_paths_read ON public.checador_route_paths FOR SELECT TO authenticated USING (public.checador_can_access_route(route_id));
 
 
 --
@@ -6729,6 +7320,41 @@ CREATE POLICY profiles_update_owner ON public.profiles FOR UPDATE TO authenticat
 
 
 --
+-- Name: quiniela_matches public read matches; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "public read matches" ON public.quiniela_matches FOR SELECT USING (true);
+
+
+--
+-- Name: quiniela_participants public read participants; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "public read participants" ON public.quiniela_participants FOR SELECT USING (true);
+
+
+--
+-- Name: quiniela_picks public read picks; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "public read picks" ON public.quiniela_picks FOR SELECT USING (true);
+
+
+--
+-- Name: quiniela_publications public read publications; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "public read publications" ON public.quiniela_publications FOR SELECT USING (true);
+
+
+--
+-- Name: quiniela_rounds public read rounds; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "public read rounds" ON public.quiniela_rounds FOR SELECT USING (true);
+
+
+--
 -- Name: purchase_items; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -6752,6 +7378,134 @@ ALTER TABLE public.purchases ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY purchases_select_owner ON public.purchases FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: quiniela_matches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_matches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_matches quiniela_matches_admin; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_matches_admin ON public.quiniela_matches TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_matches quiniela_matches_public_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_matches_public_read ON public.quiniela_matches FOR SELECT TO authenticated, anon USING (true);
+
+
+--
+-- Name: quiniela_participants; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_participants ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_participants quiniela_participants_admin; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_participants_admin ON public.quiniela_participants TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_participants quiniela_participants_public_join; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_participants_public_join ON public.quiniela_participants FOR INSERT TO anon WITH CHECK (true);
+
+
+--
+-- Name: quiniela_participants quiniela_participants_public_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_participants_public_read ON public.quiniela_participants FOR SELECT TO authenticated, anon USING (true);
+
+
+--
+-- Name: quiniela_participants quiniela_participants_public_submit; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_participants_public_submit ON public.quiniela_participants FOR UPDATE TO anon USING ((submitted_at IS NULL)) WITH CHECK ((submitted_at IS NOT NULL));
+
+
+--
+-- Name: quiniela_picks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_picks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_picks quiniela_picks_admin; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_picks_admin ON public.quiniela_picks TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_picks quiniela_picks_public_pick; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_picks_public_pick ON public.quiniela_picks FOR INSERT TO anon WITH CHECK (true);
+
+
+--
+-- Name: quiniela_picks quiniela_picks_public_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_picks_public_read ON public.quiniela_picks FOR SELECT TO authenticated, anon USING (true);
+
+
+--
+-- Name: quiniela_picks quiniela_picks_public_repick; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_picks_public_repick ON public.quiniela_picks FOR UPDATE TO anon USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_publications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_publications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_publications quiniela_publications_admin; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_publications_admin ON public.quiniela_publications TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_publications quiniela_publications_public_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_publications_public_read ON public.quiniela_publications FOR SELECT TO authenticated, anon USING (true);
+
+
+--
+-- Name: quiniela_rounds; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_rounds ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_rounds quiniela_rounds_admin; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_rounds_admin ON public.quiniela_rounds TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_rounds quiniela_rounds_public_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_rounds_public_read ON public.quiniela_rounds FOR SELECT TO authenticated, anon USING (true);
 
 
 --
