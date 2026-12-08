@@ -1504,6 +1504,64 @@ CREATE FUNCTION public.enroll_device(p_label text DEFAULT ''::text) RETURNS json
 
 
 --
+-- Name: finance_claim_household_invite(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.finance_claim_household_invite(p_member_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    AS $$
+                                                                                                  declare
+                                                                                                    v_email text := auth.jwt() ->> 'email';
+                                                                                                    begin
+                                                                                                      update public.finance_household_members
+                                                                                                        set user_id = auth.uid(), status = 'activo'
+                                                                                                          where id = p_member_id
+                                                                                                              and status = 'pendiente'
+                                                                                                                  and lower(invited_email) = lower(v_email);
+                                                                                                                    return found;
+                                                                                                                    end;
+                                                                                                                    $$;
+
+
+--
+-- Name: finance_is_household_member(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.finance_is_household_member(p_household_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    AS $$
+  select exists (
+      select 1 from public.finance_household_members m
+          where m.household_id = p_household_id
+                and m.user_id = auth.uid()
+                      and m.status = 'activo'
+                        );
+                        $$;
+
+
+--
+-- Name: finance_shares_household(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.finance_shares_household(p_owner_id uuid, p_min_role text DEFAULT 'ver'::text) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    AS $$
+                          select p_owner_id = auth.uid()
+                              or exists (
+                                    select 1
+                                          from public.finance_household_members m1
+                                                join public.finance_household_members m2
+                                                        on m1.household_id = m2.household_id
+                                                              where m1.user_id = auth.uid()
+                                                                      and m1.status = 'activo'
+                                                                              and (p_min_role = 'ver' or m1.role = 'editar')
+                                                                                      and m2.user_id = p_owner_id
+                                                                                              and m2.status = 'activo'
+                                                                                                  );
+                                                                                                  $$;
+
+
+--
 -- Name: list_employee_devices(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2883,6 +2941,92 @@ CREATE TABLE public.expenses (
 
 
 --
+-- Name: finance_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_accounts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    type text NOT NULL,
+    name text NOT NULL,
+    currency text DEFAULT 'MXN'::text NOT NULL,
+    initial_balance numeric(14,2) DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_accounts_currency_check CHECK ((length(currency) = 3)),
+    CONSTRAINT finance_accounts_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT finance_accounts_type_check CHECK ((type = ANY (ARRAY['efectivo'::text, 'banco'::text, 'ahorro'::text, 'debito'::text, 'credito'::text, 'inversion'::text, 'activo'::text, 'prestamo'::text, 'hipoteca'::text, 'deuda'::text, 'por_cobrar'::text])))
+);
+
+
+--
+-- Name: finance_budgets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_budgets (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    category_id uuid,
+    group_name text,
+    period text NOT NULL,
+    limit_amount numeric(14,2) NOT NULL,
+    alert_threshold numeric(5,2) DEFAULT 80 NOT NULL,
+    custom_start date,
+    custom_end date,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_budgets_alert_threshold_check CHECK (((alert_threshold >= (0)::numeric) AND (alert_threshold <= (100)::numeric))),
+    CONSTRAINT finance_budgets_custom_period_check CHECK (((period <> 'personalizado'::text) OR ((custom_start IS NOT NULL) AND (custom_end IS NOT NULL) AND (custom_end >= custom_start)))),
+    CONSTRAINT finance_budgets_group_name_check CHECK (((group_name IS NULL) OR (length(group_name) <= 60))),
+    CONSTRAINT finance_budgets_limit_amount_check CHECK ((limit_amount > (0)::numeric)),
+    CONSTRAINT finance_budgets_period_check CHECK ((period = ANY (ARRAY['diario'::text, 'semanal'::text, 'mensual'::text, 'trimestral'::text, 'anual'::text, 'personalizado'::text]))),
+    CONSTRAINT finance_budgets_scope_xor_check CHECK (((category_id IS NULL) <> (group_name IS NULL)))
+);
+
+
+--
+-- Name: finance_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_categories (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    group_name text DEFAULT ''::text NOT NULL,
+    kind text NOT NULL,
+    icon text DEFAULT ''::text NOT NULL,
+    color text DEFAULT '#166534'::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_categories_color_check CHECK ((length(color) <= 12)),
+    CONSTRAINT finance_categories_group_name_check CHECK ((length(group_name) <= 60)),
+    CONSTRAINT finance_categories_icon_check CHECK ((length(icon) <= 40)),
+    CONSTRAINT finance_categories_kind_check CHECK ((kind = ANY (ARRAY['gasto'::text, 'ingreso'::text]))),
+    CONSTRAINT finance_categories_name_check CHECK (((length(name) >= 1) AND (length(name) <= 60)))
+);
+
+
+--
+-- Name: finance_credit_cards; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_credit_cards (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    credit_limit numeric(14,2) NOT NULL,
+    closing_day integer NOT NULL,
+    payment_due_day integer NOT NULL,
+    billing_cycle text DEFAULT 'mensual'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_credit_cards_billing_cycle_check CHECK ((length(billing_cycle) <= 40)),
+    CONSTRAINT finance_credit_cards_closing_day_check CHECK (((closing_day >= 1) AND (closing_day <= 31))),
+    CONSTRAINT finance_credit_cards_credit_limit_check CHECK ((credit_limit > (0)::numeric)),
+    CONSTRAINT finance_credit_cards_payment_due_day_check CHECK (((payment_due_day >= 1) AND (payment_due_day <= 31)))
+);
+
+
+--
 -- Name: finance_debt_payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2942,6 +3086,97 @@ CREATE TABLE public.finance_entries (
 
 
 --
+-- Name: finance_exchange_rates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_exchange_rates (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    currency text NOT NULL,
+    rate numeric(14,6) NOT NULL,
+    rate_date date DEFAULT CURRENT_DATE NOT NULL,
+    source text DEFAULT 'manual'::text NOT NULL,
+    CONSTRAINT finance_exchange_rates_currency_check CHECK (((length(currency) = 3) AND (currency <> 'MXN'::text))),
+    CONSTRAINT finance_exchange_rates_rate_check CHECK ((rate > (0)::numeric)),
+    CONSTRAINT finance_exchange_rates_source_check CHECK ((length(source) <= 60))
+);
+
+
+--
+-- Name: finance_household_members; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_household_members (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    household_id uuid NOT NULL,
+    user_id uuid,
+    invited_email text NOT NULL,
+    role text DEFAULT 'ver'::text NOT NULL,
+    status text DEFAULT 'pendiente'::text NOT NULL,
+    invited_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_household_members_email_check CHECK (((length(invited_email) >= 3) AND (length(invited_email) <= 200))),
+    CONSTRAINT finance_household_members_role_check CHECK ((role = ANY (ARRAY['ver'::text, 'editar'::text]))),
+    CONSTRAINT finance_household_members_status_check CHECK ((status = ANY (ARRAY['pendiente'::text, 'activo'::text]))),
+    CONSTRAINT finance_household_members_user_status_check CHECK ((((status = 'activo'::text) AND (user_id IS NOT NULL)) OR ((status = 'pendiente'::text) AND (user_id IS NULL))))
+);
+
+
+--
+-- Name: finance_households; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_households (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    name text NOT NULL,
+    owner_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_households_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
+);
+
+
+--
+-- Name: finance_import_batches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_import_batches (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    filename text NOT NULL,
+    imported_at timestamp with time zone DEFAULT now() NOT NULL,
+    rows_total integer DEFAULT 0 NOT NULL,
+    imported_count integer DEFAULT 0 NOT NULL,
+    skipped_duplicates integer DEFAULT 0 NOT NULL,
+    errors_count integer DEFAULT 0 NOT NULL,
+    CONSTRAINT finance_import_batches_errors_count_check CHECK ((errors_count >= 0)),
+    CONSTRAINT finance_import_batches_filename_check CHECK (((length(filename) >= 1) AND (length(filename) <= 200))),
+    CONSTRAINT finance_import_batches_imported_count_check CHECK ((imported_count >= 0)),
+    CONSTRAINT finance_import_batches_rows_total_check CHECK ((rows_total >= 0)),
+    CONSTRAINT finance_import_batches_skipped_duplicates_check CHECK ((skipped_duplicates >= 0))
+);
+
+
+--
+-- Name: finance_installments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_installments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    transaction_id uuid NOT NULL,
+    months_total integer NOT NULL,
+    months_paid integer DEFAULT 0 NOT NULL,
+    monthly_amount numeric(14,2) NOT NULL,
+    interest_rate numeric(6,4) DEFAULT 0 NOT NULL,
+    start_date date NOT NULL,
+    CONSTRAINT finance_installments_interest_rate_check CHECK ((interest_rate >= (0)::numeric)),
+    CONSTRAINT finance_installments_monthly_amount_check CHECK ((monthly_amount > (0)::numeric)),
+    CONSTRAINT finance_installments_months_paid_check CHECK ((months_paid >= 0)),
+    CONSTRAINT finance_installments_months_paid_total_check CHECK ((months_paid <= months_total)),
+    CONSTRAINT finance_installments_months_total_check CHECK ((months_total >= 1))
+);
+
+
+--
 -- Name: finance_loan_payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2975,6 +3210,189 @@ CREATE TABLE public.finance_loans (
     CONSTRAINT finance_loans_paid_check CHECK (((paid >= (0)::numeric) AND (paid <= total))),
     CONSTRAINT finance_loans_person_check CHECK (((length(person) >= 1) AND (length(person) <= 80))),
     CONSTRAINT finance_loans_total_check CHECK ((total > (0)::numeric))
+);
+
+
+--
+-- Name: finance_payees; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_payees (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    kind text DEFAULT 'comercio'::text NOT NULL,
+    CONSTRAINT finance_payees_kind_check CHECK ((kind = ANY (ARRAY['beneficiario'::text, 'comercio'::text]))),
+    CONSTRAINT finance_payees_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80)))
+);
+
+
+--
+-- Name: finance_recurring_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_recurring_rules (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    type text NOT NULL,
+    account_id uuid NOT NULL,
+    dest_account_id uuid,
+    amount numeric(14,2) NOT NULL,
+    category_id uuid,
+    payee_id uuid,
+    frequency text NOT NULL,
+    "interval" integer DEFAULT 1 NOT NULL,
+    next_date date NOT NULL,
+    end_date date,
+    is_active boolean DEFAULT true NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    transfer_fee numeric(14,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT finance_recurring_rules_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT finance_recurring_rules_frequency_check CHECK ((frequency = ANY (ARRAY['diario'::text, 'semanal'::text, 'quincenal'::text, 'mensual'::text, 'anual'::text]))),
+    CONSTRAINT finance_recurring_rules_interval_check CHECK (("interval" >= 1)),
+    CONSTRAINT finance_recurring_rules_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT finance_recurring_rules_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT finance_recurring_rules_transfer_dest_check CHECK ((((type = 'transferencia'::text) AND (dest_account_id IS NOT NULL) AND (dest_account_id <> account_id)) OR ((type <> 'transferencia'::text) AND (dest_account_id IS NULL)))),
+    CONSTRAINT finance_recurring_rules_transfer_fee_check CHECK ((transfer_fee >= (0)::numeric)),
+    CONSTRAINT finance_recurring_rules_transfer_fee_only_check CHECK (((transfer_fee = (0)::numeric) OR (type = 'transferencia'::text))),
+    CONSTRAINT finance_recurring_rules_type_check CHECK ((type = ANY (ARRAY['gasto'::text, 'ingreso'::text, 'transferencia'::text])))
+);
+
+
+--
+-- Name: finance_savings_goals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_savings_goals (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    target_amount numeric(14,2) NOT NULL,
+    target_date date,
+    account_id uuid,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_savings_goals_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT finance_savings_goals_target_amount_check CHECK ((target_amount > (0)::numeric))
+);
+
+
+--
+-- Name: finance_tags; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_tags (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    color text DEFAULT '#166534'::text NOT NULL,
+    CONSTRAINT finance_tags_color_check CHECK ((length(color) <= 12)),
+    CONSTRAINT finance_tags_name_check CHECK (((length(name) >= 1) AND (length(name) <= 40)))
+);
+
+
+--
+-- Name: finance_transaction_splits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_transaction_splits (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    transaction_id uuid NOT NULL,
+    category_id uuid NOT NULL,
+    amount numeric(14,2) NOT NULL,
+    CONSTRAINT finance_transaction_splits_amount_check CHECK ((amount > (0)::numeric))
+);
+
+
+--
+-- Name: finance_transaction_tags; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_transaction_tags (
+    transaction_id uuid NOT NULL,
+    tag_id uuid NOT NULL
+);
+
+
+--
+-- Name: finance_transactions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_transactions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    type text NOT NULL,
+    account_id uuid NOT NULL,
+    dest_account_id uuid,
+    amount numeric(14,2) NOT NULL,
+    currency text DEFAULT 'MXN'::text NOT NULL,
+    exchange_rate numeric(14,6),
+    occurred_at timestamp with time zone DEFAULT now() NOT NULL,
+    category_id uuid,
+    note text DEFAULT ''::text NOT NULL,
+    payee_id uuid,
+    status text DEFAULT 'confirmado'::text NOT NULL,
+    attachment_ref text,
+    is_recurring boolean DEFAULT false NOT NULL,
+    recurring_rule_id uuid,
+    transfer_fee numeric(14,2) DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    deleted_at timestamp with time zone,
+    trip_id uuid,
+    CONSTRAINT finance_transactions_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT finance_transactions_attachment_ref_check CHECK (((attachment_ref IS NULL) OR (length(attachment_ref) <= 300))),
+    CONSTRAINT finance_transactions_currency_check CHECK ((length(currency) = 3)),
+    CONSTRAINT finance_transactions_exchange_rate_check CHECK (((exchange_rate IS NULL) OR (exchange_rate > (0)::numeric))),
+    CONSTRAINT finance_transactions_note_check CHECK ((length(note) <= 300)),
+    CONSTRAINT finance_transactions_status_check CHECK ((status = ANY (ARRAY['pendiente'::text, 'confirmado'::text, 'conciliado'::text]))),
+    CONSTRAINT finance_transactions_transfer_dest_check CHECK ((((type = 'transferencia'::text) AND (dest_account_id IS NOT NULL) AND (dest_account_id <> account_id)) OR ((type <> 'transferencia'::text) AND (dest_account_id IS NULL)))),
+    CONSTRAINT finance_transactions_transfer_fee_check CHECK ((transfer_fee >= (0)::numeric)),
+    CONSTRAINT finance_transactions_transfer_fee_only_check CHECK (((transfer_fee = (0)::numeric) OR (type = 'transferencia'::text))),
+    CONSTRAINT finance_transactions_type_check CHECK ((type = ANY (ARRAY['gasto'::text, 'ingreso'::text, 'transferencia'::text])))
+);
+
+
+--
+-- Name: finance_trips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_trips (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    start_date date NOT NULL,
+    end_date date,
+    currency text DEFAULT 'MXN'::text NOT NULL,
+    budget_amount numeric(14,2) DEFAULT 0 NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT finance_trips_budget_check CHECK ((budget_amount >= (0)::numeric)),
+    CONSTRAINT finance_trips_currency_check CHECK ((length(currency) = 3)),
+    CONSTRAINT finance_trips_dates_check CHECK (((end_date IS NULL) OR (end_date >= start_date))),
+    CONSTRAINT finance_trips_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
+    CONSTRAINT finance_trips_note_check CHECK ((length(note) <= 300))
+);
+
+
+--
+-- Name: finance_user_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.finance_user_settings (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    pin_hash text,
+    pin_salt text,
+    lock_timeout_minutes integer DEFAULT 5 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    read_only boolean DEFAULT false NOT NULL,
+    dashboard_layout jsonb,
+    CONSTRAINT finance_user_settings_lock_timeout_check CHECK (((lock_timeout_minutes >= 0) AND (lock_timeout_minutes <= 120))),
+    CONSTRAINT finance_user_settings_pin_check CHECK ((((pin_hash IS NULL) AND (pin_salt IS NULL)) OR ((pin_hash IS NOT NULL) AND (pin_salt IS NOT NULL))))
 );
 
 
@@ -3975,6 +4393,46 @@ ALTER TABLE ONLY public.expenses
 
 
 --
+-- Name: finance_accounts finance_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_accounts
+    ADD CONSTRAINT finance_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_budgets finance_budgets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_budgets
+    ADD CONSTRAINT finance_budgets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_categories finance_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_categories
+    ADD CONSTRAINT finance_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_credit_cards finance_credit_cards_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_credit_cards
+    ADD CONSTRAINT finance_credit_cards_account_id_key UNIQUE (account_id);
+
+
+--
+-- Name: finance_credit_cards finance_credit_cards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_credit_cards
+    ADD CONSTRAINT finance_credit_cards_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: finance_debt_payments finance_debt_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3999,6 +4457,54 @@ ALTER TABLE ONLY public.finance_entries
 
 
 --
+-- Name: finance_exchange_rates finance_exchange_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_exchange_rates
+    ADD CONSTRAINT finance_exchange_rates_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_household_members finance_household_members_household_id_invited_email_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_household_members
+    ADD CONSTRAINT finance_household_members_household_id_invited_email_key UNIQUE (household_id, invited_email);
+
+
+--
+-- Name: finance_household_members finance_household_members_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_household_members
+    ADD CONSTRAINT finance_household_members_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_households finance_households_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_households
+    ADD CONSTRAINT finance_households_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_import_batches finance_import_batches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_import_batches
+    ADD CONSTRAINT finance_import_batches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_installments finance_installments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_installments
+    ADD CONSTRAINT finance_installments_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: finance_loan_payments finance_loan_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4012,6 +4518,86 @@ ALTER TABLE ONLY public.finance_loan_payments
 
 ALTER TABLE ONLY public.finance_loans
     ADD CONSTRAINT finance_loans_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_payees finance_payees_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_payees
+    ADD CONSTRAINT finance_payees_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_savings_goals finance_savings_goals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_savings_goals
+    ADD CONSTRAINT finance_savings_goals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_tags finance_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_tags
+    ADD CONSTRAINT finance_tags_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_splits
+    ADD CONSTRAINT finance_transaction_splits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_tags
+    ADD CONSTRAINT finance_transaction_tags_pkey PRIMARY KEY (transaction_id, tag_id);
+
+
+--
+-- Name: finance_transactions finance_transactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_trips finance_trips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_trips
+    ADD CONSTRAINT finance_trips_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_user_settings finance_user_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_user_settings
+    ADD CONSTRAINT finance_user_settings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: finance_user_settings finance_user_settings_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_user_settings
+    ADD CONSTRAINT finance_user_settings_user_id_key UNIQUE (user_id);
 
 
 --
@@ -4745,6 +5331,34 @@ CREATE INDEX expenses_session_idx ON public.expenses USING btree (session_id, br
 
 
 --
+-- Name: finance_accounts_user_type_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_accounts_user_type_idx ON public.finance_accounts USING btree (user_id, type);
+
+
+--
+-- Name: finance_budgets_user_category_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_budgets_user_category_idx ON public.finance_budgets USING btree (user_id, category_id);
+
+
+--
+-- Name: finance_categories_user_kind_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX finance_categories_user_kind_name_idx ON public.finance_categories USING btree (user_id, kind, lower(name));
+
+
+--
+-- Name: finance_credit_cards_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_credit_cards_user_idx ON public.finance_credit_cards USING btree (user_id);
+
+
+--
 -- Name: finance_debt_payments_debt_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4780,6 +5394,48 @@ CREATE INDEX finance_entries_user_scope_kind_idx ON public.finance_entries USING
 
 
 --
+-- Name: finance_exchange_rates_currency_date_desc_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_exchange_rates_currency_date_desc_idx ON public.finance_exchange_rates USING btree (currency, rate_date DESC);
+
+
+--
+-- Name: finance_exchange_rates_currency_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX finance_exchange_rates_currency_date_idx ON public.finance_exchange_rates USING btree (currency, rate_date);
+
+
+--
+-- Name: finance_household_members_email_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_household_members_email_idx ON public.finance_household_members USING btree (invited_email);
+
+
+--
+-- Name: finance_household_members_household_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_household_members_household_idx ON public.finance_household_members USING btree (household_id);
+
+
+--
+-- Name: finance_import_batches_user_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_import_batches_user_date_idx ON public.finance_import_batches USING btree (user_id, imported_at DESC);
+
+
+--
+-- Name: finance_installments_user_transaction_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_installments_user_transaction_idx ON public.finance_installments USING btree (user_id, transaction_id);
+
+
+--
 -- Name: finance_loan_payments_loan_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -4798,6 +5454,83 @@ CREATE INDEX finance_loans_user_direction_idx ON public.finance_loans USING btre
 --
 
 CREATE INDEX finance_loans_user_due_idx ON public.finance_loans USING btree (user_id, due_date);
+
+
+--
+-- Name: finance_payees_user_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX finance_payees_user_name_idx ON public.finance_payees USING btree (user_id, lower(name));
+
+
+--
+-- Name: finance_recurring_rules_user_next_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_recurring_rules_user_next_idx ON public.finance_recurring_rules USING btree (user_id, next_date);
+
+
+--
+-- Name: finance_savings_goals_user_created_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_savings_goals_user_created_idx ON public.finance_savings_goals USING btree (user_id, created_at DESC);
+
+
+--
+-- Name: finance_tags_user_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX finance_tags_user_name_idx ON public.finance_tags USING btree (user_id, lower(name));
+
+
+--
+-- Name: finance_transactions_deleted_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_deleted_idx ON public.finance_transactions USING btree (user_id, deleted_at) WHERE (deleted_at IS NOT NULL);
+
+
+--
+-- Name: finance_transactions_trip_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_trip_idx ON public.finance_transactions USING btree (trip_id);
+
+
+--
+-- Name: finance_transactions_user_account_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_user_account_idx ON public.finance_transactions USING btree (user_id, account_id);
+
+
+--
+-- Name: finance_transactions_user_category_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_user_category_idx ON public.finance_transactions USING btree (user_id, category_id);
+
+
+--
+-- Name: finance_transactions_user_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_user_date_idx ON public.finance_transactions USING btree (user_id, occurred_at DESC);
+
+
+--
+-- Name: finance_transactions_user_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_transactions_user_status_idx ON public.finance_transactions USING btree (user_id, status);
+
+
+--
+-- Name: finance_trips_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX finance_trips_user_idx ON public.finance_trips USING btree (user_id);
 
 
 --
@@ -5958,6 +6691,54 @@ ALTER TABLE ONLY public.expenses
 
 
 --
+-- Name: finance_accounts finance_accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_accounts
+    ADD CONSTRAINT finance_accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_budgets finance_budgets_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_budgets
+    ADD CONSTRAINT finance_budgets_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.finance_categories(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_budgets finance_budgets_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_budgets
+    ADD CONSTRAINT finance_budgets_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_categories finance_categories_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_categories
+    ADD CONSTRAINT finance_categories_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_credit_cards finance_credit_cards_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_credit_cards
+    ADD CONSTRAINT finance_credit_cards_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.finance_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_credit_cards finance_credit_cards_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_credit_cards
+    ADD CONSTRAINT finance_credit_cards_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
 -- Name: finance_debt_payments finance_debt_payments_debt_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5982,6 +6763,62 @@ ALTER TABLE ONLY public.finance_entries
 
 
 --
+-- Name: finance_household_members finance_household_members_household_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_household_members
+    ADD CONSTRAINT finance_household_members_household_id_fkey FOREIGN KEY (household_id) REFERENCES public.finance_households(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_household_members finance_household_members_invited_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_household_members
+    ADD CONSTRAINT finance_household_members_invited_by_fkey FOREIGN KEY (invited_by) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_household_members finance_household_members_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_household_members
+    ADD CONSTRAINT finance_household_members_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_households finance_households_owner_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_households
+    ADD CONSTRAINT finance_households_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_import_batches finance_import_batches_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_import_batches
+    ADD CONSTRAINT finance_import_batches_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_installments finance_installments_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_installments
+    ADD CONSTRAINT finance_installments_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.finance_transactions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_installments finance_installments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_installments
+    ADD CONSTRAINT finance_installments_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
 -- Name: finance_loan_payments finance_loan_payments_loan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5995,6 +6832,182 @@ ALTER TABLE ONLY public.finance_loan_payments
 
 ALTER TABLE ONLY public.finance_loans
     ADD CONSTRAINT finance_loans_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_payees finance_payees_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_payees
+    ADD CONSTRAINT finance_payees_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.finance_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.finance_categories(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_dest_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_dest_account_id_fkey FOREIGN KEY (dest_account_id) REFERENCES public.finance_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_payee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_payee_id_fkey FOREIGN KEY (payee_id) REFERENCES public.finance_payees(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_recurring_rules
+    ADD CONSTRAINT finance_recurring_rules_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_savings_goals finance_savings_goals_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_savings_goals
+    ADD CONSTRAINT finance_savings_goals_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.finance_accounts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_savings_goals finance_savings_goals_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_savings_goals
+    ADD CONSTRAINT finance_savings_goals_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_tags finance_tags_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_tags
+    ADD CONSTRAINT finance_tags_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_splits
+    ADD CONSTRAINT finance_transaction_splits_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.finance_categories(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_splits
+    ADD CONSTRAINT finance_transaction_splits_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.finance_transactions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_tag_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_tags
+    ADD CONSTRAINT finance_transaction_tags_tag_id_fkey FOREIGN KEY (tag_id) REFERENCES public.finance_tags(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transaction_tags
+    ADD CONSTRAINT finance_transaction_tags_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.finance_transactions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: finance_transactions finance_transactions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.finance_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_transactions finance_transactions_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_category_id_fkey FOREIGN KEY (category_id) REFERENCES public.finance_categories(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_transactions finance_transactions_dest_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_dest_account_id_fkey FOREIGN KEY (dest_account_id) REFERENCES public.finance_accounts(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: finance_transactions finance_transactions_payee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_payee_id_fkey FOREIGN KEY (payee_id) REFERENCES public.finance_payees(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_transactions finance_transactions_recurring_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_recurring_rule_id_fkey FOREIGN KEY (recurring_rule_id) REFERENCES public.finance_recurring_rules(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_transactions finance_transactions_trip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_trip_id_fkey FOREIGN KEY (trip_id) REFERENCES public.finance_trips(id) ON DELETE SET NULL;
+
+
+--
+-- Name: finance_transactions finance_transactions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_transactions
+    ADD CONSTRAINT finance_transactions_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_trips finance_trips_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_trips
+    ADD CONSTRAINT finance_trips_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
+-- Name: finance_user_settings finance_user_settings_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.finance_user_settings
+    ADD CONSTRAINT finance_user_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
 
 
 --
@@ -7148,6 +8161,100 @@ CREATE POLICY expenses_select ON public.expenses FOR SELECT TO authenticated USI
 
 
 --
+-- Name: finance_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_accounts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_accounts finance_accounts_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_accounts_delete ON public.finance_accounts FOR DELETE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_accounts finance_accounts_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_accounts_insert ON public.finance_accounts FOR INSERT TO authenticated WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_accounts finance_accounts_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_accounts_select ON public.finance_accounts FOR SELECT TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'ver'::text)));
+
+
+--
+-- Name: finance_accounts finance_accounts_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_accounts_update ON public.finance_accounts FOR UPDATE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text))) WITH CHECK (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_budgets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_budgets ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_budgets finance_budgets_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_budgets_delete ON public.finance_budgets FOR DELETE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_budgets finance_budgets_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_budgets_insert ON public.finance_budgets FOR INSERT TO authenticated WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_budgets finance_budgets_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_budgets_select ON public.finance_budgets FOR SELECT TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'ver'::text)));
+
+
+--
+-- Name: finance_budgets finance_budgets_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_budgets_update ON public.finance_budgets FOR UPDATE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text))) WITH CHECK (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_categories; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_categories ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_categories finance_categories_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_categories_own ON public.finance_categories TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_credit_cards; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_credit_cards ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_credit_cards finance_credit_cards_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_credit_cards_own ON public.finance_credit_cards TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
 -- Name: finance_debt_payments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7191,6 +8298,123 @@ CREATE POLICY finance_entries_own ON public.finance_entries TO authenticated USI
 
 
 --
+-- Name: finance_exchange_rates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_exchange_rates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_exchange_rates finance_exchange_rates_shared; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_exchange_rates_shared ON public.finance_exchange_rates TO authenticated USING (true) WITH CHECK (true);
+
+
+--
+-- Name: finance_household_members; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_household_members ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_household_members finance_household_members_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_household_members_delete ON public.finance_household_members FOR DELETE TO authenticated USING (((user_id = auth.uid()) OR (EXISTS ( SELECT 1
+   FROM public.finance_households h
+  WHERE ((h.id = finance_household_members.household_id) AND (h.owner_id = auth.uid()))))));
+
+
+--
+-- Name: finance_household_members finance_household_members_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_household_members_insert ON public.finance_household_members FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_households h
+  WHERE ((h.id = finance_household_members.household_id) AND (h.owner_id = auth.uid())))));
+
+
+--
+-- Name: finance_household_members finance_household_members_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_household_members_select ON public.finance_household_members FOR SELECT TO authenticated USING (((lower(invited_email) = lower((auth.jwt() ->> 'email'::text))) OR (EXISTS ( SELECT 1
+   FROM public.finance_households h
+  WHERE ((h.id = finance_household_members.household_id) AND (h.owner_id = auth.uid())))) OR public.finance_is_household_member(household_id)));
+
+
+--
+-- Name: finance_household_members finance_household_members_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_household_members_update ON public.finance_household_members FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_households h
+  WHERE ((h.id = finance_household_members.household_id) AND (h.owner_id = auth.uid()))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_households h
+  WHERE ((h.id = finance_household_members.household_id) AND (h.owner_id = auth.uid())))));
+
+
+--
+-- Name: finance_households; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_households ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_households finance_households_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_households_delete ON public.finance_households FOR DELETE TO authenticated USING ((owner_id = auth.uid()));
+
+
+--
+-- Name: finance_households finance_households_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_households_insert ON public.finance_households FOR INSERT TO authenticated WITH CHECK ((owner_id = auth.uid()));
+
+
+--
+-- Name: finance_households finance_households_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_households_select ON public.finance_households FOR SELECT TO authenticated USING (((owner_id = auth.uid()) OR public.finance_is_household_member(id)));
+
+
+--
+-- Name: finance_households finance_households_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_households_update ON public.finance_households FOR UPDATE TO authenticated USING ((owner_id = auth.uid())) WITH CHECK ((owner_id = auth.uid()));
+
+
+--
+-- Name: finance_import_batches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_import_batches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_import_batches finance_import_batches_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_import_batches_own ON public.finance_import_batches TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_installments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_installments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_installments finance_installments_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_installments_own ON public.finance_installments TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
 -- Name: finance_loan_payments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -7218,6 +8442,206 @@ ALTER TABLE public.finance_loans ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY finance_loans_own ON public.finance_loans TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_payees; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_payees ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_payees finance_payees_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_payees_own ON public.finance_payees TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_recurring_rules; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_recurring_rules ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_recurring_rules finance_recurring_rules_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_recurring_rules_own ON public.finance_recurring_rules TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_savings_goals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_savings_goals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_savings_goals finance_savings_goals_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_savings_goals_own ON public.finance_savings_goals TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_tags; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_tags ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_tags finance_tags_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_tags_own ON public.finance_tags TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_transaction_splits; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_transaction_splits ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_splits_delete ON public.finance_transaction_splits FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_splits.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_splits_insert ON public.finance_transaction_splits FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_splits.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_splits_select ON public.finance_transaction_splits FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_splits.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'ver'::text))))));
+
+
+--
+-- Name: finance_transaction_splits finance_transaction_splits_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_splits_update ON public.finance_transaction_splits FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_splits.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text)))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_splits.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transaction_tags; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_transaction_tags ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_tags_delete ON public.finance_transaction_tags FOR DELETE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_tags.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_tags_insert ON public.finance_transaction_tags FOR INSERT TO authenticated WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_tags.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_tags_select ON public.finance_transaction_tags FOR SELECT TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_tags.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'ver'::text))))));
+
+
+--
+-- Name: finance_transaction_tags finance_transaction_tags_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transaction_tags_update ON public.finance_transaction_tags FOR UPDATE TO authenticated USING ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_tags.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text)))))) WITH CHECK ((EXISTS ( SELECT 1
+   FROM public.finance_transactions t
+  WHERE ((t.id = finance_transaction_tags.transaction_id) AND ((t.user_id = auth.uid()) OR public.finance_shares_household(t.user_id, 'editar'::text))))));
+
+
+--
+-- Name: finance_transactions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_transactions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_transactions finance_transactions_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transactions_delete ON public.finance_transactions FOR DELETE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_transactions finance_transactions_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transactions_insert ON public.finance_transactions FOR INSERT TO authenticated WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_transactions finance_transactions_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transactions_select ON public.finance_transactions FOR SELECT TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'ver'::text)));
+
+
+--
+-- Name: finance_transactions finance_transactions_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_transactions_update ON public.finance_transactions FOR UPDATE TO authenticated USING (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text))) WITH CHECK (((user_id = auth.uid()) OR public.finance_shares_household(user_id, 'editar'::text)));
+
+
+--
+-- Name: finance_trips; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_trips ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_trips finance_trips_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_trips_own ON public.finance_trips TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
+
+
+--
+-- Name: finance_user_settings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.finance_user_settings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: finance_user_settings finance_user_settings_own; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY finance_user_settings_own ON public.finance_user_settings TO authenticated USING ((user_id = auth.uid())) WITH CHECK ((user_id = auth.uid()));
 
 
 --
