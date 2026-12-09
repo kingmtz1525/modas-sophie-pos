@@ -683,31 +683,46 @@ button.inv-row:active { transform: scale(.995); }
    grandes, una arriba y otra abajo (la hoja partida por la mitad en
    vertical). En pantalla cada hoja se ve como una página carta; al imprimir
    solo salen las hojas. Cada cartulina ocupa la mitad de la hoja (126,5 mm
-   de alto), con borde del color del negocio: solo el nombre del modelo y el
-   precio, los dos en grande, centrados para llenar bien la cartulina. */
+   de alto): arriba, en blanco, la marca en dorado y el nombre del modelo en
+   negro y en grande; abajo, una banda del color del negocio con el precio en
+   blanco y gigante y el logo en una pastilla blanca en la esquina. */
 .price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 6mm; width: 100%; max-width: 216mm; margin: 0 auto; padding: 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
 .pc-slot { position: relative; min-height: 0; }
-.pc-card { position: relative; border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; padding: 8mm 10mm; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5mm; height: 100%; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-/* Logo de fondo difuminado: centrado y en grande detrás de los textos (el logo
-   de Modas Sophie mide 800×521, casi la proporción de la cartulina, así que con
-   el 85% del ancho la llena sin deformarse; si fuera más alto, el límite del
-   95% del alto lo contiene y el overflow de la tarjeta recorta los bordes). */
-.pc-watermark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 85%; height: auto; max-height: 95%; object-fit: contain; opacity: .10; pointer-events: none; z-index: 0; }
-.pc-name { position: relative; z-index: 1; font-weight: 800; font-size: 38pt; line-height: 1.15; text-align: center; overflow-wrap: break-word; }
-.pc-price { position: relative; z-index: 1; text-align: center; color: var(--pc-accent, var(--accent)); font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-card { border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; display: flex; flex-direction: column; height: 100%; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+/* Zona blanca superior: marca del negocio en dorado y nombre del modelo en
+   negro, en grande, centrados. */
+.pc-top { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3mm; padding: 6mm 10mm; }
+.pc-brand { font-family: 'Fraunces', Georgia, serif; font-size: 20pt; font-weight: 600; letter-spacing: .18em; color: var(--gold); text-transform: uppercase; text-align: center; line-height: 1.2; }
+.pc-name { font-weight: 800; font-size: 38pt; line-height: 1.15; text-align: center; color: var(--ink); overflow-wrap: break-word; }
+/* Banda inferior del color del negocio, de borde a borde por dentro del marco
+   y con línea dorada fina arriba: el precio en blanco y gigante va centrado
+   en el hueco que deja el distintivo, así nunca se tapan. */
+.pc-band { flex: 0 0 auto; width: 100%; background: var(--pc-accent, var(--accent)); border-top: 2px solid var(--gold); display: flex; align-items: center; gap: 3mm; padding: 5mm; }
+.pc-price { flex: 1 1 auto; min-width: 0; text-align: center; color: #fff; font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* El rango ("$180.00 – $250.00") es más ancho que un precio único: a 50pt cabe
-   en una línea dentro de los 196 mm (medido con Inter ExtraBold: 471 de 499 pt);
-   el precio único queda a 62pt. Si un rango extremo no cupiera, se parte en
-   dos líneas por el guión en vez de cortarse. */
+   en una línea dentro de la banda (medido con Inter ExtraBold: 471 de 550 pt);
+   con el distintivo en la banda baja a 42pt (396 de ~412 pt) para seguir
+   cabiendo. Si un rango extremo no cupiera, se parte en dos líneas por el
+   guión en vez de cortarse. */
 .pc-price-range { font-size: 50pt; white-space: normal; }
+.pc-band-logo .pc-price-range { font-size: 42pt; }
+/* Distintivo blanco con el logo del negocio, en la esquina inferior derecha de
+   la banda: el logo de Modas Sophie mide 800×521, así que a 30 mm de ancho
+   cabe bien dentro de la banda. */
+.pc-badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 2mm 3mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.pc-badge img { display: block; width: 30mm; height: auto; max-height: 24mm; object-fit: contain; }
 .pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
 /* En el teléfono la vista previa es más angosta que la hoja: se achica la
    tipografía para que el precio no se desborde (en papel sale a tamaño real).
    El rango se achica a la mitad del precio único para que quepa en una línea. */
 @media (max-width: 560px) {
+  .pc-top { gap: 2mm; padding: 4mm 8px; }
+  .pc-brand { font-size: 14pt; }
   .pc-name { font-size: 24pt; }
+  .pc-band { padding: 3mm 5mm; }
   .pc-price { font-size: 40pt; }
-  .pc-price-range { font-size: 20pt; }
+  .pc-price-range, .pc-band-logo .pc-price-range { font-size: 20pt; }
+  .pc-badge img { width: 22mm; }
 }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }

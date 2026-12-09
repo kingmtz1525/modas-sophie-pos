@@ -6,19 +6,27 @@ import { businessLogo, readableAccent, useLogos } from '../lib/theme'
 import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
 import { Button, Field, Icon } from '../ui/ui'
 
-/** Una cartulina tal como se imprime: solo el nombre del modelo y el precio, los dos en grande,
- *  con el logo del negocio de fondo, difuminado, como marca de agua.
- *  Cuando las variantes difieren, el precio es un rango y lleva letra un poco más chica para que quepa en una línea. */
-function PriceCard({ card, accent, logo, onRemove }: {
-  card: PriceCardData; accent: string; logo: string | undefined; onRemove?: () => void
+/** Una cartulina tal como se imprime: arriba, en blanco, la marca del negocio
+ *  en dorado y el nombre del modelo en negro y en grande; abajo, una banda del
+ *  color del negocio con el precio en blanco y gigante, y el logo en una
+ *  pastilla blanca en la esquina inferior derecha de la banda.
+ *  Cuando las variantes difieren, el precio es un rango y lleva letra un poco
+ *  más chica para que quepa en una línea. */
+function PriceCard({ card, accent, logo, businessName, onRemove }: {
+  card: PriceCardData; accent: string; logo: string | undefined; businessName: string; onRemove?: () => void
 }) {
   const isRange = card.minPrice !== card.maxPrice
   return (
     <div className="pc-slot">
       <article className="pc-card" style={{ '--pc-accent': accent } as CSSProperties}>
-        {logo && <img className="pc-watermark" src={logo} alt="" aria-hidden="true" />}
-        <div className="pc-name">{card.name}</div>
-        <div className={isRange ? 'pc-price pc-price-range' : 'pc-price'}>{cardPriceLabel(card)}</div>
+        <div className="pc-top">
+          <div className="pc-brand">{businessName}</div>
+          <div className="pc-name">{card.name}</div>
+        </div>
+        <div className={logo ? 'pc-band pc-band-logo' : 'pc-band'}>
+          <div className={isRange ? 'pc-price pc-price-range' : 'pc-price'}>{cardPriceLabel(card)}</div>
+          {logo && <span className="pc-badge"><img src={logo} alt="" aria-hidden="true" /></span>}
+        </div>
       </article>
       {onRemove && (
         <button type="button" className="icon-btn pc-remove no-print" onClick={onRemove} aria-label={`Quitar cartulina de ${card.name}`}>
@@ -35,7 +43,7 @@ function PriceCard({ card, accent, logo, onRemove }: {
  *  Una sola cartulina por modelo: solo el nombre del modelo y el precio en grande. */
 export default function PriceCards() {
   const { business } = useAuth()
-  useLogos() // el logo del negocio para la marca de agua de cada cartulina
+  useLogos() // el logo del negocio para el distintivo de la banda de cada cartulina
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
   const logo = businessLogo(business)
   const { loading, error, offline, rows, reload } = usePosData()
@@ -148,7 +156,7 @@ export default function PriceCards() {
       {pages.map((page, i) => (
         <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
           {page.map((c) => (
-            <PriceCard key={c.id} card={c} accent={accent} logo={logo}
+            <PriceCard key={c.id} card={c} accent={accent} logo={logo} businessName={business?.name ?? ''}
               onRemove={c.manual ? () => setManuals((prev) => prev.filter((m) => m.id !== c.id)) : undefined} />
           ))}
         </div>
