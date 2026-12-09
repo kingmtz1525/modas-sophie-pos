@@ -685,8 +685,13 @@ button.inv-row:active { transform: scale(.995); }
    solo salen las hojas. Cada cartulina ocupa la mitad de la hoja (126,5 mm
    de alto): arriba, en blanco, la marca en dorado y el nombre del modelo en
    negro y en grande; abajo, una banda del color del negocio con el precio en
-   blanco y gigante y el logo en una pastilla blanca en la esquina. */
-.price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 6mm; width: 100%; max-width: 216mm; min-width: 0; margin: 0 auto; padding: 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
+   blanco y gigante y el logo en una pastilla blanca en la esquina.
+   Márgenes para UN solo corte con guillotina: cada tarjeta queda centrada
+   en su mitad de hoja (6,5 mm de blanco arriba y abajo, 10 mm a los lados);
+   el corte en medio de la hoja (139,5 mm) pasa justo por el centro del gap
+   de 13 mm (de 133 a 146 mm), con 6,5 mm libres a cada lado, así las 2
+   tarjetas salen terminadas sin perder márgenes. */
+.price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 13mm; width: 100%; max-width: 216mm; min-width: 0; margin: 0 auto; padding: 6.5mm 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
 .pc-slot { position: relative; min-width: 0; min-height: 0; }
 .pc-card { border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; display: flex; flex-direction: column; height: 100%; min-width: 0; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 /* Zona blanca superior: marca del negocio en dorado y nombre del modelo en
@@ -702,16 +707,16 @@ button.inv-row:active { transform: scale(.995); }
 .pc-price { flex: 1 1 auto; min-width: 0; text-align: center; color: #fff; font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* El rango ("$180.00 – $250.00") es más ancho que un precio único: a 50pt mide
    471 pt y su borde derecho llegaría a 511 pt, rozando el sello (que empieza
-   a 480 pt); a 42pt mide 396 pt y su borde queda a 473 pt, libre del sello.
+   a 484 pt); a 42pt mide 396 pt y su borde queda a 473 pt, libre del sello.
    Si un rango extremo no cupiera, se parte en dos líneas por el guión en vez
    de cortarse. */
 .pc-price-range { font-size: 50pt; white-space: normal; }
 .pc-band-logo .pc-price-range { font-size: 42pt; }
-/* Sello blanco con el logo del negocio, absoluto en la esquina inferior
-   derecha de la banda y centrado verticalmente en ella: al estar fuera del
-   flujo, el precio queda centrado en todo el ancho de la banda. En papel el
-   logo mide 16 mm (el de Modas Sophie es 800×521). */
-.pc-badge { position: absolute; right: 5mm; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 1.5mm 2mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+/* Sello blanco con el logo del negocio, absoluto y pegado a la esquina
+   inferior derecha de la banda (2 mm arriba del borde, 3 mm del lado): al
+   estar fuera del flujo, el precio queda centrado en todo el ancho de la
+   banda. En papel el logo mide 16 mm (el de Modas Sophie es 800×521). */
+.pc-badge { position: absolute; right: 3mm; bottom: 2mm; display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 1.5mm 2mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
 .pc-badge img { display: block; width: 16mm; height: auto; max-height: 14mm; object-fit: contain; }
 .pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
 /* En el teléfono la vista previa es más angosta que la hoja: se achica la
@@ -721,7 +726,7 @@ button.inv-row:active { transform: scale(.995); }
    ~170 px en un ancho útil de banda de ~220 px (viewport 360), así que cabe
    centrado con ~25 px libres por lado. Por eso el sello en teléfono es de
    solo 6 mm: un sello de 12-14 mm (45-53 px más su separación) taparía la
-   última cifra del precio; con 6 mm queda libre por ~6 px. */
+   última cifra del precio; con 6 mm y right: 1mm queda libre por ~10 px. */
 @media (max-width: 560px) {
   .pc-top { gap: 2mm; padding: 4mm 8px; }
   .pc-brand { font-size: 14pt; }
@@ -729,7 +734,7 @@ button.inv-row:active { transform: scale(.995); }
   .pc-band { padding: 3mm 5mm; }
   .pc-price { font-size: 40pt; }
   .pc-price-range, .pc-band-logo .pc-price-range { font-size: 20pt; }
-  .pc-badge { padding: 1mm; right: 2mm; }
+  .pc-badge { padding: 1mm; right: 1mm; bottom: 1mm; }
   .pc-badge img { width: 6mm; }
 }
 
@@ -745,7 +750,7 @@ button.inv-row:active { transform: scale(.995); }
   .price-sheet, .price-sheet * { visibility: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   /* Una hoja por página: cada hoja va en su propia página carta (279 mm de
      alto) y ninguna cartulina se parte. --pc-page lo pone el componente. */
-  .price-sheet { position: absolute; left: 0; top: calc(var(--pc-page, 0) * 279mm); width: 216mm; height: 279mm; max-width: none; margin: 0; padding: 10mm; gap: 6mm; aspect-ratio: auto; box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
+  .price-sheet { position: absolute; left: 0; top: calc(var(--pc-page, 0) * 279mm); width: 216mm; height: 279mm; max-width: none; margin: 0; padding: 6.5mm 10mm; gap: 13mm; aspect-ratio: auto; box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
   .pc-card { break-inside: avoid; page-break-inside: avoid; }
   .no-print { display: none !important; }
 }
