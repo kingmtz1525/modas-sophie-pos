@@ -2,24 +2,21 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
-import { businessLogo, readableAccent, useLogos } from '../lib/theme'
-import { cardPriceLabel, cardSkuLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
+import { readableAccent } from '../lib/theme'
+import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
 import { Button, Field, Icon } from '../ui/ui'
 
-/** Una cartulina tal como se imprime: logo o nombre del negocio, el modelo, su código cuando lo tenga y el precio en grande. */
-function PriceCard({ card, accent, logo, businessName, onRemove }: {
-  card: PriceCardData; accent: string; logo: string | undefined; businessName: string; onRemove?: () => void
+/** Una cartulina tal como se imprime: solo el nombre del modelo y el precio, los dos en grande.
+ *  Cuando las variantes difieren, el precio es un rango y lleva letra un poco más chica para que quepa en una línea. */
+function PriceCard({ card, accent, onRemove }: {
+  card: PriceCardData; accent: string; onRemove?: () => void
 }) {
-  const skuLabel = cardSkuLabel(card.skus)
+  const isRange = card.minPrice !== card.maxPrice
   return (
     <div className="pc-slot">
       <article className="pc-card" style={{ '--pc-accent': accent } as CSSProperties}>
-        <div className="pc-brand">
-          {logo ? <img src={logo} alt={businessName} className="pc-logo" /> : <span className="pc-brand-name">{businessName}</span>}
-        </div>
         <div className="pc-name">{card.name}</div>
-        {skuLabel && <div className="pc-code">{skuLabel}</div>}
-        <div className="pc-price">{cardPriceLabel(card)}</div>
+        <div className={isRange ? 'pc-price pc-price-range' : 'pc-price'}>{cardPriceLabel(card)}</div>
       </article>
       {onRemove && (
         <button type="button" className="icon-btn pc-remove no-print" onClick={onRemove} aria-label={`Quitar cartulina de ${card.name}`}>
@@ -33,12 +30,10 @@ function PriceCard({ card, accent, logo, businessName, onRemove }: {
 /** Cartulinas de precios: se eligen modelos del catálogo (o se escribe uno a mano)
  *  y se arman hojas tamaño carta con 2 cartulinas grandes cada una, una arriba
  *  y otra abajo (la hoja partida por la mitad en vertical).
- *  Una sola cartulina por modelo: solo el nombre del modelo, su código cuando lo tenga y el precio en grande. */
+ *  Una sola cartulina por modelo: solo el nombre del modelo y el precio en grande. */
 export default function PriceCards() {
   const { business } = useAuth()
-  useLogos() // el logo del negocio para el encabezado de cada cartulina
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
-  const logo = businessLogo(business)
   const { loading, error, offline, rows, reload } = usePosData()
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -90,7 +85,7 @@ export default function PriceCards() {
 
       <div className="card no-print">
         <h2>Elige los modelos</h2>
-        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: el nombre, el código cuando lo tenga y el precio en grande. Al imprimir, cada hoja tamaño carta trae 2 cartulinas grandes: una arriba y otra abajo.</p>
+        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: solo el nombre y el precio en grande. Al imprimir, cada hoja tamaño carta trae 2 cartulinas grandes: una arriba y otra abajo.</p>
         <input className="search" placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
         <div className="row">
           <Button variant="ghost" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</Button>
@@ -149,7 +144,7 @@ export default function PriceCards() {
       {pages.map((page, i) => (
         <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
           {page.map((c) => (
-            <PriceCard key={c.id} card={c} accent={accent} logo={logo} businessName={business?.name ?? ''}
+            <PriceCard key={c.id} card={c} accent={accent}
               onRemove={c.manual ? () => setManuals((prev) => prev.filter((m) => m.id !== c.id)) : undefined} />
           ))}
         </div>
