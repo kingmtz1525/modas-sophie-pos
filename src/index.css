@@ -442,11 +442,11 @@ button.inv-row:active { transform: scale(.995); }
 .var-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); flex-shrink: 0; }
 .var-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 .var-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
-.variants-screen .var-row > .var-dot { align-self: flex-start; margin-top: .2rem; }
+.var-row > .var-dot { align-self: flex-start; margin-top: .2rem; }
 .variants-screen .var-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .variants-screen .var-main .var-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .variants-screen .var-actions { gap: .3rem; }
-.variants-screen .var-row .icon-btn { width: 32px; height: 32px; }
+.var-row .icon-btn { width: 32px; height: 32px; }
 .variants-screen .var-del { color: var(--muted); }
 .variants-screen .var-sku-link { align-self: flex-start; padding-left: 0; }
 .stepper.sm { gap: .15rem; }
@@ -459,7 +459,28 @@ button.inv-row:active { transform: scale(.995); }
 .product-modal .stack { gap: .65rem; }
 .product-modal input, .product-modal select { min-height: 42px; font-size: .95rem; }
 .product-modal .row.between > .btn { min-height: 36px; padding: .3rem .9rem; font-size: .88rem; }
-.product-foot .btn-primary { min-height: 44px; font-size: .95rem; border-radius: 999px; box-shadow: none; }
+.product-foot .btn-primary { min-height: 44px; font-size: .95rem; border-radius: 999px; }
+/* Modal de Producto: interruptor de estado en el encabezado, enlace "Más datos"
+   con flecha, botón rosa suave y badges de stock con semáforo. Solo variables
+   del tema y tintes suaves, sin color-mix. */
+.modal-head-action { display: inline-flex; align-items: center; flex-shrink: 0; margin-left: auto; }
+.head-switch { display: inline-flex; align-items: center; gap: .4rem; }
+.head-switch-label { font-size: .82rem; font-weight: 700; color: var(--muted); }
+.switch { width: 46px; height: 26px; border-radius: 999px; border: 0; padding: 0; background: var(--muted); position: relative; cursor: pointer; flex-shrink: 0; transition: background .15s ease; }
+.switch.on { background: var(--accent); }
+.switch-knob { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: left .15s ease; }
+.switch.on .switch-knob { left: 23px; }
+.more-link { display: inline-flex; align-items: center; gap: .3rem; }
+.more-chev { display: inline-flex; transition: transform .15s ease; }
+.more-link.open .more-chev { transform: rotate(90deg); }
+.btn-soft { display: inline-flex; align-items: center; justify-content: center; gap: .3rem; min-height: 36px; padding: .3rem .9rem; border-radius: 999px; border: 1px solid transparent; background: var(--accent-soft, var(--tonal)); color: var(--accent); font-weight: 800; font-size: .88rem; cursor: pointer; flex-shrink: 0; white-space: nowrap; }
+.var-line { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.var-sep { color: var(--muted); }
+.stock-badge { display: inline-flex; align-items: center; padding: .1rem .5rem; border-radius: 999px; font-size: .78rem; font-weight: 800; white-space: nowrap; }
+.stock-badge.ok { background: #DFF3E4; color: var(--ok); }
+.stock-badge.warn { background: #FDF0D5; color: var(--warn); }
+.stock-badge.err { background: #FDE8E6; color: var(--err); }
+.product-del { margin-top: .5rem; display: inline-flex; align-items: center; gap: .35rem; }
 /* Catálogo: acciones y tarjetas de producto compactas, en fila */
 .catalog-actions .btn { min-height: 36px; padding: .3rem .85rem; font-size: .85rem; }
 .card.prod-row { flex-direction: row; align-items: center; gap: .7rem; padding: .6rem .75rem; }

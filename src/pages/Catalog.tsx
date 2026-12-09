@@ -527,7 +527,14 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   )
 
   return (
-    <Modal title={currentId ? 'Producto' : 'Nuevo producto'} onClose={onClose}>
+    <Modal title={currentId ? 'Producto' : 'Nuevo producto'} onClose={onClose} headerAction={currentId ? (
+      <span className="head-switch">
+        <span className="head-switch-label">{active ? 'Activo' : 'Inactivo'}</span>
+        <button type="button" role="switch" aria-checked={active} aria-label="Producto activo" className={active ? 'switch on' : 'switch'} onClick={() => setActive(!active)}>
+          <span className="switch-knob" />
+        </button>
+      </span>
+    ) : undefined}>
       <div className="stack-lg product-modal">
         <div className="stack">
           <div className="row row-2">
@@ -550,36 +557,46 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
               <button className="btn btn-ghost" type="button" onClick={() => setVariantsOpen(true)}>
                 {hasVariants ? `Variantes (${rows.length}) · ver o agregar` : 'Variantes (talla, color…)'}
               </button>
-              <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
+              <button className={more ? 'link more-link open' : 'link more-link'} type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}<span className="more-chev"><Icon name="chevron" size={16} /></span></button>
               {more && moreFields}
               <p className="muted">{hasVariants ? 'Se guarda el producto con todas sus variantes.' : 'Sin variantes se guarda solo este producto. Si lo necesitas, agrega variantes después.'}</p>
             </>
           )}
           {currentId && (
             <>
-              <button className="link" type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}</button>
+              <button className={more ? 'link more-link open' : 'link more-link'} type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}<span className="more-chev"><Icon name="chevron" size={16} /></span></button>
               {more && moreFields}
-              <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Producto activo (visible para vender)</label>
             </>
           )}
         </div>
 
         {currentId && (
           <section className="stack">
-            <div className="row between"><h3>Variantes y stock</h3><Button variant="ghost" onClick={() => { setRows([]); setVariantsOpen(true) }}>Agregar variantes</Button></div>
+            <div className="row between">
+              <div>
+                <h3>Variantes y stock</h3>
+                <small className="muted">{myVars.length} {myVars.length === 1 ? 'variante' : 'variantes'} · {myVars.reduce((s, v) => s + (stock[v.id] ?? 0), 0)} pzas</small>
+              </div>
+              <button type="button" className="btn-soft" onClick={() => { setRows([]); setVariantsOpen(true) }}>+ Agregar variantes</button>
+            </div>
             {myVars.length === 0 && <p className="muted">Sin variantes todavía. Un producto no se puede vender hasta tener al menos una.</p>}
             {myVars.map((v) => {
               const have = stock[v.id] ?? 0
+              const badge = have === 0
+                ? { cls: 'err', text: '0 pzas · Agotado' }
+                : have <= v.min_stock
+                  ? { cls: 'warn', text: `${have} ${have === 1 ? 'pza' : 'pzas'} · Mín. ${v.min_stock}` }
+                  : { cls: 'ok', text: `${have} ${have === 1 ? 'pza' : 'pzas'}` }
               return (
                 <div key={v.id} className="var-row">
+                  <span className="var-dot" style={{ background: colorHex(v.color) ?? '#8A8F98' }} aria-hidden="true" />
                   <span className="var-main">
-                    <span className="row between"><strong>{varLabel(v)}{!v.is_active && ' · Inactiva'}</strong><strong className="var-price">{money(v.sale_price)}</strong></span>
-                    <small>SKU {v.sku}</small>
-                    <small>Stock{branch ? ` en ${branch.name}` : ''}: <strong style={{ color: have <= v.min_stock ? 'var(--warn)' : undefined }}>{have}</strong> (mín. {v.min_stock})</small>
+                    <strong>{varLabel(v)}{!v.is_active && ' · Inactiva'}</strong>
+                    <span className="var-line"><strong className="var-price">{money(v.sale_price)}</strong><span className="var-sep" aria-hidden="true">·</span><span className={`stock-badge ${badge.cls}`}>{badge.text}</span></span>
                   </span>
                   <span className="var-actions">
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVariantId(v.id)}>Editar</button>
-                    {branch && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setMoving({ id: v.id, productId: v.product_id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, price: v.sale_price, active: v.is_active })}>Stock</button>}
+                    {branch && <button type="button" className="btn-soft" onClick={() => setMoving({ id: v.id, productId: v.product_id, name: name || product?.name || '', detail: varLabel(v), sku: v.sku, stock: have, min: v.min_stock, price: v.sale_price, active: v.is_active })}>+ Stock</button>}
+                    <button type="button" className="icon-btn" aria-label={`Editar variante ${varLabel(v)}`} onClick={() => setVariantId(v.id)}><Icon name="edit" size={17} /></button>
                   </span>
                 </div>
               )
@@ -590,7 +607,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
 
       <div className="modal-foot product-foot">
         <Button onClick={currentId ? saveProduct : create} busy={busy}>Guardar producto</Button>
-        {currentId && <button type="button" className="link danger-link" disabled={busy} onClick={deleteProduct}>Eliminar producto</button>}
+        {currentId && <button type="button" className="link danger-link product-del" disabled={busy} onClick={deleteProduct}><Icon name="trash" size={15} /> Eliminar producto</button>}
       </div>
 
       {variantsOpen && (

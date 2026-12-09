@@ -133,7 +133,7 @@ export function PickerField({ label, title, hint, value, options, onChange, plac
 /** Pila de modales abiertos: Escape y la trampa de foco solo actúan sobre el de arriba. */
 const modalStack: Array<{ close: () => void }> = []
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, headerAction }: { title: string; onClose: () => void; children: ReactNode; headerAction?: ReactNode }) {
   useBodyScrollLock(true)
   const boxRef = useRef<HTMLDivElement>(null)
   const entryRef = useRef<{ close: () => void } | null>(null)
@@ -179,6 +179,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       <div className="modal" ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
+          {headerAction && <span className="modal-head-action">{headerAction}</span>}
           <button className="icon-btn" onClick={onClose} aria-label="Cerrar"><Icon name="x" /></button>
         </div>
         <div className="modal-body">{children}</div>
