@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { callEmployees } from '../lib/api'
 import { errText } from '../lib/errors'
-import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
 import { runOp } from '../lib/run'
 import type { Assignment } from '../types'
 
@@ -72,13 +72,19 @@ export default function Employees() {
 
   return (
     <div className="stack-lg">
-      <div className="row between">
-        <h1>Empleados</h1>
-        <Button onClick={() => setCreating(true)}>Nuevo empleado</Button>
+      <h1>Empleados</h1>
+      {/* Buscador y botón principal en una sola fila (clase emp-tools: ver CSS
+          a agregar; el estilo en línea es el respaldo hasta que se agregue). */}
+      <div className="row emp-tools" style={{ flexWrap: 'nowrap' }}>
+        <div className="input-icon" style={{ flex: '1 1 0', minWidth: 0 }}>
+          <Icon name="search" size={20} />
+          <input placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
+          {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+        </div>
+        <Button onClick={() => setCreating(true)}>+ Nuevo empleado</Button>
       </div>
-      <input className="search" placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
-        <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “Nuevo empleado”.' : 'Sin resultados.'}</p></div>
+        <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “+ Nuevo empleado”.' : 'Sin resultados.'}</p></div>
       ) : (
         <div className="stack">
           {shown.map((e) => {
@@ -146,21 +152,27 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
           <Field label="Nombre"><input required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Correo"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
         </div>
-        <Field label="Contraseña inicial" hint="Anótala y entrégala en persona; el empleado puede cambiarla en Mi cuenta.">
+        <Field label="Contraseña inicial" hint="Entrégala en persona; puede cambiarla en Mi cuenta.">
           <div className="row"><input required minLength={10} maxLength={72} value={password} onChange={(e) => setPassword(e.target.value)} />
             <Button type="button" variant="ghost" onClick={() => setPassword(genPassword())}>Generar</Button></div>
         </Field>
-        <Field label="PIN inicial (opcional)" hint="4 dígitos. El empleado podrá elegir uno propio al vincular su teléfono.">
+        <Field label="PIN inicial (opcional)" hint="4 dígitos; podrá cambiarlo al vincular su teléfono.">
           <input inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
         </Field>
         <fieldset className="stack">
           <legend>Dónde trabaja</legend>
           {businesses.map((b) => (
-            <div key={b.id} className="stack">
+            <div key={b.id} className="assign emp-business">
               <strong>{b.name}</strong>
               {branches.filter((x) => x.business_id === b.id).map((br) => (
-                <div key={br.id} className="assign">
-                  <label className="check"><input type="checkbox" checked={!!chosen[br.id]} onChange={() => toggle(br.id)} /> {br.name}</label>
+                <div key={br.id} className="stack">
+                  {/* Toda la fila es tocable: el <label> ocupa el ancho completo
+                      y alterna la sucursal (clase branch-row: ver CSS a agregar;
+                      el estilo en línea es el respaldo hasta que se agregue). */}
+                  <label className={chosen[br.id] ? 'check branch-row on' : 'check branch-row'} style={{ width: '100%', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={!!chosen[br.id]} onChange={() => toggle(br.id)} />
+                    <span className="grow">{br.name}</span>
+                  </label>
                   {chosen[br.id] && (
                     <div className="row">
                       <label className="check"><input type="checkbox" checked={chosen[br.id].discount} onChange={() => flag(br.id, 'discount')} /> Puede dar descuentos</label>

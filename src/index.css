@@ -579,6 +579,13 @@ button.inv-row:active { transform: scale(.995); }
 .expenses-summary > .sum-box { flex: 1 1 auto; min-width: 0; border-color: var(--gold-line); }
 /* Reportes: filtros de período en una sola fila deslizable y datos clave
    destacados en dos bloques lado a lado */
+/* Empleados: buscador + botón en una sola fila */
+.emp-tools { flex-wrap: nowrap; align-items: center; }
+.emp-tools .input-icon { flex: 1 1 0; min-width: 0; }
+/* Empleados: tarjeta por negocio en "Dónde trabaja" y fila de sucursal tocable */
+.emp-business { gap: .5rem; }
+.branch-row { width: 100%; padding: .45rem .55rem; border-radius: 12px; cursor: pointer; }
+.branch-row.on { background: var(--accent-soft, var(--tonal)); }
 /* Auditoría: filtros en cuadrícula de 2 columnas, filas de evento en 2 líneas
    y encabezados de errores sin apilarse en móvil */
 .audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .6rem; }
