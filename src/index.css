@@ -538,6 +538,9 @@ button.inv-row:active { transform: scale(.995); }
    compactas en 3 filas (nombre+precio, variantes de un vistazo, total+Resurtir) */
 /* .card.prod-row y .prod-stock las comparten Créditos y Empleados: no quitar. */
 .card.prod-row { flex-direction: row; align-items: center; gap: .7rem; padding: .6rem .75rem; }
+/* Créditos: barra delgada de progreso del pago dentro de la tarjeta */
+.credit-progress { display: block; height: 6px; border-radius: 999px; background: var(--tonal); overflow: hidden; margin-top: .3rem; }
+.credit-progress > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .prod-stock { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; flex-shrink: 0; }
 .prod-stock .big { line-height: 1; }
 .catalog-head-left { gap: .6rem; }

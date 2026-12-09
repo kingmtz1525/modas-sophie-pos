@@ -79,6 +79,9 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
 
   const methodName = (id: string) => methods.find((m) => m.id === id)?.name ?? ''
   const paidRow = receipt ? pays.find((p) => p.id === receipt) : null
+  // Saldo restante en vivo mientras se captura el abono (solo si el importe es válido).
+  const amountNum = credit ? parseMoney(amount) : Number.NaN
+  const showRemaining = !!credit && !Number.isNaN(amountNum) && amountNum > 0 && amountNum <= credit.balance
 
   return (
     <Modal title={`Crédito · ${customerName}`} onClose={onClose}>
@@ -99,6 +102,12 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                   <h3>Registrar abono</h3>
                   <Field label="Importe"><input inputMode="decimal" placeholder={String(credit.balance)} value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
                   <button className="link" onClick={() => setAmount(String(credit.balance))}>Liquidar todo ({money(credit.balance)})</button>
+                  <div className="quick-chips">
+                    <button type="button" className="quick-chip" disabled={credit.balance < 50} onClick={() => setAmount('50')}>$50</button>
+                    <button type="button" className="quick-chip" disabled={credit.balance < 100} onClick={() => setAmount('100')}>$100</button>
+                    <button type="button" className="quick-chip" onClick={() => setAmount(String(Math.round(credit.balance / 2 * 100) / 100))}>50%</button>
+                  </div>
+                  {showRemaining && <p className="muted">Saldo restante después del abono: <strong className="amt-accent">{money(credit.balance - amountNum)}</strong></p>}
                   <div className="field"><span>Método de pago</span>
                     <PayMethodGroups methods={methods} methodId={methodId || null} onMethod={setMethodId} />
                   </div>
@@ -111,7 +120,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
           )}
 
           <section className="stack">
-            <h3>Abonos</h3>
+            <h3>Abonos anteriores</h3>
             {pays.length === 0 && <p className="muted">Todavía no hay abonos.</p>}
             {pays.map((p) => (
               <div key={p.id} className="assign">
