@@ -579,6 +579,16 @@ button.inv-row:active { transform: scale(.995); }
 .expenses-summary > .sum-box { flex: 1 1 auto; min-width: 0; border-color: var(--gold-line); }
 /* Reportes: filtros de período en una sola fila deslizable y datos clave
    destacados en dos bloques lado a lado */
+/* Auditoría: filtros en cuadrícula de 2 columnas, filas de evento en 2 líneas
+   y encabezados de errores sin apilarse en móvil */
+.audit-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .6rem; }
+.audit-line1 { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.audit-line1 strong { overflow-wrap: break-word; }
+.audit-line2 { display: block; margin-top: .15rem; }
+.audit-row { padding: .55rem .7rem; gap: .2rem; }
+.audit-err-head { flex-wrap: nowrap; align-items: center; }
+.audit-err-head h2 { flex: 1 1 auto; min-width: 0; }
+.audit-err { padding: .5rem .7rem; gap: .15rem; }
 /* Reportes: filtros y bloques compactos, menos scroll */
 .report-filters { gap: .6rem; }
 .report-filters .report-actions { justify-content: space-between; }

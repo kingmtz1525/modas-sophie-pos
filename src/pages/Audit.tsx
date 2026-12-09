@@ -100,7 +100,7 @@ export default function Audit() {
       <h1>Auditoría</h1>
       <p className="muted">Registro de operaciones importantes, que nadie puede modificar ni borrar.</p>
       <div className="card stack">
-        <div className="row row-2">
+        <div className="audit-filters">
           <PickerField label="Acción" value={action} onChange={setAction} options={[
             { value: '', label: 'Todas' },
             ...Object.entries(ACTIONS).map(([k, v]) => ({ value: k, label: v })),
@@ -109,8 +109,6 @@ export default function Audit() {
             { value: '', label: 'Todo' },
             ...Object.entries(ENTITIES).map(([k, v]) => ({ value: k, label: v })),
           ]} />
-        </div>
-        <div className="row row-2">
           <Field label="Desde"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
           <Field label="Hasta"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         </div>
@@ -119,9 +117,10 @@ export default function Audit() {
       {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
         <div className="stack">
           {rows.map((l) => (
-            <details key={l.id} className="assign">
+            <details key={l.id} className="assign audit-row">
               <summary>
-                <strong className={ALERT_ACTIONS.has(l.action) ? 'amt-bad' : undefined}>{ACTIONS[l.action] ?? l.action}</strong> · {ENTITIES[l.entity] ?? l.entity} <small className="muted">· {dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
+                <span className="audit-line1"><span className={ALERT_ACTIONS.has(l.action) ? 'badge warn' : 'badge'}>{ACTIONS[l.action] ?? l.action}</span><strong>{ENTITIES[l.entity] ?? l.entity}</strong></span>
+                <small className="muted audit-line2">{dateTime(l.at)} · {l.user_id ? names[l.user_id] ?? 'Usuario' : 'Sistema'}{place(l) ? ` · ${place(l)}` : ''}</small>
               </summary>
               {summary(l) && <p>{summary(l)}</p>}
               <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: 0 }}>{JSON.stringify(l.detail, null, 1)}</pre>
@@ -131,29 +130,29 @@ export default function Audit() {
         </div>
       )}
       <div className="card stack">
-        <div className="row between"><h2>Errores recientes de este teléfono</h2><Button variant="ghost" disabled={appErrors.length === 0} onClick={() => { clearAppErrors(); setAppErrors([]) }}>Limpiar</Button></div>
-        <p className="muted">Fallos de la app capturados en este teléfono (no salen de aquí). Si algo se ve en blanco o no responde, este registro ayuda a saber por qué.</p>
+        <div className="row between audit-err-head"><h2>Errores recientes de este teléfono</h2><Button variant="ghost" disabled={appErrors.length === 0} onClick={() => { clearAppErrors(); setAppErrors([]) }}>Limpiar</Button></div>
+        <p className="muted">Fallos de la app capturados en este teléfono; no salen de aquí.</p>
         {appErrors.length === 0 ? <p className="muted">Sin errores registrados.</p> : (
           <div className="stack">
             {appErrors.map((e, i) => (
-              <div key={`${e.at}-${i}`} className="assign">
+              <div key={`${e.at}-${i}`} className="assign audit-err">
                 <strong className="amt-bad">{e.message}</strong>
-                <small className="muted"> · {dateTime(e.at)} · {e.where}</small>
+                <small className="muted">{dateTime(e.at)} · {e.where}</small>
               </div>
             ))}
           </div>
         )}
       </div>
       <div className="card stack">
-        <div className="row between"><h2>Errores reportados por los teléfonos</h2><Button variant="ghost" disabled={reports.length === 0} onClick={() => void clearReports()}>Limpiar</Button></div>
-        <p className="muted">Fallos que cada teléfono envió a la base (últimos 50). Si un cajero dice que la app se cerró o no respondió, aquí queda el motivo.</p>
+        <div className="row between audit-err-head"><h2>Errores reportados por los teléfonos</h2><Button variant="ghost" disabled={reports.length === 0} onClick={() => void clearReports()}>Limpiar</Button></div>
+        <p className="muted">Fallos que los teléfonos enviaron a la base (últimos 50).</p>
         {reports.length === 0 ? <p className="muted">Sin errores reportados.</p> : (
           <div className="stack">
             {reports.map((r) => (
-              <details key={r.id} className="assign">
+              <details key={r.id} className="assign audit-row">
                 <summary>
-                  <strong className="amt-bad">{r.message}</strong>
-                  <small className="muted"> · {dateTime(r.created_at)} · {r.user_id ? names[r.user_id] ?? 'Usuario' : 'Sin sesión'}{place(r) ? ` · ${place(r)}` : ''}{r.source ? ` · ${r.source}` : ''}</small>
+                  <span className="audit-line1"><strong className="amt-bad">{r.message}</strong></span>
+                  <small className="muted audit-line2">{dateTime(r.created_at)} · {r.user_id ? names[r.user_id] ?? 'Usuario' : 'Sin sesión'}{place(r) ? ` · ${place(r)}` : ''}{r.source ? ` · ${r.source}` : ''}</small>
                 </summary>
                 {r.url && <p className="muted">{r.url}</p>}
                 {r.stack && <pre style={{ whiteSpace: 'pre-wrap', fontSize: '.75rem', margin: 0 }}>{r.stack}</pre>}
