@@ -35,11 +35,14 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
 .exchange-page .btn-primary { min-height: 52px; border-radius: 14px; font-weight: 800; }
 .caja-page.stack-lg { gap: .7rem; }
 /* Resumen de Caja: efectivo esperado en bloque destacado, filas compactas con color */
-.caja-hero { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; background: var(--summary-bg); border: 1px solid var(--gold-line); border-radius: 16px; padding: .7rem .9rem; }
+/* Franja suave de Efectivo esperado: tinte fiusha suave con borde dorado sutil. */
+.caja-hero { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; background: var(--accent-soft, var(--tonal)); border: 1px solid var(--gold-line); border-radius: 16px; padding: .6rem .85rem; }
+/* Tarjeta "Caja abierta": espaciado más apretado. */
+.caja-open { padding: .7rem .85rem; }
 .caja-hero span { font-weight: 700; color: var(--muted); font-size: .9rem; }
 .caja-hero strong { font-size: 1.5rem; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .caja-sum { display: flex; flex-direction: column; }
-.caja-sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.caja-sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .2rem 0; border-bottom: 1px solid var(--line); }
 .caja-sum-row:last-child { border-bottom: 0; }
 .caja-sum-row strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .caja-sum-in strong { color: #2E7D5B; }
@@ -48,7 +51,7 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
 .caja-sum-sub strong { font-size: .9rem; color: var(--muted); font-weight: 700; }
 .caja-sum-total { font-weight: 700; }
 .caja-sum-total strong { color: var(--accent); }
-.caja-diff.ok { color: #2E7D5B; } .caja-diff.bad { color: #C0392B; }
+.caja-diff.ok { color: #2E7D5B; } .caja-diff.warn { color: var(--warn); } .caja-diff.bad { color: #C0392B; }
 /* Cambios: número de paso en círculo fiusha y diferencia a pagar destacada */
 .step-n { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: .85rem; font-weight: 800; margin-right: .45rem; vertical-align: 2px; }
 .due-amount { color: var(--accent); font-size: 1.25rem; }

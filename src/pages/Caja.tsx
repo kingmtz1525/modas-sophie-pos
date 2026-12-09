@@ -39,6 +39,12 @@ export default function Caja() {
   const [note, setNote] = useState('')
   const [counted, setCounted] = useState('')
   const [busy, setBusy] = useState(false)
+  // Diferencia en vivo al cerrar: solo se puede calcular si el servidor
+  // devolvió el esperado (AUD-39: a quien no es dueño no se lo devuelve).
+  const countedNum = Number(counted)
+  const liveDiff = counted !== '' && Number.isFinite(countedNum) && summary?.expected != null
+    ? countedNum - summary.expected
+    : null
   // Claves de idempotencia: un reintento con los mismos datos nunca duplica la operación
   const openKey = useRef(crypto.randomUUID())
   const moveKey = useRef(crypto.randomUUID())
@@ -164,7 +170,7 @@ export default function Caja() {
         </form>
       ) : (
         <>
-          <div className="card">
+          <div className="card caja-open">
             <h2>Caja abierta</h2>
             <p className="muted">Desde {dateTime(session.opened_at)} · Fondo inicial {money(session.opening_amount)}</p>
             {summary && isOwner && <div className="caja-hero"><span>Efectivo esperado</span><strong>{money(summary.expected)}</strong></div>}
@@ -178,6 +184,11 @@ export default function Caja() {
               ))}
             </div>
             <input inputMode="decimal" required placeholder="Importe" value={amount} onChange={(e) => { setAmount(e.target.value.replace(/[^0-9.]/g, '')); moveKey.current = crypto.randomUUID() }} />
+            <div className="quick-chips">
+              {[50, 100, 200, 500].map((v) => (
+                <button key={v} type="button" className={amount === String(v) ? 'quick-chip on' : 'quick-chip'} onClick={() => { setAmount(String(v)); moveKey.current = crypto.randomUUID() }}>${v}</button>
+              ))}
+            </div>
             <Field label="Concepto"><input maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); moveKey.current = crypto.randomUUID() }} /></Field>
             <Button type="submit" busy={busy} disabled={!amount || !navigator.onLine}>Registrar</Button>
           </form>
@@ -208,6 +219,11 @@ export default function Caja() {
             <h2>Cerrar caja</h2>
             <p className="muted">Cuenta el efectivo que hay en la caja y escríbelo. {isOwner ? '' : 'El sistema mostrará la diferencia al cerrar.'}</p>
             <Field label="Efectivo contado"><input inputMode="decimal" required value={counted} onChange={(e) => setCounted(e.target.value.replace(/[^0-9.]/g, ''))} /></Field>
+            {liveDiff != null && (
+              <p className={liveDiff === 0 ? 'big caja-diff ok' : liveDiff > 0 ? 'big caja-diff warn' : 'big caja-diff bad'}>
+                {liveDiff === 0 ? 'Cuadra' : liveDiff > 0 ? `Sobrante ${money(liveDiff)}` : `Faltante ${money(-liveDiff)}`}
+              </p>
+            )}
             <Button type="submit" busy={busy} disabled={counted === '' || !navigator.onLine}>Cerrar caja</Button>
           </form>
         </>
