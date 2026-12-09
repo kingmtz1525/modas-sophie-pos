@@ -686,35 +686,42 @@ button.inv-row:active { transform: scale(.995); }
    de alto): arriba, en blanco, la marca en dorado y el nombre del modelo en
    negro y en grande; abajo, una banda del color del negocio con el precio en
    blanco y gigante y el logo en una pastilla blanca en la esquina. */
-.price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 6mm; width: 100%; max-width: 216mm; margin: 0 auto; padding: 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
-.pc-slot { position: relative; min-height: 0; }
-.pc-card { border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; display: flex; flex-direction: column; height: 100%; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 6mm; width: 100%; max-width: 216mm; min-width: 0; margin: 0 auto; padding: 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
+.pc-slot { position: relative; min-width: 0; min-height: 0; }
+.pc-card { border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; display: flex; flex-direction: column; height: 100%; min-width: 0; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 /* Zona blanca superior: marca del negocio en dorado y nombre del modelo en
    negro, en grande, centrados. */
-.pc-top { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3mm; padding: 6mm 10mm; }
+.pc-top { flex: 1 1 auto; min-height: 0; min-width: 0; width: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3mm; padding: 6mm 10mm; }
 .pc-brand { font-family: 'Fraunces', Georgia, serif; font-size: 20pt; font-weight: 600; letter-spacing: .18em; color: var(--gold); text-transform: uppercase; text-align: center; line-height: 1.2; }
 .pc-name { font-weight: 800; font-size: 38pt; line-height: 1.15; text-align: center; color: var(--ink); overflow-wrap: break-word; }
 /* Banda inferior del color del negocio, de borde a borde por dentro del marco
-   y con línea dorada fina arriba: el precio en blanco y gigante va centrado
-   en el hueco que deja el distintivo, así nunca se tapan. */
-.pc-band { flex: 0 0 auto; width: 100%; background: var(--pc-accent, var(--accent)); border-top: 2px solid var(--gold); display: flex; align-items: center; gap: 3mm; padding: 5mm; }
+   y con línea dorada fina arriba: el precio va centrado en TODO el ancho de
+   la banda. El distintivo es absoluto (fuera del flujo), así no le quita
+   espacio ni lo descentra. */
+.pc-band { position: relative; flex: 0 0 auto; width: 100%; min-width: 0; background: var(--pc-accent, var(--accent)); border-top: 2px solid var(--gold); display: flex; align-items: center; gap: 3mm; padding: 5mm; }
 .pc-price { flex: 1 1 auto; min-width: 0; text-align: center; color: #fff; font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* El rango ("$180.00 – $250.00") es más ancho que un precio único: a 50pt cabe
-   en una línea dentro de la banda (medido con Inter ExtraBold: 471 de 550 pt);
-   con el distintivo en la banda baja a 42pt (396 de ~412 pt) para seguir
-   cabiendo. Si un rango extremo no cupiera, se parte en dos líneas por el
-   guión en vez de cortarse. */
+/* El rango ("$180.00 – $250.00") es más ancho que un precio único: a 50pt mide
+   471 pt y su borde derecho llegaría a 511 pt, rozando el sello (que empieza
+   a 480 pt); a 42pt mide 396 pt y su borde queda a 473 pt, libre del sello.
+   Si un rango extremo no cupiera, se parte en dos líneas por el guión en vez
+   de cortarse. */
 .pc-price-range { font-size: 50pt; white-space: normal; }
 .pc-band-logo .pc-price-range { font-size: 42pt; }
-/* Distintivo blanco con el logo del negocio, en la esquina inferior derecha de
-   la banda: el logo de Modas Sophie mide 800×521, así que a 30 mm de ancho
-   cabe bien dentro de la banda. */
-.pc-badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 2mm 3mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
-.pc-badge img { display: block; width: 30mm; height: auto; max-height: 24mm; object-fit: contain; }
+/* Sello blanco con el logo del negocio, absoluto en la esquina inferior
+   derecha de la banda y centrado verticalmente en ella: al estar fuera del
+   flujo, el precio queda centrado en todo el ancho de la banda. En papel el
+   logo mide 16 mm (el de Modas Sophie es 800×521). */
+.pc-badge { position: absolute; right: 5mm; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 1.5mm 2mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
+.pc-badge img { display: block; width: 16mm; height: auto; max-height: 14mm; object-fit: contain; }
 .pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
 /* En el teléfono la vista previa es más angosta que la hoja: se achica la
    tipografía para que el precio no se desborde (en papel sale a tamaño real).
-   El rango se achica a la mitad del precio único para que quepa en una línea. */
+   El rango se achica a la mitad del precio único para que quepa en una línea.
+   El precio de 40pt se queda: medido en la captura de Cesar, "$250.00" ocupa
+   ~170 px en un ancho útil de banda de ~220 px (viewport 360), así que cabe
+   centrado con ~25 px libres por lado. Por eso el sello en teléfono es de
+   solo 6 mm: un sello de 12-14 mm (45-53 px más su separación) taparía la
+   última cifra del precio; con 6 mm queda libre por ~6 px. */
 @media (max-width: 560px) {
   .pc-top { gap: 2mm; padding: 4mm 8px; }
   .pc-brand { font-size: 14pt; }
@@ -722,7 +729,8 @@ button.inv-row:active { transform: scale(.995); }
   .pc-band { padding: 3mm 5mm; }
   .pc-price { font-size: 40pt; }
   .pc-price-range, .pc-band-logo .pc-price-range { font-size: 20pt; }
-  .pc-badge img { width: 22mm; }
+  .pc-badge { padding: 1mm; right: 2mm; }
+  .pc-badge img { width: 6mm; }
 }
 
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
