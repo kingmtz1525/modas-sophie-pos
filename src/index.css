@@ -175,7 +175,7 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .side-foot { display: flex; flex-direction: column; gap: .15rem; border-top: 1px solid var(--line); padding-top: .5rem; }
 .scrim { position: fixed; inset: 0; background: rgba(35, 31, 32, .4); z-index: 20; animation: fade .15s; touch-action: none; overscroll-behavior: contain; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.appbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: .75rem; min-height: 60px; padding: calc(env(safe-area-inset-top) + .55rem) .9rem .55rem; background: var(--bg); color: var(--ink); }
+.appbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: .95rem; min-height: 60px; padding: calc(env(safe-area-inset-top) + .55rem) 1rem .55rem; background: var(--bg); color: var(--ink); }
 .appbar .icon-btn { color: var(--ink); flex-shrink: 0; } .appbar .icon-btn:active { background: rgba(0, 0, 0, .08); }
 .appbar-title { flex: 1 1 auto; min-width: 0; font-size: 1.1rem; font-weight: 750; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: .25rem; }
 .appbar-logo { height: 36px; width: auto; max-width: 100%; object-fit: contain; vertical-align: middle; }
@@ -456,15 +456,19 @@ button.inv-row:active { transform: scale(.995); }
 .danger-link { color: var(--err); }
 
 /* Catálogo boutique en el POS: buscador, cápsulas por categoría y cuadrícula de prendas */
-.pos-brand { display: flex; justify-content: center; padding: .1rem 0 .2rem; }
+.pos-brand { display: flex; justify-content: center; padding: .55rem 0 .45rem; }
 .pos-logo { height: 44px; width: auto; max-width: 180px; object-fit: contain; }
 /* Categorías en Venta: solo aparecen al buscar, con su conteo */
 .pos-cats { align-items: center; }
 .pos-cats-label { font-size: .78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
-.pos-catalog .search { border-radius: 16px; }
+.pos-catalog .search { border-radius: 16px; background: #FFFEFB; }
 /* El buscador y Venta rápida siempre van en una sola fila, sin saltar de línea en el celular */
 .row-search { flex-wrap: nowrap; }
 .row-search > .search { flex: 1 1 0; min-width: 0; }
+/* Venta rápida con más definición: borde frambuesa entero sobre el tinte suave */
+.row-search .btn-ghost { border-color: var(--accent); }
+/* Línea de ayuda breve y discreta bajo el buscador */
+.pos-tip { font-size: .82rem; }
 .cat-chips { display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chip { flex-shrink: 0; min-height: 44px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 700; font-size: .9rem; cursor: pointer; white-space: nowrap; }
@@ -581,14 +585,16 @@ button.inv-row:active { transform: scale(.995); }
 .fee-toggle { display: flex; align-items: center; gap: .55rem; font-weight: 700; cursor: pointer; }
 .fee-toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex-shrink: 0; }
 /* Carrito de venta: encabezado con contador, tarjetas por prenda y resumen fijo abajo */
+/* Tarjeta principal de venta: marfil con filete dorado muy sutil */
+.pos-cart { background: #FFFEFB; border: 1px solid var(--gold-line); }
 .cart-head h2 { display: flex; align-items: center; gap: .5rem; margin: 0; }
 .cart-count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 800; display: grid; place-items: center; }
 /* Carritos múltiples: pestañas para cambiar de cliente sin perder su venta.
    La barra abarca las dos columnas de Venta para que se vea también al buscar. */
 .cart-tabs { grid-column: 1 / -1; display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cart-tabs::-webkit-scrollbar { display: none; }
-.cart-tab { flex-shrink: 0; display: flex; align-items: center; min-height: 48px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
-.cart-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); }
+.cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .2rem; padding-right: .3rem; min-height: 48px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+.cart-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
 .cart-tab-main { display: flex; flex-direction: column; align-items: flex-start; min-height: 46px; padding: .3rem .2rem .3rem .9rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .cart-tab-main strong { font-size: .92rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
 .cart-tab-main small { font-size: .78rem; color: var(--muted); line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -596,10 +602,16 @@ button.inv-row:active { transform: scale(.995); }
 .cart-tab-rename, .cart-tab-x { flex-shrink: 0; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }
 .cart-tab-rename:active, .cart-tab-x:active { background: var(--tonal); }
 .cart-tab-x { font-size: 1.15rem; }
-.cart-tab-add { padding: 0 1rem; font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; color: var(--accent); border-style: dashed; }
+.cart-tab-add { padding: 0 1rem; font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; color: var(--accent); background: #FFFEFB; }
 .cart-actions { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
-.cart-action { min-height: 44px; padding: 0 .8rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .85rem; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.cart-action { min-height: 44px; padding: 0 .8rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .85rem; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
 .cart-action.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); color: var(--accent); }
+/* Accesos rápidos en Venta: solo con el carrito vacío y sin búsqueda; se
+   ocultan en cuanto hay artículos o se escribe algo. Chips fantasma. */
+.pos-quick { display: flex; flex-direction: column; gap: .5rem; padding: .15rem 0 .1rem; }
+.pos-quick-title { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.pos-quick-chips { display: flex; gap: .45rem; flex-wrap: wrap; }
+.pos-quick-chip { display: inline-flex; align-items: center; gap: .4rem; background: #FFFEFB; text-decoration: none; }
 .cart-line { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: .6rem .7rem; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: .7rem; min-width: 0; }
 .cart-line .mini { grid-column: 1 / -1; }
 .cart-photo { width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, var(--photo-a, var(--tonal)), var(--photo-b)); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }

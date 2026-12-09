@@ -22,7 +22,10 @@ interface ProdGroup {
 }
 
 export default function Pos() {
-  const { profile, branch, business, canDiscount } = useAuth()
+  const { profile, branch, business, canDiscount, isOwner } = useAuth()
+  // "Ver productos" es para vender: el dueño abre Inventario en modo venta
+  // (la vista del cajero, con Agregar), igual que en Inicio.
+  const sellLink = isOwner ? '/inventario?modo=venta' : '/inventario'
   useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const data = usePosData()
   const { err, ok, confirm } = useUi()
@@ -338,7 +341,17 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted">Escribe para buscar. Tip: SKU + Enter agrega directo.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted pos-tip">Tip: SKU + Enter agrega directo.</p>}
+        {cart.lines.length === 0 && q.trim() === '' && data.rows.length > 0 && (
+          <div className="pos-quick">
+            <span className="pos-quick-title">Accesos rápidos</span>
+            <div className="pos-quick-chips">
+              <Link className="quick-chip pos-quick-chip" to={sellLink}><Icon name="tag" size={16} /> Ver productos</Link>
+              <button type="button" className="quick-chip pos-quick-chip" onClick={() => setQuick(true)}><Icon name="cash" size={16} /> Venta rápida</button>
+              <Link className="quick-chip pos-quick-chip" to="/ventas"><Icon name="receipt" size={16} /> Ver ventas</Link>
+            </div>
+          </div>
+        )}
         {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
         <div className="prod-list">
           {shownGroups.map((g) => (
@@ -366,10 +379,10 @@ export default function Pos() {
           <div className="cart-actions">
             {canDiscount && (
               <button type="button" className={showDisc || cart.discount > 0 ? 'cart-action on' : 'cart-action'} onClick={() => setShowDisc(!showDisc)}>
-                Descuento{cart.discount > 0 ? ` −${money(cart.discount)}` : ''}
+                <Icon name="tag" size={15} /> Descuento{cart.discount > 0 ? ` −${money(cart.discount)}` : ''}
               </button>
             )}
-            {business?.allow_exchanges && <Link className="cart-action" to="/cambios">Cambios</Link>}
+            {business?.allow_exchanges && <Link className="cart-action" to="/cambios"><Icon name="swap" size={15} /> Cambios</Link>}
             {cart.lines.length > 0 && <button type="button" className="link" onClick={() => void clearCart()}>Vaciar</button>}
           </div>
         </div>
