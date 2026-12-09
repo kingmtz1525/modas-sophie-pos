@@ -687,9 +687,14 @@ button.inv-row:active { transform: scale(.995); }
    precio, los dos en grande, centrados para llenar bien la cartulina. */
 .price-sheet { display: grid; grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; gap: 6mm; width: 100%; max-width: 216mm; margin: 0 auto; padding: 10mm; background: #fff; border-radius: 8px; box-shadow: var(--shadow); aspect-ratio: 216 / 279; }
 .pc-slot { position: relative; min-height: 0; }
-.pc-card { border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; padding: 8mm 10mm; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5mm; height: 100%; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-.pc-name { font-weight: 800; font-size: 38pt; line-height: 1.15; text-align: center; overflow-wrap: break-word; }
-.pc-price { text-align: center; color: var(--pc-accent, var(--accent)); font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-card { position: relative; border: 3px solid var(--pc-accent, var(--accent)); border-radius: 16px; padding: 8mm 10mm; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 5mm; height: 100%; background: #fff; overflow: hidden; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+/* Logo de fondo difuminado: centrado y en grande detrás de los textos (el logo
+   de Modas Sophie mide 800×521, casi la proporción de la cartulina, así que con
+   el 85% del ancho la llena sin deformarse; si fuera más alto, el límite del
+   95% del alto lo contiene y el overflow de la tarjeta recorta los bordes). */
+.pc-watermark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 85%; height: auto; max-height: 95%; object-fit: contain; opacity: .10; pointer-events: none; z-index: 0; }
+.pc-name { position: relative; z-index: 1; font-weight: 800; font-size: 38pt; line-height: 1.15; text-align: center; overflow-wrap: break-word; }
+.pc-price { position: relative; z-index: 1; text-align: center; color: var(--pc-accent, var(--accent)); font-weight: 800; font-size: 62pt; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* El rango ("$180.00 – $250.00") es más ancho que un precio único: a 50pt cabe
    en una línea dentro de los 196 mm (medido con Inter ExtraBold: 471 de 499 pt);
    el precio único queda a 62pt. Si un rango extremo no cupiera, se parte en

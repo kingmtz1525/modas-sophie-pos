@@ -2,19 +2,21 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
-import { readableAccent } from '../lib/theme'
+import { businessLogo, readableAccent, useLogos } from '../lib/theme'
 import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
 import { Button, Field, Icon } from '../ui/ui'
 
-/** Una cartulina tal como se imprime: solo el nombre del modelo y el precio, los dos en grande.
+/** Una cartulina tal como se imprime: solo el nombre del modelo y el precio, los dos en grande,
+ *  con el logo del negocio de fondo, difuminado, como marca de agua.
  *  Cuando las variantes difieren, el precio es un rango y lleva letra un poco más chica para que quepa en una línea. */
-function PriceCard({ card, accent, onRemove }: {
-  card: PriceCardData; accent: string; onRemove?: () => void
+function PriceCard({ card, accent, logo, onRemove }: {
+  card: PriceCardData; accent: string; logo: string | undefined; onRemove?: () => void
 }) {
   const isRange = card.minPrice !== card.maxPrice
   return (
     <div className="pc-slot">
       <article className="pc-card" style={{ '--pc-accent': accent } as CSSProperties}>
+        {logo && <img className="pc-watermark" src={logo} alt="" aria-hidden="true" />}
         <div className="pc-name">{card.name}</div>
         <div className={isRange ? 'pc-price pc-price-range' : 'pc-price'}>{cardPriceLabel(card)}</div>
       </article>
@@ -33,7 +35,9 @@ function PriceCard({ card, accent, onRemove }: {
  *  Una sola cartulina por modelo: solo el nombre del modelo y el precio en grande. */
 export default function PriceCards() {
   const { business } = useAuth()
+  useLogos() // el logo del negocio para la marca de agua de cada cartulina
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
+  const logo = businessLogo(business)
   const { loading, error, offline, rows, reload } = usePosData()
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -144,7 +148,7 @@ export default function PriceCards() {
       {pages.map((page, i) => (
         <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
           {page.map((c) => (
-            <PriceCard key={c.id} card={c} accent={accent}
+            <PriceCard key={c.id} card={c} accent={accent} logo={logo}
               onRemove={c.manual ? () => setManuals((prev) => prev.filter((m) => m.id !== c.id)) : undefined} />
           ))}
         </div>
