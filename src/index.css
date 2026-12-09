@@ -453,6 +453,7 @@ button.inv-row:active { transform: scale(.995); }
 .stepper.sm button { width: 32px; height: 32px; font-size: 1.1rem; }
 .stepper .var-qty { min-width: 24px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .modal-foot.variants-foot { box-shadow: 0 -8px 18px rgba(12, 27, 42, .12); }
+.modal-foot.variant-foot { box-shadow: 0 -8px 18px rgba(12, 27, 42, .12); }
 /* Modal de Producto (Catálogo): más aire entre secciones, campos y botones más chicos,
    Guardar fijo abajo sin el botón gigante */
 .product-modal { gap: 1.1rem; }

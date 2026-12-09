@@ -634,15 +634,15 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
           onDone={currentId ? addVariants : () => setVariantsOpen(false)} onClose={() => setVariantsOpen(false)} />
       )}
       {variantId && currentId && (
-        <VariantModal productId={currentId} businessId={businessId} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
+        <VariantModal productId={currentId} businessId={businessId} productName={name || product?.name || ''} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
       )}
       {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={reload} />}
     </Modal>
   )
 }
 
-function VariantModal({ productId, businessId, variant, cost, onClose, reload }: {
-  productId: string; businessId: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
+function VariantModal({ productId, businessId, productName, variant, cost, onClose, reload }: {
+  productId: string; businessId: string; productName: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
 }) {
   const { profile, isOwner } = useAuth()
   const { err, ok, confirm } = useUi()
@@ -654,6 +654,14 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
   const [min, setMin] = useState(variant ? String(variant.min_stock) : '0')
   const [active, setActive] = useState(variant?.is_active ?? true)
   const [busy, setBusy] = useState(false)
+  // Ganancia y margen en vivo bajo Precio/Costo (solo si ambos son válidos y el precio > 0).
+  const priceNum = parseMoney(price)
+  const costNum = parseMoney(costStr)
+  const showProfit = !Number.isNaN(priceNum) && !Number.isNaN(costNum) && priceNum > 0
+  const gainNum = priceNum - costNum
+  const marginPct = showProfit ? Math.round((gainNum / priceNum) * 100) : 0
+  // Rellena el campo con el SKU automático según talla y color actuales (el guardado sigue validando igual).
+  const regenSku = () => setSku(autoSku(productName, size.trim(), color.trim()))
 
   const save = async () => {
     const p = parseMoney(price)
@@ -707,28 +715,58 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
   }
 
   return (
-    <Modal title="Editar variante" onClose={onClose}>
+    <Modal title="Editar variante" onClose={onClose} headerAction={(
+      <span className="head-switch">
+        <span className="head-switch-label">{active ? 'Activa' : 'Inactiva'}</span>
+        <button type="button" role="switch" aria-checked={active} aria-label="Variante activa" className={active ? 'switch on' : 'switch'} onClick={() => setActive(!active)}>
+          <span className="switch-knob" />
+        </button>
+      </span>
+    )}>
       <div className="stack">
-        <Field label="SKU / código de barras" hint="Único en este negocio.">
-          <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} />
-        </Field>
         <div className="row row-2">
-          <Field label="Talla (opcional)"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} /></Field>
-          <Field label="Color (opcional)"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
+          <Field label="Talla (opcional)">
+            <input maxLength={30} placeholder="Ej. M" value={size} onChange={(e) => setSize(e.target.value)} />
+            <div className="cat-chips">
+              {['XS', 'S', 'M', 'L', 'XL', 'Unitalla'].map((s) => (
+                <button key={s} type="button" className="cat-chip sm" onClick={() => setSize(s)}>{s}</button>
+              ))}
+            </div>
+          </Field>
+          <Field label="Color (opcional)">
+            <div className="input-icon">
+              <span className="var-dot" style={{ background: colorHex(color) ?? '#8A8F98' }} aria-hidden="true" />
+              <input maxLength={40} placeholder="Ej. Rojo" value={color} onChange={(e) => setColor(e.target.value)} />
+            </div>
+            <div className="cat-chips">
+              {COLOR_OPTIONS.map((c) => (
+                <button key={c.name} type="button" className="cat-chip sm" onClick={() => setColor(c.name)}>
+                  <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                </button>
+              ))}
+            </div>
+          </Field>
         </div>
         <div className="row row-2">
-          <Field label="Precio de venta"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-          <Field label="Costo" hint="Solo lo ve el dueño"><input inputMode="decimal" value={costStr} onChange={(e) => setCostStr(e.target.value)} /></Field>
+          <Field label="Precio de venta"><input inputMode="decimal" placeholder="$0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+          <Field label="Costo"><input inputMode="decimal" placeholder="$0.00" value={costStr} onChange={(e) => setCostStr(e.target.value)} /></Field>
         </div>
+        {showProfit && (
+          <p className="profit-line">Ganancia: <strong style={{ color: gainNum >= 0 ? 'var(--accent)' : 'var(--err)' }}>{gainNum >= 0 ? `+${money(gainNum)}` : `-${money(Math.abs(gainNum))}`}</strong> ({marginPct}%)</p>
+        )}
         <div className="row row-2">
-          <Field label="Existencia mínima"><input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-          <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Variante activa</label>
+          <Field label="Existencia mínima"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+          <Field label="SKU / código de barras">
+            <div className="row">
+              <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} />
+              <button type="button" className="icon-btn" aria-label="Regenerar SKU automático" onClick={regenSku}><Icon name="refresh" size={18} /></button>
+            </div>
+          </Field>
         </div>
-        <p className="muted">Cambiar precio o costo no altera ventas ya hechas.</p>
       </div>
-      <div className="modal-foot">
+      <div className="modal-foot variant-foot">
         <Button onClick={save} busy={busy}>Guardar variante</Button>
-        {isOwner && variant?.id && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteVariant()}>Eliminar variante</button>}
+        {isOwner && variant?.id && <button type="button" className="link danger-link product-del" onClick={() => void deleteVariant()}><Icon name="trash" size={15} /> Eliminar variante</button>}
       </div>
     </Modal>
   )
