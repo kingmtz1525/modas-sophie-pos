@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
@@ -47,6 +47,7 @@ export default function PriceCards() {
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
   const logo = businessLogo(business)
   const { loading, error, offline, rows, reload } = usePosData()
+  const [tab, setTab] = useState<'catalog' | 'manual'>('catalog')
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [manuals, setManuals] = useState<PriceCardData[]>([])
@@ -54,6 +55,7 @@ export default function PriceCards() {
   const [mPrice, setMPrice] = useState('')
   const [mCode, setMCode] = useState('')
   const [mError, setMError] = useState<string | null>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
 
   const filtered = useMemo(() => filterVariantRows(rows, q), [rows, q])
   const groups = useMemo(() => groupVariantRows(filtered), [filtered])
@@ -85,82 +87,116 @@ export default function PriceCards() {
     setMName(''); setMPrice(''); setMCode(''); setMError(null)
   }
 
+  const countLabel = (perSheet: boolean) => {
+    const base = cards.length === 1
+      ? `1 cartulina · 1 hoja carta`
+      : `${cards.length} cartulinas · ${pages.length} ${pages.length === 1 ? 'hoja' : 'hojas'} carta`
+    return perSheet ? `${base} (2 por hoja)` : base
+  }
+  const removeManual = (id: string) => setManuals((prev) => prev.filter((m) => m.id !== id))
+
   return (
-    <div className="stack-lg">
+    <div className="stack-lg pc-page">
       {/* El tamaño de página solo aplica mientras esta pantalla está abierta:
           así no se toca la impresión del ticket, que usa sus propios márgenes. */}
       <style>{'@page { size: letter; margin: 0; }'}</style>
-      <div className="row between no-print">
-        <h1>Cartulinas de precios</h1>
-        <Button disabled={cards.length === 0} onClick={() => window.print()}>Imprimir</Button>
+      <h1 className="no-print">Cartulinas</h1>
+
+      <div className="tabs seg no-print" role="tablist" aria-label="Origen de las cartulinas">
+        <button type="button" role="tab" aria-selected={tab === 'catalog'} className={tab === 'catalog' ? 'tab on' : 'tab'} onClick={() => setTab('catalog')}>Del catálogo</button>
+        <button type="button" role="tab" aria-selected={tab === 'manual'} className={tab === 'manual' ? 'tab on' : 'tab'} onClick={() => setTab('manual')}>+ Tarjeta manual</button>
       </div>
 
-      <div className="card no-print">
-        <h2>Elige los modelos</h2>
-        <p className="muted">El precio sale de tu catálogo. Una cartulina por modelo: solo el nombre y el precio en grande. Al imprimir, cada hoja tamaño carta trae 2 cartulinas grandes: una arriba y otra abajo.</p>
-        <input className="search" placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
-        <div className="row">
-          <Button variant="ghost" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</Button>
-          <Button variant="ghost" disabled={selected.size === 0} onClick={clearSelection}>Quitar todas</Button>
-          <span className="muted">{cards.length === 1 ? '1 cartulina · 1 hoja' : `${cards.length} cartulinas · ${pages.length} ${pages.length === 1 ? 'hoja' : 'hojas'}`}</span>
+      {tab === 'catalog' ? (
+        <div className="card no-print">
+          <p className="muted pc-count">{countLabel(true)}</p>
+          <div className="pc-tools">
+            <div className="input-icon">
+              <Icon name="search" size={20} />
+              <input placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
+              {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</button>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={selected.size === 0} onClick={clearSelection}>Quitar todas</button>
+          </div>
+          {loading ? <p className="muted">Cargando catálogo…</p> : error ? (
+            <div className="stack">
+              <div className="alert alert-err">{error}</div>
+              <div><Button variant="ghost" onClick={() => void reload()}>Reintentar</Button></div>
+            </div>
+          ) : groups.length === 0 ? (
+            <p className="muted">{rows.length === 0 ? 'Todavía no hay productos activos en este negocio.' : 'Sin resultados para esta búsqueda.'}</p>
+          ) : (
+            <div className="stack">
+              {offline && <p className="muted">Sin conexión: se muestran los datos guardados en este teléfono.</p>}
+              {groups.map((g) => (
+                <label key={g.productId} className={selected.has(g.productId) ? 'check pc-row on' : 'check pc-row'}>
+                  <input type="checkbox" checked={selected.has(g.productId)} onChange={() => toggleProduct(g.productId)} />
+                  <span className="grow">
+                    <strong>{g.productName}</strong>
+                    {g.variants.length > 1 && <small className="muted"> · {g.variants.length} variantes</small>}
+                  </span>
+                  <strong className="pc-row-price">{cardPriceLabel(productToCard(g))}</strong>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
-        {loading ? <p className="muted">Cargando catálogo…</p> : error ? (
-          <div className="stack">
-            <div className="alert alert-err">{error}</div>
-            <div><Button variant="ghost" onClick={() => void reload()}>Reintentar</Button></div>
-          </div>
-        ) : groups.length === 0 ? (
-          <p className="muted">{rows.length === 0 ? 'Todavía no hay productos activos en este negocio.' : 'Sin resultados para esta búsqueda.'}</p>
-        ) : (
-          <div className="stack">
-            {offline && <p className="muted">Sin conexión: se muestran los datos guardados en este teléfono.</p>}
-            {groups.map((g) => (
-              <label key={g.productId} className="check">
-                <input type="checkbox" checked={selected.has(g.productId)} onChange={() => toggleProduct(g.productId)} />
-                <span className="grow">
-                  <strong>{g.productName}</strong>
-                  {g.variants.length > 1 && <small className="muted"> · {g.variants.length} variantes</small>}
-                </span>
-                <strong>{cardPriceLabel(productToCard(g))}</strong>
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="card no-print">
-        <h2>Agregar tarjeta manual</h2>
-        <p className="muted">Para un modelo que no está en el catálogo.</p>
-        <div className="row">
+      ) : (
+        <div className="card no-print">
+          <p className="muted">Para un modelo que no está en el catálogo.</p>
           <Field label="Nombre del modelo">
             <input value={mName} onChange={(e) => setMName(e.target.value)} placeholder="Ej. Vestido floreado" maxLength={60} />
           </Field>
-          <Field label="Precio">
-            <input inputMode="decimal" value={mPrice} onChange={(e) => setMPrice(e.target.value)} placeholder="Ej. 250" />
-          </Field>
-          <Field label="Código (opcional)">
-            <input value={mCode} onChange={(e) => setMCode(e.target.value)} placeholder="Ej. VEST-001" maxLength={40} />
-          </Field>
+          <div className="row row-2">
+            <Field label="Precio">
+              <input inputMode="decimal" value={mPrice} onChange={(e) => setMPrice(e.target.value)} placeholder="Ej. 250" />
+            </Field>
+            <Field label="Código (opcional)">
+              <input value={mCode} onChange={(e) => setMCode(e.target.value)} placeholder="Ej. VEST-001" maxLength={40} />
+            </Field>
+          </div>
+          {mError && <div className="alert alert-err">{mError}</div>}
+          <Button onClick={addManual}>+ Agregar a la lista</Button>
+          {manuals.length > 0 && (
+            <div className="stack">
+              {manuals.map((m) => (
+                <div key={m.id} className="pc-manual-row">
+                  <span className="grow"><strong>{m.name}</strong></span>
+                  <strong className="pc-row-price">{cardPriceLabel(m)}</strong>
+                  <button type="button" className="icon-btn" aria-label={`Quitar ${m.name}`} onClick={() => removeManual(m.id)}><Icon name="x" size={18} /></button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        {mError && <div className="alert alert-err">{mError}</div>}
-        <div><Button variant="ghost" onClick={addManual}>Agregar cartulina</Button></div>
+      )}
+
+      <div ref={previewRef}>
+        {cards.length > 0 ? (
+          <div className="stack no-print">
+            <p className="muted">Vista previa: así salen las hojas, con 2 cartulinas por hoja. Al imprimir solo se ven las cartulinas, sin los botones ni esta lista.</p>
+          </div>
+        ) : (
+          <p className="muted no-print">Selecciona al menos un modelo, o agrega una tarjeta manual, para ver las cartulinas.</p>
+        )}
+        {pages.map((page, i) => (
+          <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
+            {page.map((c) => (
+              <PriceCard key={c.id} card={c} accent={accent} logo={logo} businessName={business?.name ?? ''}
+                onRemove={c.manual ? () => removeManual(c.id) : undefined} />
+            ))}
+          </div>
+        ))}
       </div>
 
-      {cards.length > 0 ? (
-        <div className="stack no-print">
-          <p className="muted">Vista previa: así salen las hojas, con 2 cartulinas por hoja. Al imprimir solo se ven las cartulinas, sin los botones ni esta lista.</p>
+      <div className="pc-footer no-print">
+        <span className="pc-footer-summary">{countLabel(false)}</span>
+        <div className="pc-footer-actions">
+          <Button variant="ghost" disabled={cards.length === 0} onClick={() => previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Vista previa</Button>
+          <Button disabled={cards.length === 0} onClick={() => window.print()}>Imprimir</Button>
         </div>
-      ) : (
-        <p className="muted no-print">Selecciona al menos un modelo, o agrega una tarjeta manual, para ver las cartulinas.</p>
-      )}
-      {pages.map((page, i) => (
-        <div key={i} className="price-sheet" style={{ '--pc-page': i } as CSSProperties}>
-          {page.map((c) => (
-            <PriceCard key={c.id} card={c} accent={accent} logo={logo} businessName={business?.name ?? ''}
-              onRemove={c.manual ? () => setManuals((prev) => prev.filter((m) => m.id !== c.id)) : undefined} />
-          ))}
-        </div>
-      ))}
+      </div>
     </div>
   )
 }

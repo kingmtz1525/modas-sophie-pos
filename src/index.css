@@ -100,6 +100,10 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
   .stack-lg > .row.between > .row { justify-content: flex-start; }
   .stack-lg > .row.between > .btn, .stack-lg > .row.between > input[type="date"] { align-self: flex-start; }
 }
+/* Compras: pestañas y botón principal en una sola fila, también en celular
+   (sin esto, la media query de arriba apila la fila en móvil) */
+.stack-lg > .row.between.tabs-bar { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+.tabs-bar .tabs { flex: 1 1 auto; min-width: 0; }
 
 /* Botones: el texto puede partirse en dos líneas en vez de recortarse fuera de la pantalla */
 .btn { min-height: 44px; padding: .55rem 1.1rem; border-radius: 999px; border: 0; font-size: .98rem; font-weight: 700; letter-spacing: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; text-decoration: none; transition: transform .08s, box-shadow .15s, background .15s, filter .15s; white-space: normal; text-align: center; line-height: 1.3; max-width: 100%; }
@@ -127,9 +131,14 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
 .row > .field { flex: 1 1 150px; min-width: 150px; width: auto; }
 .field small { font-weight: 500; color: var(--muted); }
 .field .row input { flex: 1 1 auto; min-width: 0; }
-input, select { min-height: 44px; padding: 0 .8rem; border: 1px solid #DCD2C6; border-radius: 10px; font-size: .98rem; font-weight: 500; background: #fff; color: var(--ink); width: 100%; transition: border-color .15s, box-shadow .15s; caret-color: var(--accent); }
+input, select, textarea { min-height: 44px; padding: 0 .8rem; border: 1px solid #DCD2C6; border-radius: 10px; font-size: .98rem; font-weight: 500; background: #fff; color: var(--ink); width: 100%; transition: border-color .15s, box-shadow .15s; caret-color: var(--accent); }
 input::placeholder { color: #A79A92; font-weight: 400; }
-input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+/* Compras: el campo Notas del proveedor es un textarea con el mismo estilo que los inputs */
+.field textarea { min-height: 88px; padding: .5rem .8rem; resize: vertical; font-family: inherit; }
+/* Clientes: tarjeta compacta con el estado de cuenta a la derecha */
+.cust-card { padding: .6rem .75rem; }
+.cust-balance { display: flex; flex-direction: column; gap: .15rem; align-items: flex-end; text-align: right; flex-shrink: 0; }
 input:disabled, select:disabled { background: var(--tonal); color: var(--muted); }
 .stack > input, .stack > select, .stack-lg > input, .stack-lg > select { flex: none; }
 .btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .catalog-card:focus-visible, .dash-row:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
@@ -857,6 +866,23 @@ button.inv-row:active { transform: scale(.995); }
 .pc-badge { position: absolute; right: 3mm; bottom: 2mm; display: inline-flex; align-items: center; justify-content: center; background: #fff; border-radius: 999px; padding: 1.5mm 2mm; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); }
 .pc-badge img { display: block; width: 16mm; height: auto; max-height: 14mm; object-fit: contain; }
 .pc-remove { position: absolute; top: .3rem; right: .3rem; background: #fff; }
+/* Cartulinas: pestañas, filas seleccionables y barra inferior de impresión.
+   La barra es fija, así que la página lleva relleno abajo para no tapar nada. */
+.pc-page { padding-bottom: calc(7.5rem + env(safe-area-inset-bottom)); }
+.pc-page .card { gap: .6rem; }
+.pc-count { margin: 0; }
+.pc-tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.pc-tools .input-icon { flex: 1 1 180px; min-width: 0; }
+.pc-tools .input-icon .icon-btn { width: 32px; height: 32px; color: var(--muted); }
+.pc-tools .btn { flex-shrink: 0; }
+.pc-row { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .55rem .75rem; cursor: pointer; }
+.pc-row.on { border-color: var(--accent); background: var(--accent-soft, var(--tonal)); box-shadow: 0 0 0 1px var(--accent); }
+.pc-row-price { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-manual-row { display: flex; align-items: center; gap: .5rem; padding: .45rem .6rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.pc-footer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: column; gap: .5rem; padding: .65rem .9rem calc(.65rem + env(safe-area-inset-bottom)); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0, 0, 0, .12); }
+.pc-footer-summary { font-size: .92rem; font-weight: 700; }
+.pc-footer-actions { display: flex; gap: .5rem; }
+.pc-footer-actions .btn { flex: 1 1 0; min-width: 0; }
 /* En el teléfono la vista previa es más angosta que la hoja: se achica la
    tipografía para que el precio no se desborde (en papel sale a tamaño real).
    El rango se achica a la mitad del precio único para que quepa en una línea.
@@ -890,5 +916,6 @@ button.inv-row:active { transform: scale(.995); }
      alto) y ninguna cartulina se parte. --pc-page lo pone el componente. */
   .price-sheet { position: absolute; left: 0; top: calc(var(--pc-page, 0) * 279mm); width: 216mm; height: 279mm; max-width: none; margin: 0; padding: 6.5mm 10mm; gap: 13mm; aspect-ratio: auto; box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
   .pc-card { break-inside: avoid; page-break-inside: avoid; }
+  .pc-page { padding-bottom: 0; }
   .no-print { display: none !important; }
 }

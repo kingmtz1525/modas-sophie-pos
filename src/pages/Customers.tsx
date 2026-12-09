@@ -6,7 +6,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import CreditModal from '../credits/CreditModal'
 import Ticket from '../pos/Ticket'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 
 interface Cust { id: string; name: string; phone: string; notes: string; is_active: boolean }
 interface CreditRow { id: string; customer_id: string; original_amount: number; balance: number; status: 'open' | 'paid'; created_at: string }
@@ -19,6 +19,7 @@ export default function Customers() {
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [inactive, setInactive] = useState(false)
+  const [owedOnly, setOwedOnly] = useState(false)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
 
   const load = useCallback(async () => {
@@ -38,26 +39,42 @@ export default function Customers() {
 
   const shown = useMemo(() => {
     const t = norm(q)
-    return list.filter((c) => (inactive || c.is_active) && (!t || norm(c.name).includes(t) || c.phone.includes(t)))
-  }, [list, q, inactive])
+    return list.filter((c) => (inactive || c.is_active) && (!owedOnly || (owed[c.id] ?? 0) > 0) && (!t || norm(c.name).includes(t) || c.phone.includes(t)))
+  }, [list, q, inactive, owed, owedOnly])
+  const owedCount = useMemo(() => list.filter((c) => (owed[c.id] ?? 0) > 0).length, [list, owed])
 
   if (!branch) return null
   return (
     <div className="stack-lg">
-      <div className="row between"><h1>Clientes · {branch.name}</h1><Button onClick={() => setEditing('new')}>Nuevo cliente</Button></div>
+      <h1>Clientes · {branch.name}</h1>
+      <div className="input-icon">
+        <Icon name="search" size={20} />
+        <input placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
+        {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+      </div>
       <div className="row">
-        <input className="search" placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
-        {isOwner && <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(!inactive)}>Ver inactivos</button>}
+        <Button onClick={() => setEditing('new')}>+ Nuevo cliente</Button>
+        <div className="cat-chips">
+          {isOwner && <button type="button" className={!inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(false)}>Activos</button>}
+          {isOwner && <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(true)}>Ver inactivos</button>}
+          <button type="button" className={owedOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => setOwedOnly(!owedOnly)}>Con saldo pendiente{owedCount > 0 && <span className="chip-count">{owedCount}</span>}</button>
+        </div>
       </div>
       {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
         <div className="card"><p>{list.length === 0 ? 'Todavía no hay clientes en esta sucursal.' : 'Sin resultados.'}</p></div>
       ) : (
         <div className="grid">
           {shown.map((c) => (
-            <button key={c.id} className="card card-btn" onClick={() => setEditing(c.id)}>
-              <div className="row between"><strong>{c.name}</strong>{!c.is_active && <span className="badge">Inactivo</span>}</div>
-              <small className="muted">{c.phone || 'Sin teléfono'}</small>
-              {owed[c.id] > 0 && <small className="amt-bad" style={{ fontWeight: 600 }}>Debe {money(owed[c.id])}</small>}
+            <button key={c.id} className="card card-btn cust-card" onClick={() => setEditing(c.id)}>
+              <div className="row between">
+                <span className="grow"><strong>{c.name}</strong><br /><small className="muted">{c.phone || 'Sin teléfono'}</small></span>
+                <span className="cust-balance">
+                  {!c.is_active && <span className="badge">Inactivo</span>}
+                  {(owed[c.id] ?? 0) > 0
+                    ? <small className="amt-bad" style={{ fontWeight: 700 }}>Debe {money(owed[c.id])}</small>
+                    : <small className="amt-ok" style={{ fontWeight: 700 }}>Sin adeudo</small>}
+                </span>
+              </div>
             </button>
           ))}
         </div>
@@ -126,7 +143,14 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
 
   const owes = credits.filter((c) => c.status === 'open').reduce((s, c) => s + Number(c.balance), 0)
   return (
-    <Modal title={currentId ? 'Cliente' : 'Nuevo cliente'} onClose={onClose}>
+    <Modal title={currentId ? 'Cliente' : 'Nuevo cliente'} onClose={onClose} headerAction={currentId && isOwner ? (
+      <span className="head-switch">
+        <span className="head-switch-label">{active ? 'Activo' : 'Inactivo'}</span>
+        <button type="button" role="switch" aria-checked={active} aria-label="Cliente activo" className={active ? 'switch on' : 'switch'} onClick={() => setActive(!active)}>
+          <span className="switch-knob" />
+        </button>
+      </span>
+    ) : undefined}>
       <div className="stack-lg">
         <div className="stack">
           <div className="row row-2">
@@ -134,7 +158,6 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
             <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} disabled={!canEdit} onChange={(e) => setPhone(e.target.value)} /></Field>
           </div>
           <Field label="Notas"><input maxLength={300} value={notes} disabled={!canEdit} onChange={(e) => setNotes(e.target.value)} /></Field>
-          {isOwner && currentId && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Cliente activo</label>}
           {!canEdit && <p className="muted">Solo el dueño puede modificar los datos de un cliente.</p>}
         </div>
 

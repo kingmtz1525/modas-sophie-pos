@@ -19,6 +19,7 @@ export default function Purchases() {
   const [tab, setTab] = useState<'purchases' | 'suppliers'>('purchases')
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [purchases, setPurchases] = useState<Purchase[]>([])
+  const [pieces, setPieces] = useState<Map<string, number>>(new Map())
   const [options, setOptions] = useState<Opt[]>([])
   const [loading, setLoading] = useState(true)
   const [newPurchase, setNewPurchase] = useState(false)
@@ -39,6 +40,14 @@ export default function Purchases() {
       const costs = new Map(k.map((x) => [x.variant_id, Number(x.cost_price)]))
       setSuppliers(s)
       setPurchases(p.map((x) => ({ ...x, total: Number(x.total) })))
+      // Piezas por compra: una sola lectura adicional sobre purchase_items
+      // (solo de las compras de esta sucursal) para mostrar "N pzas" en la tarjeta.
+      if (p.length > 0) {
+        const it = await fetchAll<{ purchase_id: string; quantity: number }>((a, b) => supabase.from('purchase_items').select('purchase_id,quantity').in('purchase_id', p.map((x) => x.id)).order('purchase_id').range(a, b))
+        const m = new Map<string, number>()
+        it.forEach((x) => m.set(x.purchase_id, (m.get(x.purchase_id) ?? 0) + Number(x.quantity)))
+        setPieces(m)
+      } else setPieces(new Map())
       setOptions(v.filter((x) => x.is_active).map((x) => ({
         id: x.id, sku: x.sku, cost: costs.get(x.id) ?? null,
         label: `${names.get(x.product_id) ?? ''}${[x.size, x.color].filter(Boolean).length ? ` · ${[x.size, x.color].filter(Boolean).join(' · ')}` : ''}`,
@@ -51,32 +60,50 @@ export default function Purchases() {
   if (!business || !branch) return null
   return (
     <div className="stack-lg">
-      <div className="row between">
-        <h1>Compras · {branch.name}</h1>
-        {tab === 'purchases' ? <Button onClick={() => setNewPurchase(true)}>Nueva compra</Button> : <Button onClick={() => setEditSupplier('new')}>Nuevo proveedor</Button>}
-      </div>
-      <div className="tabs">
-        <button className={tab === 'purchases' ? 'tab on' : 'tab'} onClick={() => setTab('purchases')}>Compras</button>
-        <button className={tab === 'suppliers' ? 'tab on' : 'tab'} onClick={() => setTab('suppliers')}>Proveedores</button>
+      <h1>Compras · {branch.name}</h1>
+      {/* Pestañas y botón principal en una sola fila (clase tabs-bar: ver CSS
+          a agregar; el estilo en línea es el respaldo hasta que se agregue). */}
+      <div className="row between tabs-bar" style={{ flexDirection: 'row', flexWrap: 'nowrap' }}>
+        <div className="tabs" style={{ flex: '1 1 auto', minWidth: 0 }}>
+          <button className={tab === 'purchases' ? 'tab on' : 'tab'} onClick={() => setTab('purchases')}>Compras</button>
+          <button className={tab === 'suppliers' ? 'tab on' : 'tab'} onClick={() => setTab('suppliers')}>Proveedores</button>
+        </div>
+        {tab === 'purchases' ? <Button onClick={() => setNewPurchase(true)}>+ Nueva compra</Button> : <Button onClick={() => setEditSupplier('new')}>+ Nuevo proveedor</Button>}
       </div>
 
       {loading ? <p className="muted">Cargando…</p> : tab === 'purchases' ? (
-        purchases.length === 0 ? <div className="card"><p>Todavía no hay compras en esta sucursal. Cada compra suma existencias y puede actualizar el costo de los productos.</p></div> : (
+        purchases.length === 0 ? (
+          <div className="card empty-state">
+            <p>Todavía no hay compras en esta sucursal. Cada compra suma existencias y puede actualizar el costo de los productos.</p>
+            <Button onClick={() => setNewPurchase(true)}>+ Nueva compra</Button>
+          </div>
+        ) : (
           <div className="stack">
             {purchases.map((p) => (
               <button key={p.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => setDetail(p)}>
                 <div className="row between"><strong>{supplierName(p.supplier_id)}{p.status === 'voided' ? <span className="badge"> Anulada</span> : ''}</strong><strong className="amt-accent">{money(p.total)}</strong></div>
-                <small className="muted">{p.purchase_date}{p.invoice_ref ? ` · Factura ${p.invoice_ref}` : ''} · registrada {dateTime(p.created_at)}</small>
+                <small className="muted">{p.purchase_date}{p.invoice_ref ? ` · Factura ${p.invoice_ref}` : ''} · {pieces.get(p.id) ?? 0} pzas</small>
+                <small className="muted">registrada {dateTime(p.created_at)}</small>
               </button>
             ))}
           </div>
         )
-      ) : suppliers.length === 0 ? <div className="card"><p>Aún no hay proveedores. Agrégalos para llevar el historial de tus compras.</p></div> : (
+      ) : suppliers.length === 0 ? (
+        <div className="card empty-state">
+          <p>Aún no hay proveedores. Agrégalos para llevar el historial de tus compras.</p>
+          <Button onClick={() => setEditSupplier('new')}>+ Nuevo proveedor</Button>
+        </div>
+      ) : (
         <div className="grid">
           {suppliers.map((s) => (
             <button key={s.id} className="card card-btn" onClick={() => setEditSupplier(s.id)}>
               <div className="row between"><strong>{s.name}</strong>{!s.is_active && <span className="badge">Inactivo</span>}</div>
-              <small className="muted">{s.phone || 'Sin teléfono'}</small>
+              {s.phone ? (
+                // Acceso rápido: marca al tocar sin abrir el modal de edición.
+                // Es un span (no un <a>) porque la tarjeta ya es un <button>.
+                <span className="link" style={{ alignSelf: 'flex-start' }} aria-label={`Llamar a ${s.name}`} onClick={(e) => { e.stopPropagation(); window.location.href = `tel:${s.phone.replace(/[^+\d]/g, '')}` }}>{s.phone}</span>
+              ) : <small className="muted">Sin teléfono</small>}
+              {s.notes && <small className="muted" style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{s.notes}</small>}
               <small>{purchases.filter((p) => p.supplier_id === s.id).length} compra(s) recientes</small>
             </button>
           ))}
@@ -126,7 +153,10 @@ function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Su
           <Field label="Nombre"><input maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="Teléfono"><input inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
         </div>
-        <Field label="Notas"><input maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        {/* Notas como textarea de 2 filas. OJO: index.css no tiene regla base
+            para textarea (solo la de inputs); el estilo en línea es el
+            respaldo hasta agregar la regla .field textarea del reporte. */}
+        <Field label="Notas"><textarea rows={2} maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ minHeight: 44, padding: '.5rem .8rem', border: '1px solid #DCD2C6', borderRadius: 10, fontSize: '.98rem', fontWeight: 500, background: '#fff', color: 'var(--ink)', width: '100%', fontFamily: 'inherit', resize: 'vertical' }} /></Field>
         {supplier && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proveedor activo</label>}
       </div>
       <div className="modal-foot">
