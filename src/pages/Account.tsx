@@ -103,7 +103,7 @@ function DisplayName() {
   return (
     <div className="card stack">
       <h2>Nombre a mostrar</h2>
-      <p className="muted">Así te saludará la app y así aparecerás en Reportes → Ventas por cajero. Si lo dejas vacío, se usa tu nombre registrado.</p>
+      <p className="muted">Saludo en la app y en Reportes → Ventas por cajero.</p>
       <Field label="Nombre a mostrar">
         <input maxLength={60} value={name} placeholder={registered} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -155,7 +155,7 @@ function TicketPaper() {
   return (
     <div className="card stack">
       <h2>Ticket e impresora</h2>
-      <p className="muted">El tamaño del rollo de tu impresora térmica. Se usa al imprimir el ticket y al enviarlo por Bluetooth, sin preguntarlo en cada venta.</p>
+      <p className="muted">Rollo térmico para imprimir y enviar por Bluetooth sin preguntar.</p>
       <div className="row">
         <button type="button" className={width === '58' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('58')}>58mm</button>
         <button type="button" className={width === '80' ? 'cat-chip on' : 'cat-chip'} onClick={() => setWidth('80')}>80mm</button>
@@ -168,10 +168,13 @@ export default function Account() {
   const { profile, isOwner, business, branch, lock, signOut } = useAuth()
   const [idle, setIdle] = useState(getIdleMinutes())
   return (
-    <div className="stack-lg narrow">
+    <div className="stack-lg narrow account-page">
       <h1>Mi cuenta</h1>
-      <div className="card">
-        <div className="row between"><p className="big">{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</p></div>
+      <div className="card account-profile">
+        <div className="row between">
+          <p className="big">{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</p>
+          <span className={isOwner ? 'badge on' : 'badge'}>{isOwner ? 'Dueño' : 'Vendedora'}</span>
+        </div>
         <p className="muted">{[business?.name, branch?.name].filter(Boolean).join(' · ')}</p>
       </div>
       <DisplayName />
@@ -180,7 +183,7 @@ export default function Account() {
       <div className="card stack">
         <h2>Bloqueo automático</h2>
         <div className="field"><span>Bloquear tras inactividad</span>
-          <div className="pay-methods">
+          <div className="idle-grid">
             {IDLE_OPTIONS.map((m) => (
               <button key={m} type="button" className={idle === m ? 'pay-chip pay-chip-sub on' : 'pay-chip pay-chip-sub'} onClick={() => { setIdle(m); setIdleMinutes(m) }}>{m} min</button>
             ))}

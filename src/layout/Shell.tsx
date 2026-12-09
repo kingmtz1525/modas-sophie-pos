@@ -55,7 +55,7 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
   const countBranches = (id: string) => branches.filter((x) => x.business_id === id).length
   return (
     <Modal title="Negocio y sucursal" onClose={onClose}>
-      <div className="stack">
+      <div className="stack ws-sheet">
         {businesses.length > 1 && (
           <>
             <h3 className="sec-title">Negocio</h3>
@@ -64,14 +64,15 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
               const n = countBranches(b.id)
               return (
                 <button key={b.id} className={active ? 'biz-item on' : 'biz-item'}
-                  style={active ? { borderColor: b.accent_color } : undefined}
                   onClick={() => { selectWorkspace(b.id); if (n <= 1) onClose() }}>
-                  <img src={businessMark(b)} alt={b.name} className="biz-logo" />
+                  {isTechTheme(b)
+                    ? <span className="biz-ico"><Icon name="phone-case" size={22} /></span>
+                    : <img src={businessMark(b)} alt={b.name} className="biz-logo" />}
                   <span className="biz-main grow">
                     <strong>{b.name}</strong>
                     <small className="muted">{n === 1 ? '1 sucursal' : `${n} sucursales`}</small>
                   </span>
-                  <span className="biz-check" style={active ? { background: b.accent_color, borderColor: b.accent_color } : undefined}>
+                  <span className="biz-check">
                     {active && <Icon name="check" size={15} />}
                   </span>
                 </button>
@@ -79,7 +80,7 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
             })}
           </>
         )}
-        {branchesOfBusiness.length > 1 && (
+        {branchesOfBusiness.length >= 1 && (
           <>
             <h3 className="sec-title">Sucursal</h3>
             {branchesOfBusiness.map((br) => {

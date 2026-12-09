@@ -915,7 +915,7 @@ function CategoriesModal({ cats, counts, businessId, onClose, reload }: { cats: 
     <Modal title="Categorías" onClose={onClose}>
       <div className="stack">
         <div className="row cat-create">
-          <input placeholder="Nueva categoría (ej. Blusas, Vestidos)" maxLength={80} value={name} onChange={(e) => setName(e.target.value)}
+          <input placeholder="Nueva categoría" maxLength={80} value={name} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void createCat() } }} aria-label="Nueva categoría" />
           <Button disabled={!name.trim()} busy={busy} onClick={() => void createCat()}>+ Agregar</Button>
         </div>

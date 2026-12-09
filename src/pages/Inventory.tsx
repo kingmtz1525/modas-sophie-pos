@@ -137,7 +137,10 @@ export default function Inventory() {
         )}
       </div>
       {sellMode && isOwner && (
-        <p className="fine">Modo venta: toca un modelo y agrega variantes al carrito. <Link className="link" to="/catalogo">Administrar productos</Link></p>
+        <div className="row between tabs-bar">
+          <span className="role-chip">Modo venta</span>
+          <Link className="link" to="/catalogo">Administrar productos</Link>
+        </div>
       )}
 
       {tab === 'stock' ? selected ? (
@@ -178,7 +181,7 @@ export default function Inventory() {
             })}
           </div>
           {isOwner && !sellMode && <p className="fine">Toca una variante para surtir, ajustar por conteo o hacer un traspaso.</p>}
-          {selling && <p className="fine">Toca Agregar para llevar una variante a la venta.</p>}
+          {selling && !sellMode && <p className="fine">Toca Agregar para llevar una variante a la venta.</p>}
         </>
       ) : (
         <>
@@ -217,24 +220,22 @@ export default function Inventory() {
                   </span>
                   <span className="inv-side">
                     <span className={`inv-count ${g.level}`}><strong>{g.stock}</strong><small>pzas</small></span>
-                    {g.level !== 'ok' && (
-                      <span className={`stock-chip ${g.level}`}>
-                        {g.level === 'out' ? 'Sin existencias' : 'Por reponer'}
-                      </span>
-                    )}
+                    <span className={`stock-chip ${g.level}`}>
+                      {g.level === 'out' ? 'Sin existencias' : g.level === 'low' ? 'Por reponer' : 'En existencia'}
+                    </span>
                   </span>
                   <span className="inv-chev" aria-hidden="true">›</span>
                 </button>
               ))}
             </div>
           )}
-          {shownGroups.length > 0 && <p className="fine">Toca un modelo para ver sus variantes{selling && ' y agregarlas a la venta'}.</p>}
+          {shownGroups.length > 0 && !(sellMode && isOwner) && <p className="fine">Toca un modelo para ver sus variantes{selling && ' y agregarlas a la venta'}.</p>}
         </>
       ) : (
         <div className="stack">
           {moves.length === 0 && <div className="card"><p>Sin movimientos en esta sucursal.</p></div>}
           {moves.map((m) => (
-            <div key={m.id} className="assign">
+            <div key={m.id} className="assign mov-row">
               <div className="row between"><strong>{labelOf(m.variant_id)}</strong><strong style={{ color: m.quantity_delta > 0 ? 'var(--ok)' : 'var(--err)' }}>{m.quantity_delta > 0 ? '+' : ''}{m.quantity_delta}</strong></div>
               <small className="muted">{TYPES[m.movement_type] ?? m.movement_type} · quedó en {m.quantity_after} · {dateTime(m.created_at)} · {m.created_by ? names[m.created_by] ?? '' : ''}</small>
               {m.note && <small>{m.note}</small>}

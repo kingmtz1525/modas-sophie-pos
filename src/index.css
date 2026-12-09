@@ -166,6 +166,8 @@ details > summary { cursor: pointer; list-style: none; } details > summary::-web
 .card-btn { text-align: left; cursor: pointer; font: inherit; color: inherit; border: 0; width: 100%; } .card-btn:active { background: var(--tonal); }
 .card-btn:hover { box-shadow: var(--shadow-lg); }
 .assign { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .6rem .75rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; overflow-wrap: break-word; box-shadow: var(--shadow); }
+/* Movimientos de Inventario: filas más compactas para reducir scroll */
+.assign.mov-row { padding: .45rem .7rem; gap: .15rem; }
 .assign.row { flex-direction: row; align-items: center; gap: .8rem; }
 .assign.row > span:first-child { flex: 1; min-width: 0; }
 .assign.row .stepper, .assign.row .qty { flex-shrink: 0; }
@@ -282,6 +284,9 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .biz-item.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); }
 .biz-logo { width: 64px; height: 40px; object-fit: contain; flex-shrink: 0; }
 .biz-ico { width: 40px; height: 40px; border-radius: 12px; background: var(--tonal); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+/* Negocio y sucursal: título de sección en fiusha y filete dorado sutil en el ícono */
+.ws-sheet .sec-title { color: var(--accent); }
+.ws-sheet .biz-ico { border: 1px solid var(--gold-line); }
 .biz-main { display: flex; flex-direction: column; gap: .05rem; min-width: 0; }
 .biz-main strong { font-size: 1rem; font-weight: 750; line-height: 1.25; overflow-wrap: break-word; }
 .biz-check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; color: #fff; flex-shrink: 0; }
@@ -643,7 +648,7 @@ button.inv-row:active { transform: scale(.995); }
 .prod-body small { font-size: .82rem; line-height: 1.35; overflow-wrap: break-word; }
 .prod-price { color: var(--accent); font-weight: 800; font-size: .95rem; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
 /* Categorías: creación rápida, contador y tarjetas compactas */
-.cat-create input { flex: 1 1 120px; }
+.cat-create input { flex: 1 1 120px; min-width: 0; }
 .cat-create .btn { flex-shrink: 0; }
 .cat-count { font-size: .85rem; font-weight: 700; color: var(--muted); margin: 0; }
 .cat-card { flex-direction: row; align-items: center; justify-content: space-between; gap: .6rem; padding: .65rem .8rem; }
@@ -738,6 +743,13 @@ button.inv-row:active { transform: scale(.995); }
 .modal-foot.pay-foot .btn-primary { min-height: 64px; font-size: 1.15rem; font-weight: 800; border-radius: 16px; box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 32%, transparent); }
 /* Métodos de pago como cápsulas claras, en vez de píldoras sueltas de distinto ancho */
 .pay-methods { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* Mi cuenta: tarjetas compactas y cuadrícula uniforme de bloqueo automático */
+.account-page .card.stack { gap: .55rem; }
+.account-profile { padding: .65rem .85rem; }
+.account-profile .big { margin: 0; }
+.account-profile .muted { margin: 0; }
+.idle-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.idle-grid .pay-chip { width: 100%; }
 /* Fila superior de Cobrar: Efectivo / Transferencia / Tarjeta / Crédito
    siempre en una sola línea (sin envolver), repartiendo el ancho. */
 .pay-groups { flex-wrap: nowrap; gap: .4rem; }
