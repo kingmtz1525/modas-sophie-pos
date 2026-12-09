@@ -169,11 +169,13 @@ export default function Shell() {
           if (dx < -60) setDrawer(false) // deslizar a la izquierda cierra el menú, como en otras apps
         }}>
         <div className="side-head">
-          <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
-          <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
-          <div className="who">
-            <strong>{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</strong>
+          <div className="side-brand">
+            <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
+            <div className="who">
+              <strong>{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</strong>
+            </div>
           </div>
+          <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
         </div>
         <nav>
           <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>

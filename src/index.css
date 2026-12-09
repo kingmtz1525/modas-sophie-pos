@@ -157,23 +157,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: .5rem 0; width: 100%;
 /* Sin estas dos clases, al abrir un cajón o una ventana la página de fondo seguía con scroll */
 html.no-scroll, body.no-scroll { overflow: hidden; }
 @media (max-width: 999px) { html.no-scroll-drawer, body.no-scroll-drawer { overflow: hidden; } }
-.sidebar { width: min(300px, 86vw); background: var(--card); display: flex; flex-direction: column; padding: 0 .75rem .75rem; gap: .5rem; position: fixed; inset: 0 auto 0 0; transform: translateX(-105%); transition: transform .22s ease; z-index: 30; border-radius: 0 24px 24px 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+.sidebar { width: min(300px, 86vw); background: var(--card); display: flex; flex-direction: column; padding: 0 .75rem .75rem; gap: .35rem; position: fixed; inset: 0 auto 0 0; transform: translateX(-105%); transition: transform .22s ease; z-index: 30; border-radius: 0 24px 24px 0; box-shadow: 0 8px 24px rgba(0, 0, 0, .2); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
 .sidebar.open { transform: none; }
-.side-head { display: flex; flex-direction: column; align-items: flex-start; gap: .6rem; padding: calc(1rem + env(safe-area-inset-top)) .6rem 1rem; border-bottom: 1px solid var(--line); margin: 0 -.75rem .25rem; padding-left: 1.35rem; position: relative; }
+/* Cabecera compacta en una fila: logo + nombre a la izquierda, X en flujo normal a la derecha. */
+.side-head { display: flex; align-items: center; gap: .6rem; padding: calc(.8rem + env(safe-area-inset-top)) .75rem .7rem 1.35rem; border-bottom: 1px solid var(--line); margin: 0 -.75rem .25rem; }
+.side-brand { display: flex; align-items: center; gap: .6rem; flex: 1; min-width: 0; }
 /* Botón para cerrar el menú (AUD-78): solo en el teléfono, donde el menú es un cajón. */
 .side-close { display: none; }
-@media (max-width: 999px) { .side-close { display: inline-flex; position: absolute; top: calc(.8rem + env(safe-area-inset-top)); right: .6rem; } }
-.side-logo { height: 46px; width: auto; max-width: 190px; object-fit: contain; }
-.who { display: flex; flex-direction: column; gap: .3rem; min-width: 0; } .who strong { font-size: 1.02rem; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 999px) { .side-close { display: inline-flex; } }
+.side-logo { height: 40px; width: auto; max-width: 150px; object-fit: contain; }
+.who { display: flex; flex-direction: column; gap: .3rem; min-width: 0; flex: 1; } .who strong { font-size: 1.02rem; font-weight: 750; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-chip { align-self: flex-start; background: var(--accent-soft, var(--tonal)); color: var(--accent); font-size: .78rem; font-weight: 800; padding: .25rem .7rem; border-radius: 999px; }
 .sidebar nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
 .nav-group { display: flex; flex-direction: column; gap: .15rem; }
-.nav-section { font-size: .78rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .7rem 1rem .25rem; }
-.nav { display: flex; align-items: center; gap: .9rem; min-height: 46px; padding: 0 1rem; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; background: none; border: 0; font-size: .98rem; cursor: pointer; width: 100%; text-align: left; }
+.nav-section { font-size: .78rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: .45rem 1rem .2rem; }
+.nav { display: flex; align-items: center; gap: .75rem; min-height: 40px; padding: 0 1rem; border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; background: none; border: 1px solid transparent; font-size: .98rem; cursor: pointer; width: 100%; text-align: left; }
 .nav svg { flex-shrink: 0; }
 .nav:hover { background: var(--tonal); }
 .nav:active { background: var(--tonal); }
-.nav.on { background: var(--accent-soft, var(--tonal)); color: var(--accent); font-weight: 700; }
+.nav.on { background: var(--accent-soft, var(--tonal)); color: var(--accent); font-weight: 700; border-color: var(--gold-line, var(--line)); }
 .side-foot { display: flex; flex-direction: column; gap: .15rem; border-top: 1px solid var(--line); padding-top: .5rem; }
 .scrim { position: fixed; inset: 0; background: rgba(35, 31, 32, .4); z-index: 20; animation: fade .15s; touch-action: none; overscroll-behavior: contain; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
