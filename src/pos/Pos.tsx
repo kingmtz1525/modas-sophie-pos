@@ -330,7 +330,6 @@ export default function Pos() {
         <div className="row row-search">
           <input className="search grow" inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
             onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
-          <Button variant="ghost" onClick={() => setQuick(true)}>Venta rápida</Button>
         </div>
         {matchCats.length > 0 && (
           <div className="cat-chips pos-cats">
@@ -341,14 +340,14 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted pos-tip">Tip: SKU + Enter agrega directo.</p>}
+        {q.trim() === '' && data.rows.length > 0 && <p className="muted pos-tip">Escribe nombre, talla, color o SKU para agregar.</p>}
         {cart.lines.length === 0 && q.trim() === '' && data.rows.length > 0 && (
           <div className="pos-quick">
             <span className="pos-quick-title">Accesos rápidos</span>
             <div className="pos-quick-chips">
-              <Link className="quick-chip pos-quick-chip" to={sellLink}><Icon name="tag" size={16} /> Ver productos</Link>
-              <button type="button" className="quick-chip pos-quick-chip" onClick={() => setQuick(true)}><Icon name="cash" size={16} /> Venta rápida</button>
-              <Link className="quick-chip pos-quick-chip" to="/ventas"><Icon name="receipt" size={16} /> Ver ventas</Link>
+              <Link className="quick-chip pos-quick-chip" to={sellLink}><Icon name="tag" size={16} /> <span className="pos-quick-chip-label">Ver productos</span></Link>
+              <button type="button" className="quick-chip pos-quick-chip" onClick={() => setQuick(true)}><Icon name="cash" size={16} /> <span className="pos-quick-chip-label">Venta rápida</span></button>
+              <Link className="quick-chip pos-quick-chip" to="/ventas"><Icon name="receipt" size={16} /> <span className="pos-quick-chip-label">Ver ventas</span></Link>
             </div>
           </div>
         )}
