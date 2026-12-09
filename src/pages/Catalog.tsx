@@ -125,6 +125,12 @@ export default function Catalog() {
   // Contadores de los chips: sobre todos los productos, antes de buscar o filtrar.
   const lowCount = useMemo(() => prods.filter((p) => isLow(p.id)).length, [prods, isLow])
   const outCount = useMemo(() => prods.filter((p) => totalOf(p.id) === 0).length, [prods, totalOf])
+  // Productos asignados por categoría (para el modal de Categorías).
+  const catCounts = useMemo(() => {
+    const m: Record<string, number> = {}
+    prods.forEach((p) => { if (p.category_id) m[p.category_id] = (m[p.category_id] ?? 0) + 1 })
+    return m
+  }, [prods])
   const hasFilter = q.trim() !== '' || lowOnly || outOnly || catFilter !== ''
   const clearFilters = () => { setQ(''); setLowOnly(false); setOutOnly(false); setCatFilter('') }
   const emptyMsg = outOnly
@@ -248,7 +254,7 @@ export default function Catalog() {
         <ProductModal id={editing === 'new' ? null : editing} cats={cats} prods={prods} vars={vars} costs={costs} stock={stock} businessId={business.id}
           onClose={() => setEditing(null)} reload={load} />
       )}
-      {catsOpen && <CategoriesModal cats={cats} businessId={business.id} onClose={() => setCatsOpen(false)} reload={load} />}
+      {catsOpen && <CategoriesModal cats={cats} counts={catCounts} businessId={business.id} onClose={() => setCatsOpen(false)} reload={load} />}
       {catPickOpen && (
         <Modal title="Categoría" onClose={() => setCatPickOpen(false)}>
           <div className="stack">
@@ -871,10 +877,11 @@ function VariantModal({ productId, businessId, productName, variant, cost, onClo
   )
 }
 
-function CategoriesModal({ cats, businessId, onClose, reload }: { cats: Cat[]; businessId: string; onClose: () => void; reload: () => Promise<void> }) {
+function CategoriesModal({ cats, counts, businessId, onClose, reload }: { cats: Cat[]; counts: Record<string, number>; businessId: string; onClose: () => void; reload: () => Promise<void> }) {
   const { err, ok, confirm } = useUi()
   const [name, setName] = useState('')
   const [edits, setEdits] = useState<Record<string, string>>({})
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const deleteCat = async (c: Cat) => {
     if (!(await confirm(`¿Eliminar la categoría «${c.name}»? Solo se puede si ya no tiene productos. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
@@ -886,28 +893,71 @@ function CategoriesModal({ cats, businessId, onClose, reload }: { cats: Cat[]; b
   }
   const run = (fn: () => PromiseLike<{ error: { message: string } | null }>, done: string) =>
     runOp(fn, done, { setBusy, err, ok, after: reload, explain: saveError })
+  // Crear al instante (botón o Enter; el input no estaba en un form, así que Enter no hacía nada).
+  const createCat = async () => {
+    if (!name.trim() || busy) return
+    if (await run(() => supabase.from('categories').insert({ business_id: businessId, name: name.trim() }), 'Categoría creada')) setName('')
+  }
+  const startEdit = (c: Cat) => { setEditingId(c.id); setEdits((prev) => ({ ...prev, [c.id]: c.name })) }
+  const cancelEdit = (id: string) => {
+    setEditingId(null)
+    setEdits((prev) => { const next = { ...prev }; delete next[id]; return next })
+  }
+  const saveEdit = async (c: Cat) => {
+    const draft = (edits[c.id] ?? c.name).trim()
+    if (!draft || draft === c.name || busy) return
+    if (await run(() => supabase.from('categories').update({ name: draft }).eq('id', c.id), 'Categoría renombrada')) cancelEdit(c.id)
+  }
   return (
     <Modal title="Categorías" onClose={onClose}>
       <div className="stack">
-        <div className="row">
-          <input placeholder="Nueva categoría (ej. Blusas, Fundas)" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <Button disabled={!name.trim()} busy={busy} onClick={async () => { if (await run(() => supabase.from('categories').insert({ business_id: businessId, name: name.trim() }), 'Categoría creada')) setName('') }}>Agregar</Button>
+        <div className="row cat-create">
+          <input placeholder="Nueva categoría (ej. Blusas, Vestidos)" maxLength={80} value={name} onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void createCat() } }} aria-label="Nueva categoría" />
+          <Button disabled={!name.trim()} busy={busy} onClick={() => void createCat()}>+ Agregar</Button>
         </div>
-        {cats.length === 0 && <p className="muted">Todavía no hay categorías.</p>}
-        {cats.map((c) => (
-          <div key={c.id} className="assign">
-            <div className="row">
-              <input value={edits[c.id] ?? c.name} maxLength={80} onChange={(e) => setEdits({ ...edits, [c.id]: e.target.value })} aria-label="Nombre de categoría" />
-              {edits[c.id] !== undefined && edits[c.id].trim() && edits[c.id] !== c.name && (
-                <Button variant="ghost" busy={busy} onClick={() => run(() => supabase.from('categories').update({ name: edits[c.id].trim() }).eq('id', c.id), 'Categoría renombrada')}>Guardar</Button>
-              )}
-              <button className="link" disabled={busy} onClick={() => run(() => supabase.from('categories').update({ is_active: !c.is_active }).eq('id', c.id), c.is_active ? 'Categoría desactivada' : 'Categoría reactivada')}>
-                {c.is_active ? 'Desactivar' : 'Reactivar'}
-              </button>
-              <button className="link danger-link" disabled={busy} onClick={() => deleteCat(c)}>Eliminar</button>
-            </div>
+        <p className="cat-count">Categorías ({cats.length})</p>
+        {cats.length === 0 ? (
+          <div className="card empty-state">
+            <span className="empty-icon"><Icon name="tag" size={22} /></span>
+            <p>Aún no hay categorías. Agrega la primera desde la barra de arriba.</p>
           </div>
-        ))}
+        ) : cats.map((c) => {
+          const n = counts[c.id] ?? 0
+          const countText = n === 0 ? 'Sin productos' : n === 1 ? '1 producto' : `${n} productos`
+          const editing = editingId === c.id
+          const draft = edits[c.id] ?? c.name
+          const changed = draft.trim() !== '' && draft !== c.name
+          return (
+            <div key={c.id} className="card cat-card">
+              {editing ? (
+                <div className="cat-edit">
+                  <input autoFocus value={draft} maxLength={80} onChange={(e) => setEdits({ ...edits, [c.id]: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveEdit(c) } else if (e.key === 'Escape') { cancelEdit(c.id) } }}
+                    aria-label="Nombre de categoría" />
+                  <div className="row cat-edit-actions">
+                    <Button disabled={!changed} busy={busy} onClick={() => void saveEdit(c)}>Guardar</Button>
+                    <Button variant="ghost" disabled={busy} onClick={() => cancelEdit(c.id)}>Cancelar</Button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="cat-main">
+                    <strong>{c.name}{!c.is_active && ' · Inactiva'}</strong>
+                    <span className="cat-sub">{countText} · <button type="button" className="link cat-toggle" disabled={busy}
+                      onClick={() => void run(() => supabase.from('categories').update({ is_active: !c.is_active }).eq('id', c.id), c.is_active ? 'Categoría desactivada' : 'Categoría reactivada')}>
+                      {c.is_active ? 'Desactivar' : 'Reactivar'}
+                    </button></span>
+                  </div>
+                  <div className="cat-actions">
+                    <button type="button" className="icon-btn" aria-label={`Renombrar ${c.name}`} disabled={busy} onClick={() => startEdit(c)}><Icon name="edit" size={18} /></button>
+                    <button type="button" className="icon-btn" aria-label={`Eliminar ${c.name}`} disabled={busy} onClick={() => void deleteCat(c)}><Icon name="trash" size={18} /></button>
+                  </div>
+                </>
+              )}
+            </div>
+          )
+        })}
       </div>
     </Modal>
   )
