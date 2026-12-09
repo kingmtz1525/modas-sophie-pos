@@ -108,7 +108,7 @@ input::placeholder { color: #A79A92; font-weight: 400; }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 input:disabled, select:disabled { background: var(--tonal); color: var(--muted); }
 .stack > input, .stack > select, .stack-lg > input, .stack-lg > select { flex: none; }
-.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
+.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .catalog-card:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
 .search { max-width: 460px; flex: none; width: 100%; border-radius: 16px; }
 .row > .search { flex: 1 1 220px; }
 .stack > .search { max-width: none; }
@@ -490,11 +490,47 @@ button.inv-row:active { transform: scale(.995); }
 .stock-badge.warn { background: #FDF0D5; color: var(--warn); }
 .stock-badge.err { background: #FDE8E6; color: var(--err); }
 .product-del { margin-top: .5rem; display: inline-flex; align-items: center; gap: .35rem; }
-/* Catálogo: acciones y tarjetas de producto compactas, en fila */
-.catalog-actions .btn { min-height: 36px; padding: .3rem .85rem; font-size: .85rem; }
+/* Catálogo: encabezado, buscador, filtros rápidos y tarjetas de producto
+   compactas en 3 filas (nombre+precio, variantes de un vistazo, total+Resurtir) */
+/* .card.prod-row y .prod-stock las comparten Créditos y Empleados: no quitar. */
 .card.prod-row { flex-direction: row; align-items: center; gap: .7rem; padding: .6rem .75rem; }
 .prod-stock { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; flex-shrink: 0; }
 .prod-stock .big { line-height: 1; }
+.catalog-head-left { gap: .6rem; }
+.branch-pill { display: inline-flex; align-items: center; gap: .35rem; padding: .25rem .7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: .85rem; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+.catalog-search { width: 100%; }
+.catalog-search .icon-btn { width: 36px; height: 36px; color: var(--muted); }
+.cat-chip .chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.cat-chip .chip-dot.amber { background: #D97706; }
+.cat-chip .chip-dot.red { background: var(--err); }
+.cat-chip .chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; padding: .05rem .4rem; border-radius: 999px; background: rgba(0, 0, 0, .07); font-size: .8rem; font-weight: 800; }
+.cat-chip.on .chip-count { background: rgba(255, 255, 255, .25); color: #fff; }
+.catalog-actions .btn { min-height: 36px; padding: .3rem .85rem; font-size: .85rem; }
+.catalog-card { cursor: pointer; gap: .45rem; padding: .75rem .85rem; }
+.catalog-card:active { transform: scale(.99); }
+.prod-top { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; }
+.prod-title { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; flex: 1; }
+.prod-title strong { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
+.prod-cat { font-size: .75rem; font-weight: 700; color: var(--muted); background: var(--tonal); border: 1px solid var(--line); padding: .1rem .5rem; border-radius: 999px; white-space: nowrap; }
+.var-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.var-chip { display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .55rem; border-radius: 999px; background: var(--tonal); border: 1px solid var(--line); font-size: .8rem; font-weight: 700; white-space: nowrap; }
+.var-chip .var-dot { width: 10px; height: 10px; }
+.var-chip.out { background: #FDE8E6; border-color: #F5C6C2; color: var(--err); }
+.var-chip.more { background: transparent; color: var(--muted); }
+.prod-note { font-size: .82rem; color: var(--muted); }
+.prod-foot { display: flex; justify-content: space-between; align-items: center; gap: .6rem; }
+.stock-total { font-size: .85rem; font-weight: 800; }
+.stock-total.ok { color: var(--ok); }
+.stock-total.warn { color: var(--warn); }
+.stock-total.err { color: var(--err); }
+.empty-state { align-items: center; text-align: center; gap: .6rem; padding: 1.4rem 1rem; }
+.empty-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft, var(--tonal)); color: var(--accent); }
+.catalog-card-skel { gap: .5rem; }
+.skel { display: block; height: 14px; border-radius: 8px; background: #EDE6DD; animation: pulse 1.2s ease-in-out infinite; }
+.skel-a { width: 60%; }
+.skel-b { width: 90%; }
+.skel-c { width: 40%; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .row-2 > .cat-col { flex: 1 1 0; min-width: 0; }
 /* Gastos: el total conserva su ancho y el Mes toma el resto, para que el nombre
    del mes se vea completo y no se corte */

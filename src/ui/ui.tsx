@@ -30,6 +30,7 @@ const ICONS: Record<string, string> = {
   logout: 'M9 4H5v16h4M16 8l4 4-4 4M20 12H9',
   x: 'M6 6l12 12M18 6L6 18',
   check: 'M5 12l5 5 9-10',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',
   back: 'M10 6l-6 6 6 6M4 12h16',
   cart: 'M3 4h2l2.4 10.4a1 1 0 0 0 1 .8h8.7a1 1 0 0 0 1-.8L20 8H6M9 20h.01M17 20h.01',
   cash: 'M3 7h18v10H3zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 10h.01M18 14h.01',

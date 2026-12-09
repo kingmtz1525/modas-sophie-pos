@@ -7,7 +7,6 @@ import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
 import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
-import { productIcon } from '../lib/productIcon'
 import { runOp } from '../lib/run'
 import { MoveModal, type Row as StockRow } from './Inventory'
 
@@ -83,6 +82,10 @@ export default function Catalog() {
   const [q, setQ] = useState('')
   const [inactive, setInactive] = useState(false)
   const [lowOnly, setLowOnly] = useState(false)
+  const [outOnly, setOutOnly] = useState(false)
+  const [catFilter, setCatFilter] = useState('')
+  const [catPickOpen, setCatPickOpen] = useState(false)
+  const [moving, setMoving] = useState<StockRow | null>(null)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const [catsOpen, setCatsOpen] = useState(false)
 
@@ -111,53 +114,132 @@ export default function Catalog() {
     return prods.filter((p) => {
       if (!inactive && !p.is_active) return false
       if (lowOnly && !isLow(p.id)) return false
+      if (outOnly && totalOf(p.id) !== 0) return false
+      if (catFilter && p.category_id !== catFilter) return false
       if (terms.length === 0) return true
       const text = norm(`${p.name} ${p.brand} ${p.compatible_models.join(' ')} ${vars.filter((v) => v.product_id === p.id).map((v) => `${v.sku} ${v.size} ${v.color}`).join(' ')}`)
       return terms.every((t) => text.includes(t))
     })
-  }, [prods, vars, q, inactive, lowOnly, isLow])
+  }, [prods, vars, q, inactive, lowOnly, outOnly, catFilter, isLow, totalOf])
+
+  // Contadores de los chips: sobre todos los productos, antes de buscar o filtrar.
+  const lowCount = useMemo(() => prods.filter((p) => isLow(p.id)).length, [prods, isLow])
+  const outCount = useMemo(() => prods.filter((p) => totalOf(p.id) === 0).length, [prods, totalOf])
+  const hasFilter = q.trim() !== '' || lowOnly || outOnly || catFilter !== ''
+  const clearFilters = () => { setQ(''); setLowOnly(false); setOutOnly(false); setCatFilter('') }
+  const emptyMsg = outOnly
+    ? 'No hay productos agotados. Todo el inventario está al día.'
+    : lowOnly
+      ? 'No hay productos con stock bajo.'
+      : q.trim() !== ''
+        ? `Sin resultados para «${q.trim()}».`
+        : catFilter !== ''
+          ? 'Sin productos en esta categoría.'
+          : 'No hay productos activos. Activa «Ver inactivos» para verlos.'
+  // + Resurtir: con una sola variante activa abre el movimiento directo;
+  // con varias o ninguna, abre el modal del producto para elegir la variante.
+  const handleResurtir = (p: Prod, pv: Var[]) => {
+    if (pv.length === 1) {
+      const v = pv[0]
+      setMoving({ id: v.id, productId: v.product_id, name: p.name, detail: varLabel(v), sku: v.sku, stock: stock[v.id] ?? 0, min: v.min_stock, price: v.sale_price, active: v.is_active })
+    } else {
+      setEditing(p.id)
+    }
+  }
 
   if (!business) return null
   return (
     <div className="stack-lg">
       <div className="row between">
-        <h1>Productos e inventario · {business.name}</h1>
+        <div className="row catalog-head-left">
+          <h1>Productos e inventario</h1>
+          <span className="branch-pill"><Icon name="store" size={15} />{branch ? branch.name : 'Sucursal'}</span>
+        </div>
         <div className="row catalog-actions">
           <Link className="btn btn-ghost" to="/inventario">Inventario</Link>
           <Button variant="ghost" onClick={() => setCatsOpen(true)}>Categorías</Button>
           <Button onClick={() => setEditing('new')}>Nuevo producto</Button>
         </div>
       </div>
-      <p className="muted">Existencias de {branch ? <strong>{branch.name}</strong> : 'la sucursal elegida'}.</p>
-      <div className="row">
-        <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
+      <div className="input-icon catalog-search">
+        <Icon name="search" size={19} />
+        <input placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
+        {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+        <Icon name="barcode" size={19} />
       </div>
       <div className="cat-chips">
-        <button type="button" className={lowOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => setLowOnly(!lowOnly)}>Solo existencias bajas</button>
+        <button type="button" className={!lowOnly && !outOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => { setLowOnly(false); setOutOnly(false) }}>Todos</button>
+        <button type="button" className={lowOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => { setLowOnly(!lowOnly); setOutOnly(false) }}><span className="chip-dot amber" aria-hidden="true" />Stock bajo <span className="chip-count">{lowCount}</span></button>
+        <button type="button" className={outOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => { setOutOnly(!outOnly); setLowOnly(false) }}><span className="chip-dot red" aria-hidden="true" />Agotados <span className="chip-count">{outCount}</span></button>
+        <button type="button" className={catFilter ? 'cat-chip on' : 'cat-chip'} onClick={() => setCatPickOpen(true)}>{catFilter ? (cats.find((c) => c.id === catFilter)?.name ?? 'Categoría') : 'Categoría ▾'}</button>
         <button type="button" className={inactive ? 'cat-chip on' : 'cat-chip'} onClick={() => setInactive(!inactive)}>Ver inactivos</button>
       </div>
-      {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
-        <div className="card"><p>{prods.length === 0 ? 'Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.' : 'Sin resultados.'}</p></div>
+      {loading ? (
+        <div className="grid" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card catalog-card-skel">
+              <span className="skel skel-a" />
+              <span className="skel skel-b" />
+              <span className="skel skel-c" />
+            </div>
+          ))}
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="card empty-state">
+          {prods.length === 0 ? (
+            <p>Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.</p>
+          ) : (
+            <>
+              <span className="empty-icon"><Icon name="check" size={22} /></span>
+              <p>{emptyMsg}</p>
+              {hasFilter && <Button variant="ghost" onClick={clearFilters}>Limpiar filtros</Button>}
+            </>
+          )}
+        </div>
       ) : (
         <div className="grid">
           {shown.map((p) => {
             const pv = vars.filter((v) => v.product_id === p.id && v.is_active)
             const prices = pv.map((v) => v.sale_price)
             const total = totalOf(p.id)
+            const low = isLow(p.id)
             const catName = cats.find((c) => c.id === p.category_id)?.name
+            const single = pv.length === 1 && !pv[0].size && !pv[0].color
             return (
-              <button key={p.id} className="card card-btn prod-row" onClick={() => setEditing(p.id)}>
-                <span className="prod-photo"><Icon name={productIcon(p.name, catName)} size={26} /></span>
-                <span className="prod-body">
-                  <strong>{p.name}{!p.is_active && ' · Inactivo'}</strong>
-                  <small className="muted">{[p.brand, catName].filter(Boolean).join(' · ') || 'Sin marca ni categoría'}</small>
-                  <small>{pv.length} variante(s){prices.length ? ` · ${money(Math.min(...prices))}${Math.min(...prices) !== Math.max(...prices) ? ` – ${money(Math.max(...prices))}` : ''}` : ''}</small>
-                </span>
-                <span className="prod-stock">
-                  <strong className="big">{total}</strong>
-                  <span className={isLow(p.id) ? 'chip' : 'chip on'} style={isLow(p.id) ? { background: '#fef3c7', color: 'var(--warn)' } : undefined}>{isLow(p.id) ? 'Hay existencias bajas' : 'En existencia'}</span>
-                </span>
-              </button>
+              <div key={p.id} className="card catalog-card" role="button" tabIndex={0} onClick={() => setEditing(p.id)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(p.id) } }}>
+                <div className="prod-top">
+                  <div className="prod-title">
+                    <strong>{p.name}{!p.is_active && ' · Inactivo'}</strong>
+                    {catName && <span className="prod-cat">{catName}</span>}
+                  </div>
+                  {prices.length > 0 && (
+                    <span className="prod-price">{money(Math.min(...prices))}{Math.min(...prices) !== Math.max(...prices) ? ` – ${money(Math.max(...prices))}` : ''}</span>
+                  )}
+                </div>
+                {pv.length === 0 ? (
+                  <span className="prod-note">Sin variantes</span>
+                ) : single ? (
+                  <span className="prod-note">{pv[0].sku}</span>
+                ) : (
+                  <div className="var-chips">
+                    {pv.slice(0, 4).map((v) => {
+                      const qty = stock[v.id] ?? 0
+                      return (
+                        <span key={v.id} className={qty === 0 ? 'var-chip out' : 'var-chip'}>
+                          <span className="var-dot" style={{ background: colorHex(v.color) ?? '#8A8F98' }} aria-hidden="true" />
+                          {varLabel(v)} ({qty})
+                        </span>
+                      )
+                    })}
+                    {pv.length > 4 && <span className="var-chip more">+{pv.length - 4} más</span>}
+                  </div>
+                )}
+                <div className="prod-foot">
+                  <span className={`stock-total ${total === 0 ? 'err' : low ? 'warn' : 'ok'}`}>Total: {total} {total === 1 ? 'pza' : 'pzas'}</span>
+                  {branch && <button type="button" className="btn-soft" onClick={(e) => { e.stopPropagation(); handleResurtir(p, pv) }}>+ Resurtir</button>}
+                </div>
+              </div>
             )
           })}
         </div>
@@ -167,6 +249,23 @@ export default function Catalog() {
           onClose={() => setEditing(null)} reload={load} />
       )}
       {catsOpen && <CategoriesModal cats={cats} businessId={business.id} onClose={() => setCatsOpen(false)} reload={load} />}
+      {catPickOpen && (
+        <Modal title="Categoría" onClose={() => setCatPickOpen(false)}>
+          <div className="stack">
+            <button type="button" className={catFilter === '' ? 'pick pick-on' : 'pick'} onClick={() => { setCatFilter(''); setCatPickOpen(false) }}>
+              <span>Todas las categorías</span>
+              {catFilter === '' && <Icon name="check" size={18} />}
+            </button>
+            {cats.map((c) => (
+              <button key={c.id} type="button" className={catFilter === c.id ? 'pick pick-on' : 'pick'} onClick={() => { setCatFilter(c.id); setCatPickOpen(false) }}>
+                <span>{c.name}</span>
+                {catFilter === c.id && <Icon name="check" size={18} />}
+              </button>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={load} />}
     </div>
   )
 }
