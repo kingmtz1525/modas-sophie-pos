@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll } from '../lib/fetchAll'
@@ -7,12 +7,13 @@ import { dateTime, money } from '../lib/money'
 import { getDevice } from '../lib/device'
 import { Icon } from '../ui/ui'
 import { visibleItems } from '../layout/nav'
+import { MoveModal, type Row as StockRow } from './Inventory'
 import type { CashSummary } from '../types'
 
 interface SaleRow { id: string; ticket_no: number; total: number; credit_amount: number; created_at: string; customer_id: string | null }
 interface SessionRow { id: string; cashier_id: string; opened_at: string; opening_amount: number }
 interface CreditRow { credit_id: string; customer_id: string; customer_name: string; phone: string; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
-interface LowRow { id: string; name: string; detail: string; stock: number; min: number }
+interface LowRow { id: string; productId: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -21,6 +22,8 @@ const todayLabel = () => new Date().toLocaleDateString('es-MX', { weekday: 'long
 /** Inicio ya no repite el menú lateral: es un tablero con lo importante de hoy, según quién lo ve. */
 export default function Home() {
   const { profile, isOwner, business, branch, branches } = useAuth()
+  const navigate = useNavigate()
+  const [moving, setMoving] = useState<StockRow | null>(null)
   const noAccess = !isOwner && branches.length === 0
   const items = visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges })
   const first = profile?.display_name?.trim() || (profile?.full_name || '').split(' ')[0]
@@ -83,14 +86,14 @@ export default function Home() {
       if (isOwner) {
         try {
           const [v, p, st] = await Promise.all([
-            fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+            fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean; sale_price: number }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active,sale_price').eq('business_id', business.id).order('sku').order('id').range(a, b)),
             fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
             fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
           ])
           const pm = new Map(p.map((x) => [x.id, x.name]))
           const sm = new Map(st.map((x) => [x.variant_id, x.quantity]))
           const rows: LowRow[] = v.map((x) => ({
-            id: x.id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), stock: sm.get(x.id) ?? 0, min: x.min_stock,
+            id: x.id, productId: x.product_id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku, stock: sm.get(x.id) ?? 0, min: x.min_stock, price: x.sale_price, active: x.is_active,
           })).filter((r) => r.stock <= r.min)
           setLowCount(rows.length)
           setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)).slice(0, 5))
@@ -147,10 +150,10 @@ export default function Home() {
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className={isOwner ? 'dash-stats' : 'dash-stats dash-stats-2'}>
-                  <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
-                  <div className="dash-stat"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></div>
-                  <div className="dash-stat"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></div>
-                  {isOwner && <div className="dash-stat low"><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></div>}
+                  <Link className={salesTotal > 0 ? 'dash-stat good' : 'dash-stat'} to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></Link>
+                  <Link className="dash-stat" to="/creditos"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></Link>
+                  <Link className="dash-stat" to="/creditos"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></Link>
+                  {isOwner && <Link className="dash-stat low" to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></Link>}
                 </div>
               </section>
               )}
@@ -198,13 +201,18 @@ export default function Home() {
               )}
               {isOwner && low.length > 0 && (
                 <section className="stack">
-                  <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink}>Ver inventario</Link></div>
+                  <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink} state={{ lowOnly: true }}>Ver inventario</Link></div>
                   <div className="dash-list">
                     {low.map((r) => (
-                      <Link key={r.id} className="dash-row" to={stockLink}>
+                      <div key={r.id} className="dash-row" role="button" tabIndex={0}
+                        onClick={() => navigate(stockLink, { state: { lowOnly: true } })}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(stockLink, { state: { lowOnly: true } }) } }}>
                         <span><strong>{r.name}</strong><br /><small className="muted">{r.detail || 'Única'}</small></span>
-                        <span className="right"><strong className={r.stock <= 0 ? 'bad' : 'warn'}>{r.stock} disp.</strong><br /><small className="muted">mín. {r.min}</small></span>
-                      </Link>
+                        <span className="dash-row-side">
+                          <strong className={r.stock <= 0 ? 'bad' : 'warn'}>{r.stock} disp. · mín. {r.min}</strong>
+                          <button type="button" className="btn-soft" onClick={(e) => { e.stopPropagation(); setMoving({ id: r.id, productId: r.productId, name: r.name, detail: r.detail, sku: r.sku, stock: r.stock, min: r.min, price: r.price, active: r.active }) }}>+ Stock</button>
+                        </span>
+                      </div>
                     ))}
                   </div>
                 </section>
@@ -233,6 +241,7 @@ export default function Home() {
           )}
         </>
       )}
+      {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={load} />}
     </div>
   )
 }

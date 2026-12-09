@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
@@ -81,7 +81,10 @@ export default function Catalog() {
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
   const [inactive, setInactive] = useState(false)
-  const [lowOnly, setLowOnly] = useState(false)
+  // Al llegar desde Inicio (tarjeta "Por reponer" o "Ver inventario") el filtro
+  // de stock bajo ya viene activo en el estado de navegación.
+  const locState = useLocation().state as { lowOnly?: boolean } | null
+  const [lowOnly, setLowOnly] = useState(!!locState?.lowOnly)
   const [outOnly, setOutOnly] = useState(false)
   const [catFilter, setCatFilter] = useState('')
   const [catPickOpen, setCatPickOpen] = useState(false)

@@ -108,7 +108,7 @@ input::placeholder { color: #A79A92; font-weight: 400; }
 input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 input:disabled, select:disabled { background: var(--tonal); color: var(--muted); }
 .stack > input, .stack > select, .stack-lg > input, .stack-lg > select { flex: none; }
-.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .catalog-card:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
+.btn:focus-visible, .key:focus-visible, .nav:focus-visible, .tile:focus-visible, .card-btn:focus-visible, .catalog-card:focus-visible, .dash-row:focus-visible, .tab:focus-visible, .link:focus-visible, .pick:focus-visible, .picker-field:focus-visible, .result:focus-visible, .assign:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 40%, transparent); outline-offset: 2px; }
 .search { max-width: 460px; flex: none; width: 100%; border-radius: 16px; }
 .row > .search { flex: 1 1 220px; }
 .stack > .search { max-width: none; }
@@ -219,12 +219,12 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 }
 
 /* Inicio por secciones */
-.hero { background: var(--hero-bg); background: linear-gradient(135deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .18)), var(--hero-bg); color: #fff; border: 1px solid var(--gold-line); border-radius: 18px; padding: 1.1rem 1.2rem 1rem; display: flex; flex-direction: column; gap: .25rem; box-shadow: var(--shadow-lg); min-width: 0; }
+.hero { background: var(--hero-bg); background: linear-gradient(135deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, .18)), var(--hero-bg); color: #fff; border: 1px solid var(--gold-line); border-radius: 18px; padding: .85rem 1.1rem .8rem; display: flex; flex-direction: column; gap: .2rem; box-shadow: var(--shadow-lg); min-width: 0; }
 .hero strong { font-family: 'Fraunces', Georgia, serif; font-size: clamp(1.5rem, 7vw, 1.8rem); font-weight: 600; letter-spacing: .02em; text-transform: uppercase; line-height: 1.15; overflow-wrap: break-word; } .hero small, .hero span { opacity: .95; font-size: .95rem; font-weight: 500; }
 /* Acción principal del POS: vender en un toque, sin buscar la tarjeta entre las demás */
-.hero-cta { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 52px; border-radius: 999px; background: #fff; color: var(--accent); font-weight: 800; font-size: 1.02rem; text-decoration: none; margin-top: .6rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .22); }
+.hero-cta { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 46px; border-radius: 999px; background: #fff; color: var(--accent); font-weight: 800; font-size: 1.02rem; text-decoration: none; margin-top: .45rem; box-shadow: 0 4px 14px rgba(0, 0, 0, .22); }
 .hero-cta:active { transform: scale(.98); }
-.hero-cta.ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255, 255, 255, .75); box-shadow: none; margin-top: .3rem; }
+.hero-cta.ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255, 255, 255, .75); box-shadow: none; margin-top: .25rem; }
 /* Atajos rápidos (montos de apertura de caja, etc.): un toque en vez de teclear */
 .quick-chips { display: flex; gap: .4rem; flex-wrap: wrap; }
 .quick-chip { min-height: 44px; padding: 0 .95rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: .95rem; cursor: pointer; color: var(--ink); }
@@ -343,7 +343,9 @@ html { scroll-padding-bottom: 1rem; overscroll-behavior: none; }
 .dash-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
 .dash-stats-2 { grid-template-columns: repeat(2, 1fr); }
 .dash-stat { display: flex; flex-direction: column; gap: .1rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .65rem .75rem; box-shadow: var(--shadow); min-width: 0; }
-.dash-stat:first-child { grid-column: 1 / -1; padding: .8rem .95rem; }
+/* Las métricas son enlaces táctiles: sin subrayado ni cambio de color de texto. */
+a.dash-stat { text-decoration: none; color: inherit; }
+.dash-stat:first-child { grid-column: 1 / -1; padding: .65rem .85rem; }
 .dash-stat:first-child strong { font-family: 'Fraunces', Georgia, serif; font-size: 1.65rem; font-weight: 600; }
 .dash-stat:first-child strong .cur { font-family: 'Inter', system-ui, sans-serif; font-size: .8rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
 .dash-stat:not(:first-child) { padding: .55rem .6rem; }
@@ -355,10 +357,12 @@ html { scroll-padding-bottom: 1rem; overscroll-behavior: none; }
 .dash-stat small { color: var(--muted); font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-stat strong { font-size: 1.15rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .dash-stat span { color: var(--muted); font-size: .85rem; line-height: 1.35; overflow-wrap: break-word; }
-.dash-list { display: flex; flex-direction: column; gap: .5rem; }
-.dash-row { display: flex; justify-content: space-between; align-items: center; gap: .8rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .5rem .7rem; box-shadow: var(--shadow); text-decoration: none; color: inherit; min-width: 0; }
+.dash-list { display: flex; flex-direction: column; gap: .4rem; }
+.dash-row { display: flex; justify-content: space-between; align-items: center; gap: .8rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .45rem .65rem; box-shadow: var(--shadow); text-decoration: none; color: inherit; min-width: 0; }
+.dash-row-side { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }
+.dash-row-side strong { font-size: .9rem; font-weight: 800; white-space: nowrap; }
 /* Bloque de Caja en Inicio: marfil con borde dorado sutil, estado y acceso directo */
-.caja-block { background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .85rem .95rem; display: flex; flex-direction: column; gap: .4rem; box-shadow: var(--shadow); min-width: 0; }
+.caja-block { background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .7rem .85rem; display: flex; flex-direction: column; gap: .3rem; box-shadow: var(--shadow); min-width: 0; }
 .caja-block h2 { margin: 0; font-family: 'Fraunces', Georgia, serif; font-size: 1.15rem; font-weight: 600; }
 .caja-meta { font-size: .85rem; color: var(--muted); }
 .caja-block .row.between span { color: var(--muted); font-size: .9rem; }
