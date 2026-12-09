@@ -429,6 +429,30 @@ button.inv-row:active { transform: scale(.995); }
 .var-price { color: var(--accent); font-weight: 800; font-size: .95rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .var-actions { display: flex; gap: .4rem; flex-shrink: 0; }
 .var-actions .btn { min-height: 44px; padding: .2rem .65rem; font-size: .82rem; }
+/* Variantes del producto (Catálogo): rediseño compacto y táctil — pestañas para
+   crear varias de golpe con chips o una por una, lista en filas de 2 líneas y
+   Guardar fijo abajo. Solo variables del tema, sin color-mix. */
+.variants-screen h3 { margin: 0; font-size: 1rem; }
+.seg { flex-wrap: nowrap; background: var(--tonal); border-radius: 999px; padding: 3px; }
+.seg .tab { flex: 1 1 0; min-width: 0; background: transparent; box-shadow: none; }
+.seg .tab.on { background: var(--accent); color: #fff; }
+.chip-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip-row .cat-chip { display: inline-flex; align-items: center; gap: .4rem; }
+.cat-chip.sm { min-height: 32px; padding: 0 .65rem; font-size: .82rem; }
+.var-dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--line); flex-shrink: 0; }
+.var-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.var-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.variants-screen .var-row > .var-dot { align-self: flex-start; margin-top: .2rem; }
+.variants-screen .var-main strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.variants-screen .var-main .var-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.variants-screen .var-actions { gap: .3rem; }
+.variants-screen .var-row .icon-btn { width: 32px; height: 32px; }
+.variants-screen .var-del { color: var(--muted); }
+.variants-screen .var-sku-link { align-self: flex-start; padding-left: 0; }
+.stepper.sm { gap: .15rem; }
+.stepper.sm button { width: 32px; height: 32px; font-size: 1.1rem; }
+.stepper .var-qty { min-width: 24px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.modal-foot.variants-foot { box-shadow: 0 -8px 18px rgba(12, 27, 42, .12); }
 /* Modal de Producto (Catálogo): más aire entre secciones, campos y botones más chicos,
    Guardar fijo abajo sin el botón gigante */
 .product-modal { gap: 1.1rem; }

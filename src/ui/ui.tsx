@@ -56,6 +56,8 @@ const ICONS: Record<string, string> = {
   battery: 'M2 8h16v8H2zM22 11v2M6 11v2M10 11v2',
   watch: 'M9 2h6M9 22h6M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM12 10v2l1.5 1',
   wifi: 'M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 20h.01',
+  edit: 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z',
+  trash: 'M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6',
 }
 export function Icon({ name, size = 22 }: { name: keyof typeof ICONS | string; size?: number }) {
   return (

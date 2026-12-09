@@ -31,6 +31,22 @@ const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').r
 const autoSku = (name: string, size: string, color: string) =>
   [slug(name).slice(0, 8) || 'PROD', slug(size), slug(color).slice(0, 4)].filter(Boolean).join('-')
 
+/** Tallas frecuentes para el modo "Varias a la vez" (chips táctiles, sin escribir comas). */
+const SIZE_CHIPS = ['Unitalla', 'XS', 'S', 'M', 'L', 'XL', 'SM/ML', 'ML/XL']
+/** Colores base con su muestra visual (el punto de color de cada chip y de cada fila de la lista). */
+const COLOR_OPTIONS = [
+  { name: 'Negro', hex: '#1F1F1F' },
+  { name: 'Blanco', hex: '#FFFFFF' },
+  { name: 'Beige', hex: '#D9C7A7' },
+  { name: 'Rojo', hex: '#D92B2B' },
+  { name: 'Rosa', hex: '#F472B6' },
+  { name: 'Azul', hex: '#2563EB' },
+  { name: 'Verde', hex: '#16A34A' },
+  { name: 'Café', hex: '#7C4A21' },
+]
+/** Hex del color por nombre (insensible a mayúsculas); undefined si es un tono personalizado. */
+const colorHex = (name: string) => COLOR_OPTIONS.find((c) => c.name.toLowerCase() === name.trim().toLowerCase())?.hex
+
 /** Convierte las filas escritas por el usuario en lo que espera el servidor, o devuelve un mensaje de error. */
 function buildVariants(rows: VRow[]): { variants: Record<string, unknown>[] } | { error: string } {
   if (rows.length === 0) return { error: 'Agrega al menos una variante (aunque sea una sola, sin talla ni color)' }
@@ -155,12 +171,14 @@ export default function Catalog() {
   )
 }
 
-/** Pantalla aparte para agregar variantes de una en una (talla, color, precio, costo, stock...). */
+/** Ventana de variantes del producto: crear varias de golpe con chips (tallas × colores)
+    o una por una, con la lista en filas compactas y Guardar fijo abajo. */
 function VariantsScreen({ rows, setRows, productName, branchName, defaults, doneLabel, busy, onDone, onClose }: {
   rows: VRow[]; setRows: (r: VRow[]) => void; productName: string; branchName: string | null
   defaults: { price: string; cost: string; min: string }; doneLabel: string; busy?: boolean; onDone: () => void; onClose: () => void
 }) {
   const { err } = useUi()
+  // Modo "Una por una": formulario sencillo de una variante.
   const [size, setSize] = useState('')
   const [color, setColor] = useState('')
   const [sku, setSku] = useState('')
@@ -169,11 +187,26 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   const [qty, setQty] = useState('')
   const [min, setMin] = useState('')
   const [editIndex, setEditIndex] = useState<number | null>(null)
-  const [sizes, setSizes] = useState('')
-  const [colors, setColors] = useState('')
-  const split = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean)
+  const [showSku, setShowSku] = useState(false)
+  // Modo "Varias a la vez": tallas y colores elegidos con chips.
+  const [mode, setMode] = useState<'bulk' | 'single'>('bulk')
+  const [selSizes, setSelSizes] = useState<string[]>([])
+  const [selColors, setSelColors] = useState<string[]>([])
+  const [customSizes, setCustomSizes] = useState<string[]>([])
+  const [customColors, setCustomColors] = useState<string[]>([])
+  const [otherSizeOpen, setOtherSizeOpen] = useState(false)
+  const [otherSize, setOtherSize] = useState('')
+  const [otherColor, setOtherColor] = useState('')
+  const [basePrice, setBasePrice] = useState('')
+  const [baseCost, setBaseCost] = useState('')
+  const [baseQty, setBaseQty] = useState('')
+  // Lista: aplicar el mismo stock a todas las variantes.
+  const [applyOpen, setApplyOpen] = useState(false)
+  const [applyQty, setApplyQty] = useState('')
   const same = (a: VRow, s: string, c: string) => a.size.toLowerCase() === s.toLowerCase() && a.color.toLowerCase() === c.toLowerCase()
-  const reset = () => { setSize(''); setColor(''); setSku(''); setPrice(''); setCost(''); setQty(''); setMin(''); setEditIndex(null) }
+  const reset = () => { setSize(''); setColor(''); setSku(''); setPrice(''); setCost(''); setQty(''); setMin(''); setEditIndex(null); setShowSku(false) }
+  // Cambiar de pestaña cancela una edición en curso; la selección de chips se conserva.
+  const switchMode = (m: 'bulk' | 'single') => { if (m !== mode) { reset(); setMode(m) } }
 
   const save = () => {
     if (!size.trim() && !color.trim()) return err('Escribe la talla o el color de la variante')
@@ -188,63 +221,184 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   const edit = (i: number) => {
     const r = rows[i]
     setSize(r.size); setColor(r.color); setSku(r.sku); setPrice(r.price); setCost(r.cost); setQty(r.qty); setMin(r.min); setEditIndex(i)
+    setShowSku(true); setMode('single')
   }
+  const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+  const addOtherSize = () => {
+    const v = otherSize.trim()
+    if (!v) return
+    const existing = [...SIZE_CHIPS, ...customSizes].find((s) => s.toLowerCase() === v.toLowerCase())
+    if (!existing) setCustomSizes([...customSizes, v])
+    if (!selSizes.includes(existing ?? v)) setSelSizes([...selSizes, existing ?? v])
+    setOtherSize(''); setOtherSizeOpen(false)
+  }
+  const addOtherColor = () => {
+    const v = otherColor.trim()
+    if (!v) return
+    const existing = [...COLOR_OPTIONS.map((c) => c.name), ...customColors].find((c) => c.toLowerCase() === v.toLowerCase())
+    if (!existing) setCustomColors([...customColors, v])
+    if (!selColors.includes(existing ?? v)) setSelColors([...selColors, existing ?? v])
+    setOtherColor('')
+  }
+  // Combinaciones NUEVAS que crearía el modo "Varias a la vez": lado vacío
+  // cuenta como 1, menos las que ya están en la lista.
+  const bulkSizes = selSizes.length ? selSizes : ['']
+  const bulkColors = selColors.length ? selColors : ['']
+  let bulkCombos = 0
+  for (const s of bulkSizes) for (const c of bulkColors) if (!rows.some((r) => same(r, s, c))) bulkCombos++
+  const canGenerate = (selSizes.length > 0 || selColors.length > 0) && bulkCombos > 0
   const generate = () => {
-    const S = split(sizes), C = split(colors)
-    if (S.length === 0 && C.length === 0) return err('Escribe al menos una talla o un color')
+    if (selSizes.length === 0 && selColors.length === 0) return err('Elige al menos una talla o un color')
     const out: VRow[] = []
-    for (const s of S.length ? S : ['']) for (const c of C.length ? C : ['']) {
+    for (const s of bulkSizes) for (const c of bulkColors) {
       if (rows.some((r) => same(r, s, c)) || out.some((r) => same(r, s, c))) continue
-      out.push({ size: s, color: c, sku: autoSku(productName, s, c), price: defaults.price, cost: defaults.cost, min: defaults.min || '0', qty: '' })
+      out.push({ size: s, color: c, sku: autoSku(productName, s, c), price: basePrice || defaults.price, cost: baseCost || defaults.cost, min: defaults.min || '0', qty: baseQty })
     }
-    setRows([...rows, ...out]); setSizes(''); setColors('')
+    // Solo se limpia la selección de chips: precio, costo y stock quedan para el siguiente lote.
+    setRows([...rows, ...out]); setSelSizes([]); setSelColors([])
+  }
+  const setRowQty = (i: number, n: number) => setRows(rows.map((r, k) => (k === i ? { ...r, qty: String(Math.max(0, n)) } : r)))
+  const applyStockAll = () => {
+    const n = Number.parseInt(applyQty, 10)
+    if (!Number.isInteger(n) || n < 0) return err('Escribe un stock válido (0 o más)')
+    setRows(rows.map((r) => ({ ...r, qty: String(n) })))
+    setApplyQty(''); setApplyOpen(false)
   }
 
   return (
     <Modal title={`Variantes${productName ? ` · ${productName}` : ''}`} onClose={onClose}>
-      <div className="stack-lg">
-        <section className="stack">
-          <h3>{editIndex === null ? 'Nueva variante' : 'Editar variante'}</h3>
-          <div className="row row-2">
-            <Field label="Talla"><input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} /></Field>
-            <Field label="Color"><input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} /></Field>
-          </div>
-          <div className="row row-2">
-            <Field label="Precio de venta"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-            <Field label="Costo compra"><input inputMode="decimal" placeholder={defaults.cost || '0.00'} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
-          </div>
-          <div className="row row-2">
-            <Field label={branchName ? `Stock en ${branchName}` : 'Stock'}><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
-            <Field label="Stock mínimo"><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-          </div>
-          <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
-          <div className="row">
-            <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
-            {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
-          </div>
-          <small className="muted">Lo que dejes vacío en precio, costo o mínimo toma el valor del producto.</small>
-        </section>
+      <div className="stack variants-screen">
+        <div className="tabs seg" role="tablist" aria-label="Modo de creación">
+          <button type="button" role="tab" aria-selected={mode === 'bulk'} className={mode === 'bulk' ? 'tab on' : 'tab'} onClick={() => switchMode('bulk')}>⚡ Varias a la vez</button>
+          <button type="button" role="tab" aria-selected={mode === 'single'} className={mode === 'single' ? 'tab on' : 'tab'} onClick={() => switchMode('single')}>➕ Una por una</button>
+        </div>
 
-        <details className="card">
-          <summary><strong>Crear varias de golpe</strong> <small className="muted">(todas las combinaciones de tallas y colores)</small></summary>
-          <div className="stack" style={{ marginTop: '.6rem' }}>
-            <Field label="Tallas (separadas por coma)"><input placeholder="S, M, L, XL" value={sizes} onChange={(e) => setSizes(e.target.value)} /></Field>
-            <Field label="Colores (separados por coma)"><input placeholder="Rojo, Negro" value={colors} onChange={(e) => setColors(e.target.value)} /></Field>
-            <Button variant="ghost" onClick={generate}>Crear combinaciones</Button>
-          </div>
-        </details>
+        {mode === 'bulk' ? (
+          <>
+            <section className="stack">
+              <span className="suggest-title">Tallas</span>
+              <div className="chip-row">
+                {[...SIZE_CHIPS, ...customSizes].map((s) => (
+                  <button key={s} type="button" className={selSizes.includes(s) ? 'cat-chip on' : 'cat-chip'} aria-pressed={selSizes.includes(s)} onClick={() => setSelSizes(toggle(selSizes, s))}>{s}</button>
+                ))}
+                <button type="button" className="cat-chip" aria-expanded={otherSizeOpen} onClick={() => setOtherSizeOpen(!otherSizeOpen)}>+ Otra</button>
+              </div>
+              {otherSizeOpen && (
+                <div className="row">
+                  <input autoFocus maxLength={30} placeholder="Otra talla (ej. 2XL)" value={otherSize} onChange={(e) => setOtherSize(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOtherSize() } }} />
+                  <Button variant="ghost" onClick={addOtherSize} aria-label="Agregar otra talla">+</Button>
+                </div>
+              )}
+            </section>
 
-        <section className="stack">
-          <h3>Variantes agregadas ({rows.length})</h3>
-          {rows.length === 0 && <p className="muted">Todavía no hay variantes.</p>}
-          {rows.map((r, i) => (
-            <div key={i} className="assign">
-              <div className="row between"><strong>{[r.size, r.color].filter(Boolean).join(' · ')}</strong><span className="muted">SKU {r.sku}</span></div>
-              <small className="muted">Venta {r.price || defaults.price ? money(parseMoney(r.price || defaults.price) || 0) : '—'} · Compra {r.cost || defaults.cost ? money(parseMoney(r.cost || defaults.cost) || 0) : '—'} · Stock {r.qty || 0} · Mínimo {r.min || defaults.min || 0}</small>
-              <div className="row"><button className="link" onClick={() => edit(i)}>Editar</button><button className="link" onClick={() => setRows(rows.filter((_, k) => k !== i))}>Quitar</button></div>
+            <section className="stack">
+              <span className="suggest-title">Colores</span>
+              <div className="chip-row">
+                {COLOR_OPTIONS.map((c) => (
+                  <button key={c.name} type="button" className={selColors.includes(c.name) ? 'cat-chip on' : 'cat-chip'} aria-pressed={selColors.includes(c.name)} onClick={() => setSelColors(toggle(selColors, c.name))}>
+                    <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                  </button>
+                ))}
+                {customColors.map((c) => (
+                  <button key={c} type="button" className={selColors.includes(c) ? 'cat-chip on' : 'cat-chip'} aria-pressed={selColors.includes(c)} onClick={() => setSelColors(toggle(selColors, c))}>
+                    <span className="var-dot" style={{ background: '#8A8F98' }} aria-hidden="true" />{c}
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                <input maxLength={40} placeholder="Otro color..." value={otherColor} onChange={(e) => setOtherColor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addOtherColor() } }} />
+                <Button variant="ghost" onClick={addOtherColor} aria-label="Agregar otro color">+</Button>
+              </div>
+            </section>
+
+            <section className="stack">
+              <span className="suggest-title">Datos base</span>
+              <div className="var-grid-3">
+                <Field label="Precio venta"><input inputMode="decimal" placeholder="Igual al producto" value={basePrice} onChange={(e) => setBasePrice(e.target.value)} /></Field>
+                <Field label="Costo"><input inputMode="decimal" placeholder="Igual al producto" value={baseCost} onChange={(e) => setBaseCost(e.target.value)} /></Field>
+                <Field label="Stock inicial"><input inputMode="numeric" placeholder="0" value={baseQty} disabled={!branchName} onChange={(e) => setBaseQty(e.target.value)} /></Field>
+              </div>
+              <Button disabled={!canGenerate} onClick={generate}>{bulkCombos > 0 ? `Generar ${bulkCombos} ${bulkCombos === 1 ? 'combinación' : 'combinaciones'}` : 'Generar combinaciones'}</Button>
+            </section>
+          </>
+        ) : (
+          <section className="stack">
+            <h3>{editIndex === null ? 'Nueva variante' : 'Editar variante'}</h3>
+            <div className="row row-2">
+              <Field label="Talla">
+                <input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} />
+                <div className="cat-chips">
+                  {['XS', 'S', 'M', 'L', 'XL', 'Unitalla'].map((s) => (
+                    <button key={s} type="button" className="cat-chip sm" onClick={() => setSize(s)}>{s}</button>
+                  ))}
+                </div>
+              </Field>
+              <Field label="Color">
+                <input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} />
+                <div className="cat-chips">
+                  {COLOR_OPTIONS.map((c) => (
+                    <button key={c.name} type="button" className="cat-chip sm" onClick={() => setColor(c.name)}>
+                      <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                    </button>
+                  ))}
+                </div>
+              </Field>
             </div>
-          ))}
+            <div className="var-grid-4">
+              <Field label="Precio"><input inputMode="decimal" placeholder={defaults.price || '0.00'} value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+              <Field label="Costo"><input inputMode="decimal" placeholder={defaults.cost || '0.00'} value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
+              <Field label="Stock"><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
+              <Field label="Stock mín."><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+            </div>
+            {showSku || editIndex !== null ? (
+              <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
+            ) : (
+              <button type="button" className="link var-sku-link" onClick={() => setShowSku(true)}>+ Agregar SKU manual</button>
+            )}
+            <div className="row">
+              <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
+              {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
+            </div>
+          </section>
+        )}
+
+        <section className="stack">
+          <div className="row between">
+            <h3>Variantes listas ({rows.length})</h3>
+            {rows.length > 0 && <button type="button" className="link" onClick={() => setApplyOpen(!applyOpen)}>Aplicar stock a todas</button>}
+          </div>
+          {applyOpen && (
+            <div className="row">
+              <input inputMode="numeric" placeholder="Ej. 2" value={applyQty} onChange={(e) => setApplyQty(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyStockAll() } }} aria-label="Stock para todas las variantes" />
+              <Button onClick={applyStockAll}>Aplicar</Button>
+            </div>
+          )}
+          {rows.length === 0 && <p className="muted">Todavía no hay variantes.</p>}
+          {rows.map((r, i) => {
+            const label = [r.size, r.color].filter(Boolean).join(' · ') || 'Única'
+            const qtyNum = Number.parseInt(r.qty || '0', 10) || 0
+            return (
+              <div key={i} className="var-row">
+                <span className="var-dot" style={{ background: colorHex(r.color) ?? '#8A8F98' }} aria-hidden="true" />
+                <div className="var-main">
+                  <strong>{label}</strong>
+                  <small className="var-sub">{money(parseMoney(r.price || defaults.price) || 0)} · {r.sku}</small>
+                </div>
+                <div className="var-actions">
+                  <div className="stepper sm">
+                    <button type="button" aria-label={`Quitar una pieza de ${label}`} disabled={qtyNum <= 0} onClick={() => setRowQty(i, qtyNum - 1)}>−</button>
+                    <span className="var-qty">{qtyNum}</span>
+                    <button type="button" aria-label={`Agregar una pieza de ${label}`} onClick={() => setRowQty(i, qtyNum + 1)}>+</button>
+                  </div>
+                  <button type="button" className="icon-btn" aria-label={`Editar variante ${label}`} onClick={() => edit(i)}><Icon name="edit" size={17} /></button>
+                  <button type="button" className="icon-btn var-del" aria-label={`Quitar variante ${label}`} onClick={() => setRows(rows.filter((_, k) => k !== i))}><Icon name="trash" size={17} /></button>
+                </div>
+              </div>
+            )
+          })}
         </section>
+      </div>
+      <div className="modal-foot variants-foot">
         <Button onClick={onDone} busy={busy}>{doneLabel}</Button>
       </div>
     </Modal>
