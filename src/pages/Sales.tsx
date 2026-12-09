@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { fetchAll } from '../lib/fetchAll'
-import { useUi } from '../ui/ui'
+import { Icon, useUi } from '../ui/ui'
 import Ticket from '../pos/Ticket'
 import ReturnModal from '../returns/ReturnModal'
 
@@ -17,6 +18,7 @@ export default function Sales() {
   const [day, setDay] = useState(today())
   const [q, setQ] = useState('')
   const [f, setF] = useState<'all' | 'credit'>('all')
+  const [method, setMethod] = useState<'all' | 'efectivo' | 'transferencia' | 'tarjeta'>('all')
   const [rows, setRows] = useState<Row[] | null>(null)
   const [names, setNames] = useState<Record<string, string>>({})
   const [payNames, setPayNames] = useState<Record<string, string>>({})
@@ -24,7 +26,7 @@ export default function Sales() {
   const [returning, setReturning] = useState<Row | null>(null)
   const [version, setVersion] = useState(0)
   const [visible, setVisible] = useState(100)
-  useEffect(() => { setVisible(100) }, [day, q, f])
+  useEffect(() => { setVisible(100) }, [day, q, f, method])
 
   useEffect(() => {
     if (!branch) return
@@ -64,8 +66,24 @@ export default function Sales() {
     })()
   }, [business, branch, day, err, version])
 
+  // Retroceder/avanzar un día (el de avanzar se deshabilita en el día actual).
+  const shiftDay = (d: number) => {
+    const dt = new Date(`${day}T00:00:00`)
+    dt.setDate(dt.getDate() + d)
+    setDay(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`)
+  }
+  // Filtro por método de pago según los métodos reales del ticket (payNames):
+  // "Tarjeta" cubre Clip, Stori y el nombre genérico viejo "Tarjeta".
+  const methodMatch = (r: Row) => {
+    if (method === 'all') return true
+    const n = payNames[r.id] ?? ''
+    if (method === 'efectivo') return n.includes('Efectivo')
+    if (method === 'transferencia') return n.includes('Transferencia')
+    return n.includes('Clip') || n.includes('Stori') || n.includes('Tarjeta')
+  }
   const shown = (rows ?? []).filter((r) => {
     if (f === 'credit' && r.credit_amount <= 0) return false
+    if (!methodMatch(r)) return false
     const t = q.trim().toLowerCase()
     return !t || String(r.ticket_no).includes(t) || (r.customer_id ? (names[r.customer_id] ?? '').toLowerCase().includes(t) : false)
   })
@@ -76,34 +94,55 @@ export default function Sales() {
   const dayActive = (rows ?? []).filter((r) => r.status !== 'cancelled')
   const dayCancelledCount = (rows ?? []).length - dayActive.length
   const dayCreditCount = dayActive.filter((r) => r.credit_amount > 0).length
+  // Contadores de los chips de método: sobre las ventas activas del día.
+  const methodCount = (m: 'efectivo' | 'transferencia' | 'tarjeta') => dayActive.filter((r) => {
+    const n = payNames[r.id] ?? ''
+    if (m === 'efectivo') return n.includes('Efectivo')
+    if (m === 'transferencia') return n.includes('Transferencia')
+    return n.includes('Clip') || n.includes('Stori') || n.includes('Tarjeta')
+  }).length
   const total = dayActive.reduce((s, r) => s + r.total, 0)
   const creditTotal = dayActive.reduce((s, r) => s + r.credit_amount, 0)
   const visibleRows = shown.slice(0, visible)
   return (
     <div className="stack-lg">
-      <div className="row between">
-        <h1>{isOwner ? 'Ventas de la sucursal' : 'Mis ventas'}</h1>
-        <div className="row">
-          <button className="link" onClick={() => setDay(today())}>Hoy</button>
-          <input type="date" value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} style={{ width: 'auto' }} />
-        </div>
+      <h1>{isOwner ? 'Ventas de la sucursal' : 'Mis ventas'}</h1>
+      <div className="sales-date">
+        <button type="button" className="cat-chip" onClick={() => setDay(today())}>Hoy</button>
+        <button type="button" className="sales-day-btn" aria-label="Día anterior" onClick={() => shiftDay(-1)}>‹</button>
+        <input type="date" value={day} max={today()} onChange={(e) => e.target.value && setDay(e.target.value)} aria-label="Fecha" />
+        <button type="button" className="sales-day-btn" aria-label="Día siguiente" disabled={day === today()} onClick={() => shiftDay(1)}>›</button>
       </div>
       <div className="stack tools">
-        <input className="search" placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar venta por folio o cliente" />
+        <div className="input-icon">
+          <Icon name="search" size={19} />
+          <input placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar venta por folio o cliente" />
+          {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+        </div>
         <div className="cat-chips">
-          <button className={f === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('all')}>Todo · {(rows ?? []).length}</button>
+          <button className={f === 'all' && method === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => { setF('all'); setMethod('all') }}>Todo · {(rows ?? []).length}</button>
           <button className={f === 'credit' ? 'cat-chip on' : 'cat-chip'} onClick={() => setF('credit')}>A crédito · {dayCreditCount}</button>
+          <button className={method === 'efectivo' ? 'cat-chip on' : 'cat-chip'} onClick={() => setMethod(method === 'efectivo' ? 'all' : 'efectivo')}>Efectivo · {methodCount('efectivo')}</button>
+          <button className={method === 'transferencia' ? 'cat-chip on' : 'cat-chip'} onClick={() => setMethod(method === 'transferencia' ? 'all' : 'transferencia')}>Transferencia · {methodCount('transferencia')}</button>
+          <button className={method === 'tarjeta' ? 'cat-chip on' : 'cat-chip'} onClick={() => setMethod(method === 'tarjeta' ? 'all' : 'tarjeta')}>Tarjeta · {methodCount('tarjeta')}</button>
         </div>
       </div>
-      {rows === null ? <p className="muted">Cargando…</p> : shown.length === 0 ? <div className="card"><p>{rows.length === 0 ? 'No hay ventas ese día.' : 'Sin resultados.'}</p></div> : (
+      {rows === null ? <p className="muted">Cargando…</p> : rows.length === 0 ? (
+        <div className="card empty-state">
+          <span className="empty-icon"><Icon name="receipt" size={22} /></span>
+          <p>No hay ventas ese día.</p>
+          <Link className="btn btn-primary" to="/venta">Ir a Punto de venta</Link>
+        </div>
+      ) : (
         <>
           <div className="row row-2">
             <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{dayActive.length} venta(s){dayCancelledCount > 0 ? ` · ${dayCancelledCount} cancelada(s)` : ''}</small></div>
             <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{dayCreditCount} venta(s) a crédito</small></div>
           </div>
+          {shown.length === 0 ? <div className="card"><p>Sin resultados.</p></div> : (
           <div className="stack">
             {visibleRows.map((r) => (
-              <div key={r.id} className="assign">
+              <div key={r.id} className="sale-wrap">
                 <button className="card-btn sale-btn" onClick={() => setOpen(r)}>
                   <span className="sale-main">
                     <strong>Ticket #{r.ticket_no}</strong>{r.kind === 'quick' ? ' · rápida' : ''}{r.status === 'cancelled' ? <span className="badge"> Cancelada</span> : ''}
@@ -121,6 +160,7 @@ export default function Sales() {
               <button className="btn btn-ghost" onClick={() => setVisible((v) => v + 100)}>Mostrar más ({shown.length - visibleRows.length} restantes)</button>
             )}
           </div>
+          )}
         </>
       )}
       {returning && <ReturnModal saleId={returning.id} ticketNo={returning.ticket_no} onClose={() => setReturning(null)} onDone={() => setVersion((v) => v + 1)} />}

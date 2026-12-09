@@ -7,10 +7,10 @@ import { money, round2 } from '../lib/money'
 import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
-import { Button, Field, useUi } from '../ui/ui'
+import { Button, Field, Icon, useUi } from '../ui/ui'
 
-function Pick({ step, label, rows, stock, value, onPick, showPrice }: {
-  step: number; label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; showPrice?: boolean
+function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
+  step: number; label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; forbidOut?: boolean
 }) {
   const [q, setQ] = useState('')
   const hits = useMemo(() => {
@@ -20,19 +20,27 @@ function Pick({ step, label, rows, stock, value, onPick, showPrice }: {
   }, [q, rows])
   if (value) return (
     <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
-      <div className="assign row between"><span>{value.label}<br /><small className="muted">{value.sku}{showPrice ? ` · ${money(value.sale_price)} · ${stock[value.id] ?? 0} disp.` : ''}</small></span>
+      <div className="assign row between exchange-picked"><span className="exchange-picked-info">{value.label}<br /><small className="muted">{value.sku} · {stock[value.id] ?? 0} disp.</small></span>
+        <strong className="pick-price">{money(value.sale_price)}</strong>
         <button className="link" onClick={() => { onPick(null); setQ('') }}>Cambiar</button></div></div>
   )
   return (
     <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
-      <input className="search" placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} aria-label={label} />
+      <div className="input-icon">
+        <Icon name="search" size={20} />
+        <input placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} aria-label={label} />
+        {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
+      </div>
       {q.trim() !== '' && hits.length === 0 && <p className="muted">Sin resultados para “{q.trim()}”.</p>}
       {hits.map((r) => {
-        // AUD-57: la prenda nueva sin existencias no se puede elegir.
-        const out = showPrice && (stock[r.id] ?? 0) <= 0
+        // AUD-57: la prenda nueva sin existencias no se puede elegir. La
+        // prenda devuelta puede tener 0 existencias y sí debe poder elegirse,
+        // por eso el bloqueo solo aplica con forbidOut (paso 3).
+        const out = forbidOut && (stock[r.id] ?? 0) <= 0
         return (
-          <button key={r.id} className="assign card-btn" style={{ textAlign: 'left' }} disabled={out} onClick={() => onPick(r)}>
-            {r.label}<br /><small className="muted">{r.sku}{showPrice ? ` · ${money(r.sale_price)} · ${stock[r.id] ?? 0} disp.` : ''}</small>
+          <button key={r.id} className="assign card-btn row exchange-hit" disabled={out} onClick={() => onPick(r)}>
+            <span className="exchange-hit-info">{r.label}<br /><small className="muted">{r.sku} · {stock[r.id] ?? 0} disp.</small></span>
+            <strong className="pick-price">{money(r.sale_price)}</strong>
           </button>
         )
       })}
@@ -61,6 +69,10 @@ export default function Exchange() {
   if (!session) return <div className="alert alert-warn">Para registrar un cambio necesitas una caja abierta. <Link className="link" to="/caja">Ir a Caja</Link></div>
 
   const cashMethod = methods.find((m) => m.kind === 'cash') ?? methods[0]
+  // Resumen previo SOLO VISUAL de la diferencia (next - orig). El cobro real
+  // lo calcula el servidor y llega por DETAIL amount_due (AUD-11); este
+  // indicador se oculta cuando due !== null para no duplicar el sum-box.
+  const previewDiff = orig && next ? round2(next.sale_price - orig.sale_price) : null
   const send = async (payments: { method_id: string; amount: number }[]) => {
     const t = Number(ticket)
     if (!Number.isInteger(t) || t < 1) return err('Escribe el número de ticket de la venta original')
@@ -92,15 +104,28 @@ export default function Exchange() {
       {result && <div className="alert alert-ok" role="status">{result}</div>}
       <div className="card stack">
         <h2><span className="step-n">1</span> Venta original</h2>
-        <Field label="Número de ticket de la venta original"><input inputMode="numeric" value={ticket} onChange={(e) => { setTicket(e.target.value); setDue(null) }} /></Field>
+        <Field label="Número de ticket de la venta original">
+          <div className="input-icon">
+            <input inputMode="numeric" value={ticket} onChange={(e) => { setTicket(e.target.value); setDue(null) }} aria-label="Número de ticket de la venta original" />
+            {ticket !== '' && <button type="button" className="icon-btn" aria-label="Limpiar número de ticket" onClick={() => { setTicket(''); setDue(null) }}><Icon name="x" size={18} /></button>}
+          </div>
+        </Field>
       </div>
       <div className="card stack">
         <Pick step={2} label="Prenda que devuelve el cliente" rows={rows} stock={stock} value={orig} onPick={(v) => { setOrig(v); setDue(null) }} />
       </div>
       <div className="card stack">
-        <Pick step={3} label="Prenda nueva que se lleva" rows={rows} stock={stock} value={next} onPick={(v) => { setNext(v); setDue(null) }} showPrice />
+        <Pick step={3} label="Prenda nueva que se lleva" rows={rows} stock={stock} value={next} onPick={(v) => { setNext(v); setDue(null) }} forbidOut />
         {due === null ? (
-          <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine}>Registrar cambio</Button>
+          <div className="stack">
+            {previewDiff !== null && (
+              <div className="sum-box diff-preview">
+                <div className="sum-row"><span>{previewDiff > 0 ? 'Cobrar diferencia' : previewDiff < 0 ? 'Sin devolución de efectivo' : 'Diferencia a cobrar'}</span><strong className={previewDiff < 0 ? 'diff-less' : 'due-amount'}>{previewDiff > 0 ? `+${money(previewDiff)}` : previewDiff < 0 ? `−${money(-previewDiff)}` : money(0)}</strong></div>
+                <p className="muted">{previewDiff > 0 ? 'La prenda nueva es más cara.' : previewDiff < 0 ? `Más barata por ${money(-previewDiff)} — no se devuelve dinero.` : 'Mismo precio — sin cobro.'}</p>
+              </div>
+            )}
+            <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine}>Registrar cambio</Button>
+          </div>
         ) : (
           <div className="stack">
             <div className="sum-box">
@@ -114,7 +139,11 @@ export default function Exchange() {
           </div>
         )}
       </div>
-      <p className="fine">Mismo precio: sin cobro. Más cara: se cobra solo la diferencia. Más barata: no se devuelve dinero por la diferencia. Se descuenta la prenda nueva y se reintegra la original.</p>
+      <ul className="exchange-rules">
+        <li><span className="rule-badge">Mismo precio</span> sin cobro</li>
+        <li><span className="rule-badge">Más cara</span> se cobra solo la diferencia</li>
+        <li><span className="rule-badge">Más barata</span> no se devuelve dinero; se descuenta la prenda nueva y se reintegra la original</li>
+      </ul>
     </div>
   )
 }
