@@ -51,6 +51,14 @@ export default function Expenses() {
   useEffect(() => { void load() }, [load])
 
   const total = useMemo(() => rows.reduce((s, r) => s + r.amount, 0), [rows])
+  /** De qué caja salió un gasto: nombre del cajero de la sesión, o "De caja"
+   *  si la sesión ya no está en la lista de abiertas. */
+  const cashierOf = (sessionId: string | null) => {
+    if (!sessionId) return null
+    const s = sessions.find((x) => x.id === sessionId)
+    const name = s ? names[s.cashier_id] : undefined
+    return name ? `Caja · ${name}` : 'De caja'
+  }
   /** AUD-04: eliminar un gasto (solo el dueño). Si salió de una caja, su
    *  movimiento de caja también se elimina para que el corte siga cuadrando. */
   const deleteExpense = async (r: Expense) => {
@@ -63,24 +71,24 @@ export default function Expenses() {
   if (!branch) return null
   return (
     <div className="stack-lg">
-      <div className="row between"><h1>Gastos · {branch.name}</h1><Button onClick={() => setCreating(true)}>Nuevo gasto</Button></div>
-      <div className="row row-2 expenses-head">
-        <Field label="Mes">
-          <div className="row">
-            <button type="button" className="btn btn-ghost" aria-label="Mes anterior" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="grow" aria-label="Mes" />
-            <button type="button" className="btn btn-ghost" aria-label="Mes siguiente" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
-          </div>
-        </Field>
-        <div className="sum-box grow"><div className="sum-row"><span>Total</span><strong className="amt-bad">{money(total)}</strong></div></div>
+      <h1>Gastos · {branch.name}</h1>
+      <div className="expenses-month">
+        <button type="button" className="sales-day-btn" aria-label="Mes anterior" onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+        <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mes" />
+        <button type="button" className="sales-day-btn" aria-label="Mes siguiente" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
       </div>
-      <p className="muted">El dueño puede corregir o eliminar un gasto. Si el gasto salió de una caja, su movimiento de caja se actualiza también.</p>
+      <div className="row between expenses-summary">
+        <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong className="amt-bad">{money(total)}</strong></div></div>
+        <Button onClick={() => setCreating(true)}>+ Nuevo gasto</Button>
+      </div>
       {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
         <div className="stack">
-          {rows.map((r) => (
+          {rows.map((r) => {
+            const cashier = cashierOf(r.session_id)
+            return (
             <div key={r.id} className="assign">
-              <div className="row between"><strong>{r.concept}</strong><strong className="amt-bad">{money(r.amount)}</strong></div>
-              <small className="muted">{r.expense_date} · {r.created_by ? names[r.created_by] ?? '' : ''} · registrado {dateTime(r.created_at)}{r.session_id ? ' · de la caja' : ''}</small>
+              <div className="row between"><strong>{r.concept}</strong><span className="right">{cashier && <><span className="badge">{cashier}</span><br /></>}<strong className="amt-bad">{money(r.amount)}</strong></span></div>
+              <small className="muted">{r.expense_date} · {r.created_by ? names[r.created_by] ?? '' : ''} · registrado {dateTime(r.created_at)}</small>
               {isOwner && (
                 <div className="row">
                   <button type="button" className="link" onClick={() => setEditing(r)}>Editar</button>
@@ -88,7 +96,8 @@ export default function Expenses() {
                 </div>
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
       {creating && <NewExpense branchId={branch.id} sessions={sessions} names={names} onClose={() => setCreating(false)} onDone={() => { setCreating(false); void load() }} />}
@@ -156,6 +165,11 @@ function NewExpense({ branchId, sessions, names, onClose, onDone }: {
     <Modal title="Nuevo gasto" onClose={onClose}>
       <div className="stack">
         <Field label="Concepto"><input maxLength={200} value={concept} onChange={(e) => setConcept(e.target.value)} /></Field>
+        <div className="chip-row">
+          {['Bolsas / Empaque', 'Servicios', 'Limpieza', 'Envíos', 'Renta'].map((s) => (
+            <button type="button" key={s} className="cat-chip sm" onClick={() => setConcept(s)}>{s}</button>
+          ))}
+        </div>
         <div className="row row-2">
           <Field label="Importe"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
           <Field label="Fecha"><input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} /></Field>

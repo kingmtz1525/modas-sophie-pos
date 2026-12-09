@@ -571,11 +571,22 @@ button.inv-row:active { transform: scale(.995); }
 .skel-c { width: 40%; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .row-2 > .cat-col { flex: 1 1 0; min-width: 0; }
-/* Gastos: el total conserva su ancho y el Mes toma el resto, para que el nombre
-   del mes se vea completo y no se corte */
-.expenses-head > .sum-box { flex: 0 0 auto; border-color: var(--gold-line); }
+/* Gastos: el navegador de mes va en una sola línea (‹ · mes · ›) y la fila
+   Total del mes + Nuevo gasto no se apila en móvil */
+.expenses-month { display: flex; align-items: center; gap: .45rem; }
+.expenses-month input[type="month"] { flex: 1; min-width: 0; }
+.stack-lg > .row.between.expenses-summary { flex-direction: row; flex-wrap: nowrap; align-items: center; }
+.expenses-summary > .sum-box { flex: 1 1 auto; min-width: 0; border-color: var(--gold-line); }
 /* Reportes: filtros de período en una sola fila deslizable y datos clave
    destacados en dos bloques lado a lado */
+/* Reportes: filtros y bloques compactos, menos scroll */
+.report-filters { gap: .6rem; }
+.report-filters .report-actions { justify-content: space-between; }
+.report-block { gap: .55rem; }
+.report-block h2 { margin-bottom: 0; }
+.report-block h3.report-sec { margin: .35rem 0 0; font-size: .92rem; }
+.report-block .caja-sum-row { padding: .14rem 0; }
+.report-block .kpi { padding: .5rem .65rem; }
 .report-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .report-tabs::-webkit-scrollbar { display: none; }
 .report-tabs .tab { flex-shrink: 0; }

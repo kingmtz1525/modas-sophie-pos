@@ -111,9 +111,9 @@ export default function Reports() {
 
   return (
     <div className="stack-lg">
-      <div className="row between"><h1>Reportes</h1>{shownReport && <Button onClick={download}>Exportar CSV</Button>}</div>
+      <h1>Reportes</h1>
 
-      <div className="card stack">
+      <div className="card stack report-filters">
         <div className="tabs report-tabs">
           {([['today', 'Hoy'], ['week', 'Esta semana'], ['month', 'Este mes'], ['custom', 'Rango']] as const).map(([k, t]) => (
             <button key={k} className={preset === k ? 'tab on' : 'tab'} onClick={() => setPreset(k)}>{t}</button>
@@ -138,10 +138,13 @@ export default function Reports() {
             ]} />
           )}
         </div>
-        <button type="button" className={compare ? 'cat-chip on' : 'cat-chip'} onClick={() => setCompare(!compare)}>Comparar con período anterior</button>
+        <div className="row report-actions">
+          <button type="button" className={compare ? 'cat-chip on' : 'cat-chip'} onClick={() => setCompare(!compare)}>Comparar con período anterior</button>
+          {shownReport && <Button variant="ghost" onClick={download}>Exportar CSV</Button>}
+        </div>
       </div>
 
-      <div className="alert alert-warn">Las ganancias son <strong>estimaciones</strong>: usan el costo de cada producto al momento de la venta.</div>
+      <p className="muted">Las ganancias son estimaciones: usan el costo de cada producto al momento de la venta.</p>
       {loading && <p className="muted">Calculando…</p>}
 
       {shownReport && (
@@ -151,7 +154,7 @@ export default function Reports() {
             <div className="card"><p>Sin ventas en este período.</p></div>
           )}
           {showCombined && (
-            <div className="card stack">
+            <div className="card stack report-block">
               <h2>Consolidado de los negocios</h2>
               <div className="row row-2">
                 <Kpi l="Ventas netas" v={money(shownReport.combined.net_sales)} tone="accent" sub={prev ? delta(shownReport.combined.net_sales, prev.combined.net_sales).trim() : undefined} />
@@ -169,7 +172,7 @@ export default function Reports() {
           {shownReport.businesses.map((b) => {
             const p = prevOf(b.business_id)
             return (
-              <div key={b.business_id} className="card stack">
+              <div key={b.business_id} className="card stack report-block">
                 <div className="row between"><h2>{b.business}</h2>{showCombined && <span className="badge on">{b.share_net_sales_pct}% de las ventas · {b.share_gross_profit_pct}% de la ganancia</span>}</div>
                 <div className="row row-2">
                   <Kpi l="Ventas netas" v={money(b.net_sales)} tone="accent" sub={p ? delta(b.net_sales, p.net_sales).trim() : undefined} />
@@ -184,7 +187,7 @@ export default function Reports() {
                   <Line l="Ganancia bruta estimada" v={money(b.gross_profit_estimated)} strong tone="accent" slim />
                   <Line l="Gastos" v={money(b.expenses)} slim />
                 </div>
-                <h3>Créditos y caja</h3>
+                <h3 className="report-sec">Créditos y caja</h3>
                 <div className="caja-sum">
                   <Line l="Ventas a crédito (otorgado)" v={money(b.credit_given)} slim />
                   <Line l="Abonos cobrados" v={money(b.credit_collections)} tone="ok" slim />
@@ -192,9 +195,9 @@ export default function Reports() {
                   <Line l="Diferencias de caja" v={money(b.cash_difference)} slim />
                 </div>
                 {b.lines_without_known_cost > 0 && <div className="alert alert-warn">{b.lines_without_known_cost} línea(s) sin costo conocido cuentan con costo 0: la ganancia puede estar inflada.</div>}
-                {b.by_method.length > 0 && <><h3>Dinero cobrado por método</h3><div className="caja-sum">{b.by_method.map((m) => <Line key={m.method} l={m.method} v={money(m.amount)} slim />)}</div></>}
-                {b.by_branch.length > 0 && <><h3>Ventas por sucursal</h3><div className="caja-sum">{b.by_branch.map((x) => <Line key={x.branch_id} l={`${x.branch} (${x.sales_count})`} v={money(x.sales_total)} slim />)}</div></>}
-                {b.by_cashier.length > 0 && <><h3>Ventas por cajero</h3><div className="caja-sum">{b.by_cashier.map((x) => <Line key={x.cashier_id} l={`${x.cashier} (${x.sales_count})`} v={money(x.sales_total)} slim />)}</div></>}
+                {b.by_method.length > 0 && <><h3 className="report-sec">Dinero cobrado por método</h3><div className="caja-sum">{b.by_method.map((m) => <Line key={m.method} l={m.method} v={money(m.amount)} slim />)}</div></>}
+                {b.by_branch.length > 0 && <><h3 className="report-sec">Ventas por sucursal</h3><div className="caja-sum">{b.by_branch.map((x) => <Line key={x.branch_id} l={`${x.branch} (${x.sales_count})`} v={money(x.sales_total)} slim />)}</div></>}
+                {b.by_cashier.length > 0 && <><h3 className="report-sec">Ventas por cajero</h3><div className="caja-sum">{b.by_cashier.map((x) => <Line key={x.cashier_id} l={`${x.cashier} (${x.sales_count})`} v={money(x.sales_total)} slim />)}</div></>}
               </div>
             )
           })}
