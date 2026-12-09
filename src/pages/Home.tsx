@@ -118,7 +118,7 @@ export default function Home() {
       <div className="hero">
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
-        {!noAccess && branch && <span>{branch.name}</span>}
+        {!noAccess && branch && <span>{isOwner ? 'Panel de Dueño · Sucursal' : 'Punto de Venta · Vendedora'}</span>}
         {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
         {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={20} /> Ver productos</Link>}
       </div>
@@ -147,9 +147,9 @@ export default function Home() {
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className={isOwner ? 'dash-stats' : 'dash-stats dash-stats-2'}>
-                  <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}</strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
+                  <div className="dash-stat good"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></div>
                   <div className="dash-stat"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></div>
-                  <div className="dash-stat"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? `${creditsCount} crédito${creditsCount === 1 ? '' : 's'} pendientes` : 'sin pendientes'}</span></div>
+                  <div className="dash-stat"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></div>
                   {isOwner && <div className="dash-stat low"><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></div>}
                 </div>
               </section>
