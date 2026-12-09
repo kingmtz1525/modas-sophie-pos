@@ -460,6 +460,14 @@ button.inv-row:active { transform: scale(.995); }
 .product-modal input, .product-modal select { min-height: 42px; font-size: .95rem; }
 .product-modal .row.between > .btn { min-height: 36px; padding: .3rem .9rem; font-size: .88rem; }
 .product-foot .btn-primary { min-height: 44px; font-size: .95rem; border-radius: 999px; }
+.product-foot { box-shadow: 0 -8px 18px rgba(12, 27, 42, .12); }
+/* Nuevo producto: línea de ganancia/margen bajo Precio/Costo y tarjeta destacada
+   para abrir las variantes. Solo variables del tema, sin color-mix. */
+.profit-line { margin: 0; font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.profit-line strong { font-weight: 800; }
+.variants-cta { display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 56px; padding: .65rem .9rem; border-radius: 16px; border: 1px solid transparent; background: var(--accent-soft, var(--tonal)); color: var(--accent); font-weight: 800; font-size: .95rem; cursor: pointer; text-align: left; }
+.variants-cta > span { flex: 1 1 auto; min-width: 0; }
+.variants-cta:active { transform: scale(.995); }
 /* Modal de Producto: interruptor de estado en el encabezado, enlace "Más datos"
    con flecha, botón rosa suave y badges de stock con semáforo. Solo variables
    del tema y tintes suaves, sin color-mix. */

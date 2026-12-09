@@ -436,6 +436,12 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   const myVars = vars.filter((v) => v.product_id === currentId)
   const modelsArr = models.split(',').map((s) => s.trim()).filter(Boolean)
   const hasVariants = rows.length > 0
+  // Nuevo producto: ganancia y margen en vivo bajo Precio/Costo (solo si ambos son válidos y el precio > 0).
+  const saleNum = parseMoney(price)
+  const costNum = parseMoney(cost)
+  const showProfit = !Number.isNaN(saleNum) && !Number.isNaN(costNum) && saleNum > 0
+  const gainNum = saleNum - costNum
+  const marginPct = showProfit ? Math.round((gainNum / saleNum) * 100) : 0
 
   const send = async (list: VRow[], productId: string | null) => {
     const built = buildVariants(list)
@@ -544,22 +550,33 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
           {!currentId && (
             <>
               <div className="row row-2">
-                <Field label="Precio de venta" hint="Lo que paga el cliente"><input inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-                <Field label="Costo compra" hint="Lo que te cuesta (solo lo ves tú)"><input inputMode="decimal" placeholder="0.00" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
+                <Field label="Precio de venta"><input inputMode="decimal" placeholder="$0.00" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
+                <Field label="Costo compra"><input inputMode="decimal" placeholder="$0.00" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>
               </div>
+              {showProfit && (
+                <p className="profit-line">Ganancia: <strong style={{ color: gainNum >= 0 ? 'var(--accent)' : 'var(--err)' }}>{money(gainNum)}</strong> · Margen {marginPct}%</p>
+              )}
               <div className="row row-2">
                 <Field label={branch ? `Stock en ${branch.name}` : 'Stock'} hint={hasVariants ? 'Con variantes, el stock se captura en cada una' : undefined}>
                   <input inputMode="numeric" placeholder="0" value={hasVariants ? String(rows.reduce((s, r) => s + (Number(r.qty) || 0), 0)) : qty} disabled={hasVariants || !branch} onChange={(e) => setQty(e.target.value)} />
                 </Field>
-                <Field label="Stock mínimo" hint="Avisa cuando baje de aquí"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
+                <Field label="Stock mínimo"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
               </div>
-              {!hasVariants && <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>}
-              <button className="btn btn-ghost" type="button" onClick={() => setVariantsOpen(true)}>
-                {hasVariants ? `Variantes (${rows.length}) · ver o agregar` : 'Variantes (talla, color…)'}
+              <button className="variants-cta" type="button" onClick={() => setVariantsOpen(true)}>
+                <Icon name="tag" size={20} />
+                <span>{hasVariants ? `Variantes (${rows.length}) · ver o agregar` : 'Variantes (talla, color…)'}</span>
+                <Icon name="chevron" size={18} />
               </button>
+              {!hasVariants && (
+                <Field label="SKU o código de barras (opcional)">
+                  <div className="input-icon">
+                    <Icon name="barcode" size={18} />
+                    <input maxLength={60} placeholder="Auto si vacío" value={sku} onChange={(e) => setSku(e.target.value)} />
+                  </div>
+                </Field>
+              )}
               <button className={more ? 'link more-link open' : 'link more-link'} type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}<span className="more-chev"><Icon name="chevron" size={16} /></span></button>
               {more && moreFields}
-              <p className="muted">{hasVariants ? 'Se guarda el producto con todas sus variantes.' : 'Sin variantes se guarda solo este producto. Si lo necesitas, agrega variantes después.'}</p>
             </>
           )}
           {currentId && (

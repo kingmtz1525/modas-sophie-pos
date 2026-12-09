@@ -35,6 +35,7 @@ const ICONS: Record<string, string> = {
   cash: 'M3 7h18v10H3zM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 10h.01M18 14h.01',
   box: 'M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8',
   tag: 'M20 12l-8 8-9-9V3h8zM7.5 7.5h.01',
+  barcode: 'M4 6v12M7.5 6v12M10 6v12M13.5 6v12M15 6v12M18.5 6v12M21 6v12',
   chart: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   shield: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
   swap: 'M7 7h13l-3-3M17 17H4l3 3',
