@@ -23,7 +23,12 @@ const fetchWithTimeout: typeof fetch = (input, init) =>
 // quedaba en la pantalla de inicio aunque Supabase ya lo había autenticado
 // (pasó el 2026-12-10: Google vinculado bien y last_sign_in_at registrado,
 // pero la app no entró).
+// flowType 'pkce': el flujo nativo de Google en la APK (ver nativeOAuth.ts)
+// regresa con `?code=` al deep link y lo intercambia con exchangeCodeForSession.
+// En el navegador no cambia nada: auth-js intercambia el `?code=` al cargar,
+// borra el parámetro de la URL y un intercambio fallido no invalida la
+// sesión que ya existe.
 export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'msp.auth' },
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce', storageKey: 'msp.auth' },
   global: { fetch: fetchWithTimeout },
 })

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
+import { signInGoogleNative } from '../lib/nativeOAuth'
 import { applyTheme, logoForTheme, readLastTheme, useLogos } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
 import { errText } from '../lib/errors'
@@ -74,6 +76,16 @@ export default function Login() {
     if (googleBusy) return
     setGoogleBusy(true); setError(null)
     try {
+      // En la APK instalada el flujo web no regresa: Capacitor abre las URLs
+      // externas en Chrome y la sesión se queda ahí. Ahí se usa el flujo
+      // nativo (PKCE + deep link + Custom Tab); el resultado llega por
+      // appUrlOpen (ver nativeOAuth.ts).
+      if (Capacitor.isNativePlatform()) {
+        const r = await signInGoogleNative()
+        setGoogleBusy(false)
+        if (!r.ok) setError(r.message)
+        return
+      }
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: window.location.origin },

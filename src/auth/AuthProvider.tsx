@@ -3,6 +3,7 @@ import { supabase, SUPABASE_KEY, SUPABASE_URL } from '../lib/supabase'
 import { clearBranchData, clearUserData, readJson, userKey, writeJson } from '../lib/storage'
 import { clearDevice, getDevice, saveDevice } from '../lib/device'
 import { writeErrorContext } from '../lib/errorLog'
+import { setupNativeOAuthReturn } from '../lib/nativeOAuth'
 import type { Assignment, Branch, Business, Profile } from '../types'
 
 type Status = 'loading' | 'signedOut' | 'ready'
@@ -104,6 +105,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!profile) return
     await loadAccess(profile.id)
   }, [profile, loadAccess])
+
+  // Regreso del inicio con Google dentro de la APK instalada (flujo nativo
+  // PKCE + deep link, ver nativeOAuth.ts): si el intercambio falla, el aviso
+  // se muestra en la pantalla de Login. En el navegador no se registra nada.
+  useEffect(() => {
+    setupNativeOAuthReturn((msg) => setNotice(msg))
+  }, [])
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
