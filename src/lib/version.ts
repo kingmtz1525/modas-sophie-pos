@@ -4,4 +4,4 @@
  * teléfono dice "sigue igual", se sabe de un vistazo si trae la versión
  * nueva o sigue con una vieja guardada en caché.
  */
-export const APP_VERSION = '2026-12-10 13:30'
+export const APP_VERSION = '2026-12-10 13:44'
