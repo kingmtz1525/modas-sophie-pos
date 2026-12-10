@@ -155,13 +155,28 @@ export default function Shell() {
     if (location.pathname === '/') armExitGuard()
     else disarmExitGuard()
   }, [location.pathname])
-  // Al tocar una opción del menú, el cajón se cierra de forma síncrona ANTES
-  // de navegar: así su entrada de historial se borra antes de empujar la
-  // ruta nueva y no queda enterrada debajo (cada entrada enterrada costaba
-  // un regreso de más y hacía que el regreso cayera en pantallas viejas).
+  // Al tocar una opción del menú, el cajón se cierra de forma síncrona y se
+  // navega con replace: la ruta nueva REEMPLAZA la entrada del cajón en vez
+  // de empujarse encima. Así la limpieza diferida de release() ve que la
+  // entrada ya no es la actual (comprobación de backId) y nunca llama a
+  // history.back(): no hay travesía encolada que pueda comerse la ruta.
+  // Diferir la navegación un tick NO basta: en un navegador real la travesía
+  // del historial es una tarea (macrotask) que se encola cuando corre la
+  // limpieza, después de que ya se programó el temporizador de navegación, así
+  // que la navegación correría primero y la travesía luego se comería la ruta
+  // (regresión 4379b8c, repetida con el tick en el intento siguiente). Sin
+  // cajón abierto (el menú de escritorio, siempre visible) se deja la
+  // navegación normal.
   const closeDrawerSync = useCallback(() => {
     if (drawer) flushSync(() => setDrawer(false))
   }, [drawer])
+  const goFromDrawer = useCallback((e: React.MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (!drawer) return
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    e.preventDefault()
+    closeDrawerSync()
+    navigate(to, { replace: true })
+  }, [drawer, closeDrawerSync, navigate])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
   // Cada negocio tiene su propio tema: Modas Sophie usa la paleta boutique
@@ -226,14 +241,14 @@ export default function Shell() {
           <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
         </div>
         <nav>
-          <NavLink to="/" end onClick={closeDrawerSync} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
+          <NavLink to="/" end onClick={(e) => goFromDrawer(e, '/')} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
           {SECTIONS.map((s) => {
             const list = items.filter((n) => n.section === s)
             return list.length === 0 ? null : (
               <div key={s} className="nav-group">
                 <div className="nav-section">{s}</div>
                 {list.map((n) => (
-                  <NavLink key={n.to} to={n.to} onClick={closeDrawerSync} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
+                  <NavLink key={n.to} to={n.to} onClick={(e) => goFromDrawer(e, n.to)} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
                 ))}
               </div>
             )

@@ -7,9 +7,17 @@
  * registra aquí su cierre y empuja una entrada de historial con el mismo
  * URL: al pulsar atrás, el `popstate` cierra solo lo de arriba y la pantalla
  * queda donde estaba. Al cerrar con la X o un botón, la entrada empujada se
- * borra de inmediato con un `history.back()` (y el `popstate` que provoca se
- * traga): si la limpieza fuera diferida, un regreso real justo después de
- * cerrar con la X recorrería una entrada ya muerta y no haría nada.
+ * borra con un `history.back()` diferido (setTimeout 0 con comprobación de
+ * que la entrada siga siendo la actual): si la limpieza fuera inmediata,
+ * history.back() solo encolaría la travesía (el popstate es asíncrono)
+ * mientras el pushState de una navegación en la misma tarea aterrizaría
+ * encima de la entrada aún no eliminada, y la travesía luego se comería la
+ * ruta nueva (regresión 4379b8c). Por eso quien cierra para navegar lo hace
+ * con replace: la ruta nueva REEMPLAZA la entrada del cajón/modal, así la
+ * comprobación de backId de la limpieza ya no coincide y nunca se encola
+ * esa travesía. Diferir la navegación un tick NO basta: en un navegador real
+ * la travesía es una tarea (macrotask) que se encola cuando corre la
+ * limpieza, después de que ya se programó el temporizador de navegación.
  *
  * Salir solo con dos regresos en Inicio: con la pila vacía y en la ruta `/`,
  * Shell arma una entrada de guardia. El primer regreso la consume y solo
@@ -17,8 +25,11 @@
  * el segundo regreso no tiene nada que recorrer y el WebView/TWA sale de
  * la app). Si no hay segundo regreso, la guardia se vuelve a armar al
  * expirar la ventana, para que un regreso mucho después no saque de la app
- * sin avisar. El regreso normal entre rutas sigue funcionando con una sola
- * pulsación, y con un modal abierto el regreso lo cierra sin mostrar el aviso.
+ * sin avisar. Al volver a Inicio con el regreso se cae sobre la guardia que
+ * quedó enterrada bajo la ruta: se reutiliza (no se empuja otra), o salir
+ * pediría 3 regresos en vez de 2. El regreso normal entre rutas sigue
+ * funcionando con una sola pulsación, y con un modal abierto el regreso lo
+ * cierra sin mostrar el aviso.
  *
  * El historial es inyectable para poder probar el módulo con uno falso
  * (`setBackHistoryForTests`) y el `popstate` se simula con
@@ -71,6 +82,11 @@ function readBackId(state: unknown): string | null {
     return typeof id === 'string' ? id : null
   }
   return null
+}
+
+function readGuard(state: unknown): boolean {
+  return !!state && typeof state === 'object' && 'exitGuard' in state
+    && (state as { exitGuard?: unknown }).exitGuard === true
 }
 
 function clearGuardTimer() {
@@ -126,6 +142,11 @@ export function setExitGuard(config: ExitGuardConfig | null) {
 export function armExitGuard() {
   if (!exitGuard || guardArmed || stack.length > 0) return
   if (!exitGuard.isRoot()) return
+  // Si la entrada actual YA es una guardia (se volvió a Inicio con el
+  // regreso y se cayó sobre ella, que quedó enterrada bajo la ruta), no se
+  // empuja otra: se reutiliza. Sin esto, cada viaje de ida y vuelta
+  // acumulaba una guardia y salir pedía 3 regresos en vez de 2.
+  if (readGuard(hist.state)) { guardArmed = true; return }
   hist.pushState({ exitGuard: true }, '')
   guardArmed = true
 }
@@ -171,18 +192,30 @@ export function registerBackAction(close: () => void): () => void {
     released = true
     const i = stack.indexOf(entry)
     if (i >= 0) stack.splice(i, 1)
-    // Limpieza inmediata: si mi entrada sigue siendo la actual, se borra
-    // con history.back() y el popstate que provoca se traga. Al ser
-    // inmediata, un regreso real justo después de cerrar con la X ya no se
-    // pierde recorriendo una entrada muerta. Si otro modal reemplazó mi
-    // entrada en el mismo commit (Cobrar -> Ticket), mi entrada ya no es
-    // la actual y no se toca el historial: el modal nuevo empuja la suya.
-    if (readBackId(h.state) === id) {
-      suppressNextPop = true
-      h.back()
-    }
-    // Con la pila vacía, la guardia de salida puede volver a armarse en Inicio.
-    if (stack.length === 0) tryArmExitGuard()
+    // Diferido: si en este mismo commit otro modal reemplazó mi entrada
+    // (Cobrar -> Ticket), mi entrada ya no es la actual y no se toca el
+    // historial; si sigue siendo la actual, se borra para no dejar una
+    // entrada fantasma que el siguiente regreso recorrería en vano. La
+    // limpieza es diferida a propósito: history.back() solo ENCOLA la
+    // travesía (el popstate es asíncrono) y un pushState en la misma tarea
+    // aterrizaría encima de la entrada aún no eliminada, para que la
+    // travesía luego se comiera la ruta nueva (regresión 4379b8c). Por eso
+    // quien cierra para navegar usa replace: la ruta nueva reemplaza la
+    // entrada y esta comprobación ya no coincide, así nunca se encola la
+    // travesía.
+    setTimeout(() => {
+      if (readBackId(h.state) === id) {
+        suppressNextPop = true
+        h.back()
+      }
+      // La guardia de salida se re-arman un tick después: la travesía del
+      // back() corre antes, así la entrada de guardia se empuja sobre la
+      // pila ya limpia; y si hubo una navegación diferida, isRoot() ya es
+      // falso y no se arma nada. Sin esto, un modal cerrado con la X
+      // después de expirar la ventana de aviso dejaría la guardia
+      // desarmada y el siguiente regreso sacaría de la app sin avisar.
+      setTimeout(() => { if (stack.length === 0) tryArmExitGuard() }, 0)
+    }, 0)
   }
 }
 

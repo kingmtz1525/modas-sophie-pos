@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
@@ -19,6 +19,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
 }) {
   const { business, branch, profile, canCollectPayments } = useAuth()
   const { err, ok } = useUi()
+  const navigate = useNavigate()
   const [credit, setCredit] = useState<Credit | null>(null)
   const [pays, setPays] = useState<Pay[]>([])
   const [methods, setMethods] = useState<Method[]>([])
@@ -121,11 +122,16 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                   <Button onClick={submit} busy={busy}>Registrar abono</Button>
                 </section>
               ) : (
-                <div className="alert alert-warn">Para registrar abonos necesitas una caja abierta. <Link className="link" to="/caja" onClick={() => {
-                  // Cerrar el modal de forma síncrona ANTES de navegar: así su
-                  // entrada de historial se borra antes de empujar /caja y no
-                  // queda enterrada (un regreso desde Caja caería en Créditos).
+                <div className="alert alert-warn">Para registrar abonos necesitas una caja abierta. <Link className="link" to="/caja" onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+                  e.preventDefault()
+                  // Cerrar el modal de forma síncrona y navegar con replace:
+                  // /caja REEMPLAZA la entrada del modal, así la limpieza
+                  // diferida ve que la entrada ya no es la actual y no llama
+                  // a history.back() (sin travesía encolada que se coma la
+                  // ruta; diferir la navegación un tick no basta, ver Shell).
                   flushSync(() => onClose())
+                  navigate('/caja', { replace: true })
                 }}>Ir a Caja</Link></div>
               )
             ) : <div className="alert alert-warn">No tienes autorización para registrar abonos. Pídesela al dueño.</div>
