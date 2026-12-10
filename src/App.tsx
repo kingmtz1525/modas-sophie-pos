@@ -10,7 +10,9 @@ import Home from './pages/Home'
 // Suspense de Shell y debe cargar sola, sin iniciar sesión.
 import Privacy from './pages/Privacy'
 
-// Cada pantalla se descarga solo cuando se abre: la app inicia más rápido y pesa menos en el teléfono.
+// Cada pantalla se descarga solo cuando se abre (Shell precarga en segundo
+// plano las de uso diario tras el primer pintado): la app inicia más rápido
+// y pesa menos en el teléfono.
 const Account = lazy(() => import('./pages/Account'))
 const Employees = lazy(() => import('./pages/Employees'))
 const Catalog = lazy(() => import('./pages/Catalog'))

@@ -64,7 +64,15 @@ export default function Exchange() {
 
   if (!business || !branch) return null
   if (!business.allow_exchanges) return <div className="card"><p>Los cambios de prendas no están habilitados para este negocio.</p></div>
-  if (loading) return <p className="muted">Cargando…</p>
+  // Esqueleto solo en la primera carga: al recargar tras un cambio el
+  // formulario ya visible se queda en pantalla.
+  if (loading && rows.length === 0) return (
+    <div className="stack" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+      ))}
+    </div>
+  )
   if (error) return <div className="alert alert-err">{error}</div>
   if (!session) return <div className="alert alert-warn">Para registrar un cambio necesitas una caja abierta. <Link className="link" to="/caja">Ir a Caja</Link></div>
 

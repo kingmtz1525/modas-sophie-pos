@@ -575,6 +575,9 @@ button.inv-row:active { transform: scale(.995); }
 .empty-state { align-items: center; text-align: center; gap: .6rem; padding: 1.4rem 1rem; }
 .empty-icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft, var(--tonal)); color: var(--accent); }
 .catalog-card-skel { gap: .5rem; }
+/* Esqueleto genérico de carga: tarjeta con barras que imitan el contenido
+   mientras llegan los datos (mismo patrón que el catálogo). */
+.skel-card { gap: .5rem; }
 .skel { display: block; height: 14px; border-radius: 8px; background: #EDE6DD; animation: pulse 1.2s ease-in-out infinite; }
 .skel-a { width: 60%; }
 .skel-b { width: 90%; }

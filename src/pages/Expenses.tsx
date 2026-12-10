@@ -81,7 +81,13 @@ export default function Expenses() {
         <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong className="amt-bad">{money(total)}</strong></div></div>
         <Button onClick={() => setCreating(true)}>+ Nuevo gasto</Button>
       </div>
-      {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
+      {loading ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
         <div className="stack">
           {rows.map((r) => {
             const cashier = cashierOf(r.session_id)

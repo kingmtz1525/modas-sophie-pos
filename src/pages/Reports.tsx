@@ -145,7 +145,13 @@ export default function Reports() {
       </div>
 
       <p className="muted">Las ganancias son estimaciones: usan el costo de cada producto al momento de la venta.</p>
-      {loading && <p className="muted">Calculando…</p>}
+      {loading && !shownReport && (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      )}
 
       {shownReport && (
         <>

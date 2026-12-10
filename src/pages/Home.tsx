@@ -115,6 +115,9 @@ export default function Home() {
   const creditToday = useMemo(() => sales.reduce((s, r) => s + (r.credit_amount || 0), 0), [sales])
   const mySession = sessions.find((s) => s.cashier_id === profile?.id)
   const otherSessions = sessions.filter((s) => s.cashier_id !== profile?.id)
+  // Esqueleto solo en la primera carga: al recargar, el día ya visible se
+  // queda en pantalla hasta que llegan los datos nuevos.
+  const hasData = sales.length > 0 || sessions.length > 0 || low.length > 0 || credits.length > 0
 
   return (
     <div className="stack-lg home">
@@ -138,7 +141,12 @@ export default function Home() {
 
       {!noAccess && branch && (
         <>
-          {loading ? <p className="muted">Cargando tu día…</p> : (
+          {loading && !hasData ? (
+            <div className="stack" aria-hidden="true">
+              <div className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /></div>
+              <div className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+            </div>
+          ) : (
             <>
               {loadError && (
                 <div className="alert alert-err" role="alert">

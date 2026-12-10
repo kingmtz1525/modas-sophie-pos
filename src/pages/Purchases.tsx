@@ -71,7 +71,13 @@ export default function Purchases() {
         {tab === 'purchases' ? <Button onClick={() => setNewPurchase(true)}>+ Nueva compra</Button> : <Button onClick={() => setEditSupplier('new')}>+ Nuevo proveedor</Button>}
       </div>
 
-      {loading ? <p className="muted">Cargando…</p> : tab === 'purchases' ? (
+      {loading ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : tab === 'purchases' ? (
         purchases.length === 0 ? (
           <div className="card empty-state">
             <p>Todavía no hay compras en esta sucursal. Cada compra suma existencias y puede actualizar el costo de los productos.</p>
@@ -193,7 +199,13 @@ function PurchaseDetail({ purchase, supplier, options, isOwner, onClose, onVoide
       <div className="stack">
         <p><strong>{supplier}</strong> · {purchase.purchase_date}{purchase.invoice_ref ? ` · Factura ${purchase.invoice_ref}` : ''}{purchase.status === 'voided' ? <span className="badge"> Anulada</span> : ''}</p>
         {purchase.note && <p className="muted">{purchase.note}</p>}
-        {!items ? <p className="muted">Cargando…</p> : items.map((i) => (
+        {!items ? (
+          <div className="stack" aria-hidden="true">
+            {[0, 1].map((i) => (
+              <div key={i} className="assign"><span className="skel skel-a" /><span className="skel skel-b" /></div>
+            ))}
+          </div>
+        ) : items.map((i) => (
           <div key={i.id} className="assign">
             <div className="row between"><span>{options.find((o) => o.id === i.variant_id)?.label ?? 'Producto'}</span><strong>{money(Number(i.line_total))}</strong></div>
             <small className="muted">{i.quantity} × {money(Number(i.unit_cost))}</small>

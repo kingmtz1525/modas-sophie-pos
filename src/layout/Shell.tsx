@@ -157,6 +157,31 @@ export default function Shell() {
     saveLastTheme(techTheme, accent) // el inicio de sesión recordará este negocio
   }, [business, techTheme])
   useEffect(() => { setDrawer(false) }, [location.pathname])
+  // Precarga en segundo plano de las pantallas de uso diario: al tocarlas su
+  // código ya está descargado y no se ve el esqueleto de carga de pantalla.
+  // Solo el código JS, no datos; no bloquea el primer pintado. Las pesadas
+  // de dueño (Reportes, Auditoría) se siguen descargando al abrirse.
+  useEffect(() => {
+    const preload = () => {
+      void import('../pos/Pos')
+      void import('../pages/Caja')
+      void import('../pages/Inventory')
+      void import('../pages/Customers')
+      void import('../pages/Credits')
+      void import('../pages/Sales')
+      void import('../pages/Catalog')
+    }
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(preload, { timeout: 3000 })
+      return () => { w.cancelIdleCallback?.(id) }
+    }
+    const t = window.setTimeout(preload, 1500)
+    return () => window.clearTimeout(t)
+  }, [])
 
   return (
     <div className="app">
@@ -213,7 +238,11 @@ export default function Shell() {
         </header>
         {!online && <div className="offline"><Icon name="wifi" size={18} /> Sin conexión. Las ventas y operaciones están desactivadas hasta que vuelva el internet.</div>}
         <main className="content" key={key}>
-          <Suspense fallback={<div className="page-loading"><span className="spinner" />Cargando…</div>}><Outlet /></Suspense>
+          <Suspense fallback={<div className="stack" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+            ))}
+          </div>}><Outlet /></Suspense>
         </main>
       </div>
       {sheet && <WorkspaceSheet onClose={() => setSheet(false)} />}

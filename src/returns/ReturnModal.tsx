@@ -82,7 +82,13 @@ export default function ReturnModal({ saleId, ticketNo, onClose, onDone }: { sal
 
   return (
     <Modal title={`Devolución · Ticket #${ticketNo}`} onClose={onClose}>
-      {loading ? <p className="muted">Cargando…</p> : !anyLeft ? <p>Esta venta ya no tiene artículos disponibles para devolver (ya se devolvieron o cambiaron).</p> : (
+      {loading ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : !anyLeft ? <p>Esta venta ya no tiene artículos disponibles para devolver (ya se devolvieron o cambiaron).</p> : (
         <div className="stack">
           <label className="check"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} /> Cancelar la venta completa (todo lo que quede disponible)</label>
           {items.map((it) => {

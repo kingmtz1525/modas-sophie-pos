@@ -114,7 +114,13 @@ export default function Audit() {
         </div>
         {badRange && <p className="bad">La fecha "Desde" no puede ser mayor que "Hasta".</p>}
       </div>
-      {loading ? <p className="muted">Cargando…</p> : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
+      {loading && rows.length === 0 ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
         <div className="stack">
           {rows.map((l) => (
             <details key={l.id} className="assign audit-row">

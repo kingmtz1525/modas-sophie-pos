@@ -60,7 +60,13 @@ export default function Customers() {
           <button type="button" className={owedOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => setOwedOnly(!owedOnly)}>Con saldo pendiente{owedCount > 0 && <span className="chip-count">{owedCount}</span>}</button>
         </div>
       </div>
-      {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+      {loading ? (
+        <div className="grid" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : shown.length === 0 ? (
         <div className="card"><p>{list.length === 0 ? 'Todavía no hay clientes en esta sucursal.' : 'Sin resultados.'}</p></div>
       ) : (
         <div className="grid">

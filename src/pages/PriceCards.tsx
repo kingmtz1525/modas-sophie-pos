@@ -119,7 +119,13 @@ export default function PriceCards() {
             <button type="button" className="btn btn-ghost btn-sm" disabled={groups.length === 0} onClick={selectAllFiltered}>Seleccionar todas</button>
             <button type="button" className="btn btn-ghost btn-sm" disabled={selected.size === 0} onClick={clearSelection}>Quitar todas</button>
           </div>
-          {loading ? <p className="muted">Cargando catálogo…</p> : error ? (
+          {loading && rows.length === 0 ? (
+            <div className="stack" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+              ))}
+            </div>
+          ) : error ? (
             <div className="stack">
               <div className="alert alert-err">{error}</div>
               <div><Button variant="ghost" onClick={() => void reload()}>Reintentar</Button></div>

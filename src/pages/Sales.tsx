@@ -30,7 +30,8 @@ export default function Sales() {
 
   useEffect(() => {
     if (!branch) return
-    setRows(null)
+    // Sin vaciar la lista al cambiar de día: las ventas del día anterior se
+    // quedan visibles hasta que llegan las nuevas.
     const from = new Date(`${day}T00:00:00`)
     const to = new Date(from); to.setDate(to.getDate() + 1)
     void (async () => {
@@ -127,7 +128,13 @@ export default function Sales() {
           <button className={method === 'tarjeta' ? 'cat-chip on' : 'cat-chip'} onClick={() => setMethod(method === 'tarjeta' ? 'all' : 'tarjeta')}>Tarjeta · {methodCount('tarjeta')}</button>
         </div>
       </div>
-      {rows === null ? <p className="muted">Cargando…</p> : rows.length === 0 ? (
+      {rows === null ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : rows.length === 0 ? (
         <div className="card empty-state">
           <span className="empty-icon"><Icon name="receipt" size={22} /></span>
           <p>No hay ventas ese día.</p>

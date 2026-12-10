@@ -83,7 +83,13 @@ export default function Employees() {
         </div>
         <Button onClick={() => setCreating(true)}>+ Nuevo empleado</Button>
       </div>
-      {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+      {loading ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : shown.length === 0 ? (
         <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “+ Nuevo empleado”.' : 'Sin resultados.'}</p></div>
       ) : (
         <div className="stack">

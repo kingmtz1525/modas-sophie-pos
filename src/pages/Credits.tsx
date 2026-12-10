@@ -63,7 +63,13 @@ export default function Credits() {
         <input placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
         {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
       </div>
-      {loading ? <p className="muted">Cargando…</p> : shown.length === 0 ? (
+      {loading ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : shown.length === 0 ? (
         <div className="card"><p>{rows.length === 0 ? (tab === 'open' ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'No hay créditos liquidados.') : 'Sin resultados.'}</p></div>
       ) : (
         <div className="stack">

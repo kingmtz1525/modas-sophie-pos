@@ -144,7 +144,13 @@ export default function Caja() {
     setCutDetail({ id, s: data as CashSummary })
   }
 
-  if (session === undefined) return <p className="muted">Cargando…</p>
+  if (session === undefined) return (
+    <div className="stack" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+      ))}
+    </div>
+  )
 
   return (
     <div className="stack-lg narrow caja-page">

@@ -85,7 +85,13 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
 
   return (
     <Modal title={`Crédito · ${customerName}`} onClose={onClose}>
-      {!credit ? <p className="muted">Cargando…</p> : (
+      {!credit ? (
+        <div className="stack" aria-hidden="true">
+          {[0, 1].map((i) => (
+            <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+          ))}
+        </div>
+      ) : (
         <div className="stack-lg">
           <div className="card">
             <div className="row between"><span className="muted">{ticketNo ? `Venta #${ticketNo}` : 'Venta a crédito'} · {dateTime(credit.created_at)}</span>

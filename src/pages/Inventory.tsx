@@ -197,7 +197,13 @@ export default function Inventory() {
               <button className={filter === 'low' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('low')}>Stock bajo · {lowGroups + outGroups}</button>
             </div>
           </div>
-          {loading ? <p className="muted">Cargando…</p> : shownGroups.length === 0 ? (
+          {loading ? (
+            <div className="stack" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+              ))}
+            </div>
+          ) : shownGroups.length === 0 ? (
             <div className="card"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></div>
           ) : (
             <div className="inv-list">

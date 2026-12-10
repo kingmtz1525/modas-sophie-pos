@@ -271,7 +271,15 @@ export default function Pos() {
   // Total de un carrito cualquiera, para mostrarlo en su pestaña.
   const cartTotalOf = (c: Cart) => round2(c.lines.reduce((s, l) => s + l.qty * l.unitPrice - l.discount, 0) - (canDiscount ? c.discount : 0))
 
-  if (data.loading) return <p className="muted">Cargando…</p>
+  // Esqueleto solo en la primera carga: al recargar tras una venta los datos
+  // ya visibles se quedan en pantalla hasta que llegan los nuevos.
+  if (data.loading && data.rows.length === 0) return (
+    <div className="stack" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+      ))}
+    </div>
+  )
   if (data.error) return <div className="alert alert-err">{data.error} <button className="link" onClick={() => void data.reload()}>Reintentar</button></div>
   if (!data.session) {
     return (

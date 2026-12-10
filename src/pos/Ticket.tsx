@@ -145,7 +145,11 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   return (
     <Modal title="Venta registrada" onClose={onClose}>
       {error && <div className="alert alert-err">{error}</div>}
-      {!sale ? !error && <p className="muted">Cargando ticket…</p> : (
+      {!sale ? !error && (
+        <div className="stack" aria-hidden="true">
+          <div className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
+        </div>
+      ) : (
         <div className="stack">
           <div className="alert alert-ok no-print">✔ Venta #{sale.ticket_no} guardada correctamente</div>
           <div className={`ticket ${width === '58' ? 'w58' : 'w80'}`} style={{ '--t-accent': accent } as CSSProperties}>
