@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { armExitGuard, disarmExitGuard, registerBackAction, setBackHistoryForTests, setExitGuard, simulatePopstateForTests, type BackHistoryLike } from './backStack'
+import { armExitGuard, disarmExitGuard, hasBackActions, isExitBackPending, registerBackAction, setBackHistoryForTests, setExitGuard, simulatePopstateForTests, systemBack, type BackHistoryLike } from './backStack'
 
 /**
  * Historial falso que se comporta como el del navegador: pila de entradas
@@ -305,6 +305,36 @@ describe('salir solo con dos regresos en Inicio', () => {
     await pressBack() // segundo regreso: sale (en el falso, no-op sin aviso)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(h.index).toBe(0)
+  })
+
+  it('la salida queda pendiente al avisar y se limpia al expirar la ventana o al desarmar', async () => {
+    armExitGuard()
+    await pressBack() // primer regreso en Inicio: avisa
+    expect(onFirstBack).toHaveBeenCalledTimes(1)
+    expect(isExitBackPending()).toBe(true)
+    vi.advanceTimersByTime(3000) // expira la ventana: se re-arma la guardia
+    expect(isExitBackPending()).toBe(false)
+    await pressBack() // primer regreso en Inicio: avisa otra vez
+    expect(onFirstBack).toHaveBeenCalledTimes(2)
+    expect(isExitBackPending()).toBe(true)
+    disarmExitGuard() // salir de Inicio limpia la salida pendiente
+    expect(isExitBackPending()).toBe(false)
+  })
+
+  it('hasBackActions refleja si hay un modal o cajón abierto', () => {
+    expect(hasBackActions()).toBe(false)
+    const release = registerBackAction(vi.fn())
+    expect(hasBackActions()).toBe(true)
+    release()
+    expect(hasBackActions()).toBe(false)
+  })
+
+  it('systemBack recorre el historial inyectado', async () => {
+    armExitGuard()
+    h.pushState(null, '/creditos')
+    systemBack()
+    await flushTraversals()
+    expect(h.index).toBe(1)
   })
 })
 

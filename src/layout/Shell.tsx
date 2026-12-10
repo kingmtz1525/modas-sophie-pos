@@ -6,6 +6,7 @@ import { getIdleMinutes } from '../lib/settings'
 import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
 import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
 import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
+import { setupCapacitorBackButton } from '../lib/capacitorBack'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void, onWarn: () => void) {
@@ -141,6 +142,9 @@ export default function Shell() {
     if (!drawer) return
     return registerBackAction(() => setDrawer(false))
   }, [drawer])
+  // En la APK de Capacitor el regreso lo entrega el plugin `@capacitor/app`
+  // (sin él, la actividad se cierra de una sin consultar el historial).
+  useEffect(() => { setupCapacitorBackButton() }, [])
   // Salir solo con dos regresos en Inicio: el primero avisa con un toast y
   // el segundo sale de la app. La guardia vive en backStack (ver ahí).
   useEffect(() => {

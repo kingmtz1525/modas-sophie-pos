@@ -82,6 +82,12 @@ const stack: BackEntry[] = []
 let exitGuard: ExitGuardConfig | null = null
 let guardArmed = false
 let guardTimer: ReturnType<typeof setTimeout> | null = null
+// El aviso de salida está visible y la ventana de 3 s sigue abierta: el
+// siguiente regreso en la APK de Capacitor debe salir de la app (con
+// `App.exitApp()`), porque ahí el regreso no sale solo. Se pone en true al
+// mostrar el aviso y se limpia al armarse una guardia, al desarmarse o al
+// expirar la ventana.
+let exitPending = false
 
 function readBackId(state: unknown): string | null {
   if (state && typeof state === 'object' && 'backId' in state) {
@@ -121,16 +127,18 @@ function onPopState() {
     // Regreso de ruta a Inicio: la guardia quedó enterrada bajo esa ruta y
     // ahora está encima. No se avisa; queda armada en silencio.
     guardArmed = true
+    exitPending = false
     clearGuardTimer()
   } else if (guardArmed && exitGuard?.isRoot()) {
     // Consumió la guardia estando en Inicio: primer regreso → aviso.
     guardArmed = false
+    exitPending = true
     exitGuard.onFirstBack()
     // Si no hay segundo toque, la guardia se vuelve a armar al expirar la
     // ventana, para que un regreso mucho después no saque de la app sin avisar.
     clearGuardTimer()
     const ms = exitGuard.windowMs ?? 3000
-    guardTimer = setTimeout(() => { guardTimer = null; tryArmExitGuard() }, ms)
+    guardTimer = setTimeout(() => { guardTimer = null; exitPending = false; tryArmExitGuard() }, ms)
   }
   // Sin guardia: regreso normal entre rutas; lo maneja el router.
 }
@@ -147,7 +155,7 @@ function ensureListener() {
  */
 export function setExitGuard(config: ExitGuardConfig | null) {
   exitGuard = config
-  if (!config) { guardArmed = false; clearGuardTimer() }
+  if (!config) { guardArmed = false; exitPending = false; clearGuardTimer() }
 }
 
 /**
@@ -158,6 +166,9 @@ export function setExitGuard(config: ExitGuardConfig | null) {
 export function armExitGuard() {
   if (!exitGuard || guardArmed || stack.length > 0) return
   if (!exitGuard.isRoot()) return
+  // Al armarse una guardia, el siguiente regreso es un primer regreso, no
+  // una salida: se limpia la ventana de salida pendiente.
+  exitPending = false
   // Si la entrada actual YA es una guardia (se volvió a Inicio con el
   // regreso y se cayó sobre ella, que quedó enterrada bajo la ruta), no se
   // empuja otra: se reutiliza. Sin esto, cada viaje de ida y vuelta
@@ -173,7 +184,26 @@ export function armExitGuard() {
  */
 export function disarmExitGuard() {
   guardArmed = false
+  exitPending = false
   clearGuardTimer()
+}
+
+/**
+ * ¿El aviso de salida está visible y la ventana para el segundo regreso
+ * sigue abierta? Solo entonces el regreso en la APK debe salir de la app.
+ */
+export function isExitBackPending(): boolean {
+  return exitPending
+}
+
+/** ¿Hay un modal, cajón o detalle abierto que el regreso debe cerrar? */
+export function hasBackActions(): boolean {
+  return stack.length > 0
+}
+
+/** Un regreso en el historial (el mismo que hace el botón del sistema). */
+export function systemBack(): void {
+  hist.back()
 }
 
 function tryArmExitGuard() {
@@ -240,6 +270,7 @@ export function setBackHistoryForTests(history: BackHistoryLike) {
   stack.length = 0
   suppressNextPop = false
   guardArmed = false
+  exitPending = false
   clearGuardTimer()
   exitGuard = null
   hist = history
