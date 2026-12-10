@@ -30,7 +30,7 @@ jobs:
         run: npx cap add android
       - name: Sync web assets
         run: npx cap sync android
-    - name: Add Google sign-in deep link
+      - name: Add Google sign-in deep link
         run: node scripts/patch-android-manifest.mjs
       - name: Restore signing keystore
         run: echo "${{ secrets.CAP_KEYSTORE_B64 }}" | base64 -d > android/app/sophie-web.keystore
