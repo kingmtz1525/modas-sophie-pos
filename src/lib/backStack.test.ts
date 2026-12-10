@@ -283,6 +283,29 @@ describe('salir solo con dos regresos en Inicio', () => {
     expect(onFirstBack).toHaveBeenCalledTimes(1)
     expect(h.index).toBe(0)
   })
+
+  it('regresión en vivo: regreso desde otra pantalla con la guardia armada no avisa (cae sobre la guardia)', async () => {
+    // Caso visto en la prueba en vivo: al volver desde Créditos el primer
+    // regreso mostró el aviso aunque solo volvía a Inicio. La guardia estaba
+    // armada y enterrada bajo la ruta; la decisión ya no se toma con la
+    // bandera sino con la entrada sobre la que cayó el regreso.
+    let path = '/'
+    const warn = vi.fn()
+    setExitGuard({ isRoot: () => path === '/', onFirstBack: warn, windowMs: 3000 })
+    armExitGuard() // [base, G]
+    h.pushState(null, '/creditos') // navegación: [base, G, /creditos]
+    path = '/creditos'
+    // NO se desarma (condición observada en vivo): la guardia sigue armada.
+    await pressBack() // vuelve a Inicio: cae SOBRE la guardia, sin aviso
+    path = '/'
+    expect(warn).not.toHaveBeenCalled()
+    expect(h.index).toBe(1)
+    await pressBack() // primer regreso en Inicio: consume la guardia y avisa
+    expect(warn).toHaveBeenCalledTimes(1)
+    await pressBack() // segundo regreso: sale (en el falso, no-op sin aviso)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(h.index).toBe(0)
+  })
 })
 
 describe('regresión: cerrar para navegar no se come la ruta nueva', () => {

@@ -31,6 +31,13 @@
  * funcionando con una sola pulsación, y con un modal abierto el regreso lo
  * cierra sin mostrar el aviso.
  *
+ * La decisión de avisar NO se toma con la bandera `guardArmed` (puede quedar
+ * desincronizada: en la prueba en vivo el primer regreso desde Créditos
+ * mostró el aviso aunque la guardia debía estar desarmada). Se toma con la
+ * entrada sobre la que cayó el regreso: si cayó SOBRE la guardia, venía de
+ * otra pantalla (regreso de ruta a Inicio) y solo se arma en silencio; si
+ * la consumió estando en Inicio, ahí sí se avisa.
+ *
  * El historial es inyectable para poder probar el módulo con uno falso
  * (`setBackHistoryForTests`) y el `popstate` se simula con
  * `simulatePopstateForTests`. En la app real se usa `window.history`.
@@ -104,10 +111,19 @@ function onPopState() {
     if (stack.length === 0) tryArmExitGuard()
     return
   }
-  // Pila vacía: el regreso consumió la entrada de guardia de Inicio (si la
-  // había). No se re-empuja nada: el siguiente regreso no tiene nada que
-  // recorrer y el WebView/TWA sale de la app (ese es el segundo toque).
-  if (guardArmed && exitGuard?.isRoot()) {
+  // Pila vacía: el regreso cayó sobre alguna entrada. La decisión de avisar
+  // se toma con la entrada sobre la que se cayó, no con la bandera
+  // `guardArmed` (que puede quedar desincronizada): si se cayó SOBRE la
+  // guardia, el regreso venía de otra pantalla — es un regreso de ruta a
+  // Inicio y solo se arma la guardia en silencio para el siguiente regreso.
+  // Si se consumió la guardia estando en Inicio, ahí sí se avisa.
+  if (exitGuard && readGuard(hist.state)) {
+    // Regreso de ruta a Inicio: la guardia quedó enterrada bajo esa ruta y
+    // ahora está encima. No se avisa; queda armada en silencio.
+    guardArmed = true
+    clearGuardTimer()
+  } else if (guardArmed && exitGuard?.isRoot()) {
+    // Consumió la guardia estando en Inicio: primer regreso → aviso.
     guardArmed = false
     exitGuard.onFirstBack()
     // Si no hay segundo toque, la guardia se vuelve a armar al expirar la
