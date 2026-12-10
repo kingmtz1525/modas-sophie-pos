@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
@@ -120,7 +121,12 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                   <Button onClick={submit} busy={busy}>Registrar abono</Button>
                 </section>
               ) : (
-                <div className="alert alert-warn">Para registrar abonos necesitas una caja abierta. <Link className="link" to="/caja" onClick={onClose}>Ir a Caja</Link></div>
+                <div className="alert alert-warn">Para registrar abonos necesitas una caja abierta. <Link className="link" to="/caja" onClick={() => {
+                  // Cerrar el modal de forma síncrona ANTES de navegar: así su
+                  // entrada de historial se borra antes de empujar /caja y no
+                  // queda enterrada (un regreso desde Caja caería en Créditos).
+                  flushSync(() => onClose())
+                }}>Ir a Caja</Link></div>
               )
             ) : <div className="alert alert-warn">No tienes autorización para registrar abonos. Pídesela al dueño.</div>
           )}

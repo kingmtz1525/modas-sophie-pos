@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
 import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
-import { registerBackAction } from '../lib/backStack'
+import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
 import { SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void, onWarn: () => void) {
@@ -140,6 +141,27 @@ export default function Shell() {
     if (!drawer) return
     return registerBackAction(() => setDrawer(false))
   }, [drawer])
+  // Salir solo con dos regresos en Inicio: el primero avisa con un toast y
+  // el segundo sale de la app. La guardia vive en backStack (ver ahí).
+  useEffect(() => {
+    setExitGuard({
+      isRoot: () => window.location.pathname === '/',
+      onFirstBack: () => ok('Pulsa de nuevo para salir'),
+      windowMs: 3000,
+    })
+    return () => setExitGuard(null)
+  }, [ok])
+  useEffect(() => {
+    if (location.pathname === '/') armExitGuard()
+    else disarmExitGuard()
+  }, [location.pathname])
+  // Al tocar una opción del menú, el cajón se cierra de forma síncrona ANTES
+  // de navegar: así su entrada de historial se borra antes de empujar la
+  // ruta nueva y no queda enterrada debajo (cada entrada enterrada costaba
+  // un regreso de más y hacía que el regreso cayera en pantallas viejas).
+  const closeDrawerSync = useCallback(() => {
+    if (drawer) flushSync(() => setDrawer(false))
+  }, [drawer])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
   // Cada negocio tiene su propio tema: Modas Sophie usa la paleta boutique
@@ -204,14 +226,14 @@ export default function Shell() {
           <button type="button" className="icon-btn side-close" onClick={() => setDrawer(false)} aria-label="Cerrar menú"><Icon name="x" size={20} /></button>
         </div>
         <nav>
-          <NavLink to="/" end className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
+          <NavLink to="/" end onClick={closeDrawerSync} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name="home" /> Inicio</NavLink>
           {SECTIONS.map((s) => {
             const list = items.filter((n) => n.section === s)
             return list.length === 0 ? null : (
               <div key={s} className="nav-group">
                 <div className="nav-section">{s}</div>
                 {list.map((n) => (
-                  <NavLink key={n.to} to={n.to} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
+                  <NavLink key={n.to} to={n.to} onClick={closeDrawerSync} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
                 ))}
               </div>
             )
