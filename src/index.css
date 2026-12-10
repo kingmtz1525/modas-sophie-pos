@@ -497,6 +497,8 @@ button.inv-row:active { transform: scale(.995); }
 /* SKU que el dueño escribe en cada variante de la lista (compacto, no
    invade la fila): el código nunca se genera solo. */
 .variants-screen .var-sku-input { min-height: 34px; padding: 0 .55rem; font-size: .85rem; }
+/* Chips de color: solo el nombre, en pequeño y en mayúsculas, sin punto. */
+.cat-chip.color-chip { font-size: .8rem; text-transform: uppercase; }
 .stepper.sm { gap: .15rem; }
 .stepper.sm button { width: 32px; height: 32px; font-size: 1.1rem; }
 .stepper .var-qty { min-width: 24px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }

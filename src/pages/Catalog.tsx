@@ -31,17 +31,20 @@ const varLabel = (v: Var) => [v.size, v.color].filter(Boolean).join(' · ') || '
 // código que el dueño le pone a cada variante.
 
 /** Tallas frecuentes para el modo "Varias a la vez" (chips táctiles, sin escribir comas). */
-const SIZE_CHIPS = ['Unitalla', 'XS', 'S', 'M', 'L', 'XL', 'SM/ML', 'ML/XL']
-/** Colores base con su muestra visual (el punto de color de cada chip y de cada fila de la lista). */
+/** Tallas fijas, en mayúsculas y en el orden que eligió César: UNITALLA primero, luego las simples y luego las combinadas. */
+const SIZE_CHIPS = ['UNITALLA', 'XS', 'S', 'M', 'L', 'XL', 'S/M', 'M/L', 'L/XL', 'XL/XXL']
+/** Colores base: solo el nombre, en mayúsculas. El hex solo alimenta el
+    punto de la fila de variante; los chips no llevan punto, porque hay tonos
+    (verde militar, chocolate, gris oxford) que un punto no identifica. */
 const COLOR_OPTIONS = [
-  { name: 'Negro', hex: '#1F1F1F' },
-  { name: 'Blanco', hex: '#FFFFFF' },
-  { name: 'Beige', hex: '#D9C7A7' },
-  { name: 'Rojo', hex: '#D92B2B' },
-  { name: 'Rosa', hex: '#F472B6' },
-  { name: 'Azul', hex: '#2563EB' },
-  { name: 'Verde', hex: '#16A34A' },
-  { name: 'Café', hex: '#7C4A21' },
+  { name: 'NEGRO', hex: '#1F1F1F' },
+  { name: 'BLANCO', hex: '#FFFFFF' },
+  { name: 'BEIGE', hex: '#D9C7A7' },
+  { name: 'ROJO', hex: '#D92B2B' },
+  { name: 'ROSA', hex: '#F472B6' },
+  { name: 'AZUL', hex: '#2563EB' },
+  { name: 'VERDE', hex: '#16A34A' },
+  { name: 'CAFÉ', hex: '#7C4A21' },
 ]
 /** Hex del color por nombre (insensible a mayúsculas); undefined si es un tono personalizado. */
 const colorHex = (name: string) => COLOR_OPTIONS.find((c) => c.name.toLowerCase() === name.trim().toLowerCase())?.hex
@@ -406,13 +409,13 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
               <span className="suggest-title">Colores</span>
               <div className="chip-row">
                 {COLOR_OPTIONS.map((c) => (
-                  <button key={c.name} type="button" className={selColors.includes(c.name) ? 'cat-chip on' : 'cat-chip'} aria-pressed={selColors.includes(c.name)} onClick={() => setSelColors(toggle(selColors, c.name))}>
-                    <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                  <button key={c.name} type="button" className={selColors.includes(c.name) ? 'cat-chip color-chip on' : 'cat-chip color-chip'} aria-pressed={selColors.includes(c.name)} onClick={() => setSelColors(toggle(selColors, c.name))}>
+                    {c.name}
                   </button>
                 ))}
                 {customColors.map((c) => (
-                  <button key={c} type="button" className={selColors.includes(c) ? 'cat-chip on' : 'cat-chip'} aria-pressed={selColors.includes(c)} onClick={() => setSelColors(toggle(selColors, c))}>
-                    <span className="var-dot" style={{ background: '#8A8F98' }} aria-hidden="true" />{c}
+                  <button key={c} type="button" className={selColors.includes(c) ? 'cat-chip color-chip on' : 'cat-chip color-chip'} aria-pressed={selColors.includes(c)} onClick={() => setSelColors(toggle(selColors, c))}>
+                    {c}
                   </button>
                 ))}
               </div>
@@ -439,7 +442,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
               <Field label="Talla">
                 <input maxLength={30} value={size} onChange={(e) => setSize(e.target.value)} />
                 <div className="cat-chips">
-                  {['XS', 'S', 'M', 'L', 'XL', 'Unitalla'].map((s) => (
+                  {['XS', 'S', 'M', 'L', 'XL', 'UNITALLA'].map((s) => (
                     <button key={s} type="button" className="cat-chip sm" onClick={() => setSize(s)}>{s}</button>
                   ))}
                 </div>
@@ -448,8 +451,8 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
                 <input maxLength={40} value={color} onChange={(e) => setColor(e.target.value)} />
                 <div className="cat-chips">
                   {COLOR_OPTIONS.map((c) => (
-                    <button key={c.name} type="button" className="cat-chip sm" onClick={() => setColor(c.name)}>
-                      <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                    <button key={c.name} type="button" className="cat-chip sm color-chip" onClick={() => setColor(c.name)}>
+                      {c.name}
                     </button>
                   ))}
                 </div>
@@ -834,20 +837,17 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
           <Field label="Talla (opcional)">
             <input maxLength={30} placeholder="Ej. M" value={size} onChange={(e) => setSize(e.target.value)} />
             <div className="cat-chips">
-              {['XS', 'S', 'M', 'L', 'XL', 'Unitalla'].map((s) => (
+              {['XS', 'S', 'M', 'L', 'XL', 'UNITALLA'].map((s) => (
                 <button key={s} type="button" className="cat-chip sm" onClick={() => setSize(s)}>{s}</button>
               ))}
             </div>
           </Field>
           <Field label="Color (opcional)">
-            <div className="input-icon">
-              <span className="var-dot" style={{ background: colorHex(color) ?? '#8A8F98' }} aria-hidden="true" />
-              <input maxLength={40} placeholder="Ej. Rojo" value={color} onChange={(e) => setColor(e.target.value)} />
-            </div>
+            <input maxLength={40} placeholder="Ej. ROJO" value={color} onChange={(e) => setColor(e.target.value)} />
             <div className="cat-chips">
               {COLOR_OPTIONS.map((c) => (
-                <button key={c.name} type="button" className="cat-chip sm" onClick={() => setColor(c.name)}>
-                  <span className="var-dot" style={{ background: c.hex }} aria-hidden="true" />{c.name}
+                <button key={c.name} type="button" className="cat-chip sm color-chip" onClick={() => setColor(c.name)}>
+                  {c.name}
                 </button>
               ))}
             </div>
