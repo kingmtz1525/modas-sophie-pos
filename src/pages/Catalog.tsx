@@ -26,9 +26,9 @@ const deleteError = (e: unknown) => {
   return code === 'PGRST202' || /could not find the function/i.test(m) ? MIGRATION_MSG : errText(e)
 }
 const varLabel = (v: Var) => [v.size, v.color].filter(Boolean).join(' · ') || 'Única'
-const slug = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
-const autoSku = (name: string, size: string, color: string) =>
-  [slug(name).slice(0, 8) || 'PROD', slug(size), slug(color).slice(0, 4)].filter(Boolean).join('-')
+// El SKU lo escribe el dueño, nunca se genera solo: no hay autoSku. La
+// variante se distingue por su nombre (talla · color); el SKU es solo el
+// código que el dueño le pone a cada variante.
 
 /** Tallas frecuentes para el modo "Varias a la vez" (chips táctiles, sin escribir comas). */
 const SIZE_CHIPS = ['Unitalla', 'XS', 'S', 'M', 'L', 'XL', 'SM/ML', 'ML/XL']
@@ -295,7 +295,6 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   const [qty, setQty] = useState('')
   const [min, setMin] = useState('')
   const [editIndex, setEditIndex] = useState<number | null>(null)
-  const [showSku, setShowSku] = useState(false)
   // Modo "Varias a la vez": tallas y colores elegidos con chips.
   const [mode, setMode] = useState<'bulk' | 'single'>('bulk')
   const [selSizes, setSelSizes] = useState<string[]>([])
@@ -312,15 +311,16 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   const [applyOpen, setApplyOpen] = useState(false)
   const [applyQty, setApplyQty] = useState('')
   const same = (a: VRow, s: string, c: string) => a.size.toLowerCase() === s.toLowerCase() && a.color.toLowerCase() === c.toLowerCase()
-  const reset = () => { setSize(''); setColor(''); setSku(''); setPrice(''); setCost(''); setQty(''); setMin(''); setEditIndex(null); setShowSku(false) }
+  const reset = () => { setSize(''); setColor(''); setSku(''); setPrice(''); setCost(''); setQty(''); setMin(''); setEditIndex(null) }
   // Cambiar de pestaña cancela una edición en curso; la selección de chips se conserva.
   const switchMode = (m: 'bulk' | 'single') => { if (m !== mode) { reset(); setMode(m) } }
 
   const save = () => {
     if (!size.trim() && !color.trim()) return err('Escribe la talla o el color de la variante')
+    if (!sku.trim()) return err('Escribe el SKU de la variante')
     if (rows.some((r, i) => i !== editIndex && same(r, size.trim(), color.trim()))) return err('Ya agregaste esa combinación de talla y color')
     const row: VRow = {
-      size: size.trim(), color: color.trim(), sku: sku.trim() || autoSku(productName, size.trim(), color.trim()),
+      size: size.trim(), color: color.trim(), sku: sku.trim(),
       price: price || defaults.price, cost: cost || defaults.cost, min: min || defaults.min || '0', qty,
     }
     setRows(editIndex === null ? [...rows, row] : rows.map((r, i) => (i === editIndex ? row : r)))
@@ -329,7 +329,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   const edit = (i: number) => {
     const r = rows[i]
     setSize(r.size); setColor(r.color); setSku(r.sku); setPrice(r.price); setCost(r.cost); setQty(r.qty); setMin(r.min); setEditIndex(i)
-    setShowSku(true); setMode('single')
+    setMode('single')
   }
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
   const addOtherSize = () => {
@@ -360,12 +360,15 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
     const out: VRow[] = []
     for (const s of bulkSizes) for (const c of bulkColors) {
       if (rows.some((r) => same(r, s, c)) || out.some((r) => same(r, s, c))) continue
-      out.push({ size: s, color: c, sku: autoSku(productName, s, c), price: basePrice || defaults.price, cost: baseCost || defaults.cost, min: defaults.min || '0', qty: baseQty })
+      // Sin SKU: el dueño escribe el código de cada variante en la lista (o
+      // con Editar); nunca se genera uno solo.
+      out.push({ size: s, color: c, sku: '', price: basePrice || defaults.price, cost: baseCost || defaults.cost, min: defaults.min || '0', qty: baseQty })
     }
     // Solo se limpia la selección de chips: precio, costo y stock quedan para el siguiente lote.
     setRows([...rows, ...out]); setSelSizes([]); setSelColors([])
   }
   const setRowQty = (i: number, n: number) => setRows(rows.map((r, k) => (k === i ? { ...r, qty: String(Math.max(0, n)) } : r)))
+  const setRowSku = (i: number, v: string) => setRows(rows.map((r, k) => (k === i ? { ...r, sku: v } : r)))
   const applyStockAll = () => {
     const n = Number.parseInt(applyQty, 10)
     if (!Number.isInteger(n) || n < 0) return err('Escribe un stock válido (0 o más)')
@@ -458,11 +461,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
               <Field label="Stock"><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
               <Field label="Stock mín."><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
             </div>
-            {showSku || editIndex !== null ? (
-              <Field label="SKU o código de barras (opcional)" hint="Si lo dejas vacío, se genera solo."><input maxLength={60} value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
-            ) : (
-              <button type="button" className="link var-sku-link" onClick={() => setShowSku(true)}>+ Agregar SKU manual</button>
-            )}
+            <Field label="SKU o código de barras"><input maxLength={60} placeholder="Escribe el SKU" value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
             <div className="row">
               <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
               {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
@@ -490,7 +489,8 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
                 <span className="var-dot" style={{ background: colorHex(r.color) ?? '#8A8F98' }} aria-hidden="true" />
                 <div className="var-main">
                   <strong>{label}</strong>
-                  <small className="var-sub">{money(parseMoney(r.price || defaults.price) || 0)} · {r.sku}</small>
+                  <small className="var-sub">{money(parseMoney(r.price || defaults.price) || 0)}</small>
+                  <input className="var-sku-input" maxLength={60} placeholder="SKU" aria-label={`SKU de ${label}`} value={r.sku} onChange={(e) => setRowSku(i, e.target.value)} />
                 </div>
                 <div className="var-actions">
                   <div className="stepper sm">
@@ -574,10 +574,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   const create = async () => {
     if (!name.trim()) return err('Escribe el nombre del producto')
     if (categoryId === NEW_CAT && !newCat.trim()) return err('Escribe el nombre de la categoría nueva o elige otra')
+    if (!hasVariants && !sku.trim()) return err('Escribe el SKU del producto')
     // Sin variantes: se guarda un solo producto con estos datos. Con variantes: cada una toma lo que falte del producto.
     const list: VRow[] = hasVariants
       ? rows.map((r) => ({ ...r, price: r.price || price, cost: r.cost || cost, min: r.min || min || '0' }))
-      : [{ size: '', color: '', sku: sku.trim() || autoSku(name, '', ''), price, cost, min: min || '0', qty }]
+      : [{ size: '', color: '', sku: sku.trim(), price, cost, min: min || '0', qty }]
     setBusy(true)
     const done = await send(list, null)
     setBusy(false)
@@ -676,10 +677,10 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
                 <Icon name="chevron" size={18} />
               </button>
               {!hasVariants && (
-                <Field label="SKU o código de barras (opcional)">
+                <Field label="SKU o código de barras">
                   <div className="input-icon">
                     <Icon name="barcode" size={18} />
-                    <input maxLength={60} placeholder="Auto si vacío" value={sku} onChange={(e) => setSku(e.target.value)} />
+                    <input maxLength={60} placeholder="Escribe el SKU" value={sku} onChange={(e) => setSku(e.target.value)} />
                   </div>
                 </Field>
               )}
@@ -742,15 +743,15 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
           onDone={currentId ? addVariants : () => setVariantsOpen(false)} onClose={() => setVariantsOpen(false)} />
       )}
       {variantId && currentId && (
-        <VariantModal productId={currentId} businessId={businessId} productName={name || product?.name || ''} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
+        <VariantModal productId={currentId} businessId={businessId} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
       )}
       {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={reload} />}
     </Modal>
   )
 }
 
-function VariantModal({ productId, businessId, productName, variant, cost, onClose, reload }: {
-  productId: string; businessId: string; productName: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
+function VariantModal({ productId, businessId, variant, cost, onClose, reload }: {
+  productId: string; businessId: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
 }) {
   const { profile, isOwner } = useAuth()
   const { err, ok, confirm } = useUi()
@@ -768,8 +769,6 @@ function VariantModal({ productId, businessId, productName, variant, cost, onClo
   const showProfit = !Number.isNaN(priceNum) && !Number.isNaN(costNum) && priceNum > 0
   const gainNum = priceNum - costNum
   const marginPct = showProfit ? Math.round((gainNum / priceNum) * 100) : 0
-  // Rellena el campo con el SKU automático según talla y color actuales (el guardado sigue validando igual).
-  const regenSku = () => setSku(autoSku(productName, size.trim(), color.trim()))
 
   const save = async () => {
     const p = parseMoney(price)
@@ -783,15 +782,14 @@ function VariantModal({ productId, businessId, productName, variant, cost, onClo
     try {
       if (variant?.id) {
         // AUD-73: variante y costo se guardan en una sola llamada (una sola
-        // transacción en el servidor). Si el SKU choca, el servidor le agrega
-        // -2, -3… y devuelve el SKU final.
-        const { data, error } = await supabase.rpc('update_variant', {
+        // transacción en el servidor). Si el SKU choca con otro, el servidor
+        // lo rechaza y el dueño escribe otro; nunca se modifica solo.
+        const { error } = await supabase.rpc('update_variant', {
           p_business: businessId, p_variant: variant.id, p_sku: sku.trim(), p_size: size.trim(),
           p_color: color.trim(), p_price: p, p_cost: c, p_min: m, p_active: active,
         })
         if (error) throw error
-        if (data && data !== sku.trim()) ok(`Variante guardada. El SKU quedó como ${data} porque ya existía.`)
-        else ok('Variante guardada')
+        ok('Variante guardada')
       } else {
         // Variante nueva (sin id): se crea con su costo en dos llamadas, como
         // antes; el flujo de agregar varias variantes ya usa create_product.
@@ -865,10 +863,7 @@ function VariantModal({ productId, businessId, productName, variant, cost, onClo
         <div className="row row-2">
           <Field label="Existencia mínima"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
           <Field label="SKU / código de barras">
-            <div className="row">
-              <input value={sku} maxLength={60} onChange={(e) => setSku(e.target.value)} />
-              <button type="button" className="icon-btn" aria-label="Regenerar SKU automático" onClick={regenSku}><Icon name="refresh" size={18} /></button>
-            </div>
+            <input value={sku} maxLength={60} placeholder="Escribe el SKU" onChange={(e) => setSku(e.target.value)} />
           </Field>
         </div>
       </div>
