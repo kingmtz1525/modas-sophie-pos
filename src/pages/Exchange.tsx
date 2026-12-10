@@ -20,7 +20,7 @@ function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
   }, [q, rows])
   if (value) return (
     <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
-      <div className="assign row between exchange-picked"><span className="exchange-picked-info">{value.label}<br /><small className="muted">{value.sku} · {stock[value.id] ?? 0} disp.</small></span>
+      <div className="assign row between exchange-picked"><span className="exchange-picked-info">{value.label}<br /><small className="muted">{value.sku ? `${value.sku} · ` : ''}{stock[value.id] ?? 0} disp.</small></span>
         <strong className="pick-price">{money(value.sale_price)}</strong>
         <button className="link" onClick={() => { onPick(null); setQ('') }}>Cambiar</button></div></div>
   )
@@ -39,7 +39,7 @@ function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
         const out = forbidOut && (stock[r.id] ?? 0) <= 0
         return (
           <button key={r.id} className="assign card-btn row exchange-hit" disabled={out} onClick={() => onPick(r)}>
-            <span className="exchange-hit-info">{r.label}<br /><small className="muted">{r.sku} · {stock[r.id] ?? 0} disp.</small></span>
+            <span className="exchange-hit-info">{r.label}<br /><small className="muted">{r.sku ? `${r.sku} · ` : ''}{stock[r.id] ?? 0} disp.</small></span>
             <strong className="pick-price">{money(r.sale_price)}</strong>
           </button>
         )

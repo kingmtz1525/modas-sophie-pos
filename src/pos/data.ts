@@ -84,7 +84,7 @@ export function usePosData() {
         const label = [pr.name, x.size, x.color].filter(Boolean).join(' · ')
         const models = (pr.compatible_models ?? []).join(' ')
         // Búsqueda sin acentos y por categoría: "pantalon" encuentra "PANTALÓN" y "cargadores" encuentra un cargador
-        list.push({ ...x, label, brand: pr.brand, models, productName: pr.name, haystack: norm(`${pr.name} ${pr.brand} ${x.sku} ${x.size} ${x.color} ${models} ${cats.get(pr.category_id ?? '') ?? ''}`) })
+        list.push({ ...x, label, brand: pr.brand, models, productName: pr.name, haystack: norm(`${pr.name} ${pr.brand} ${x.sku ?? ''} ${x.size} ${x.color} ${models} ${cats.get(pr.category_id ?? '') ?? ''}`) })
       }
       list.sort((a, b) => a.label.localeCompare(b.label))
       setRows(list)

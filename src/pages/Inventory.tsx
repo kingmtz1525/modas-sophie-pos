@@ -12,9 +12,9 @@ import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
 import { colorHex, colorLabel } from '../lib/colors'
 import { productIcon } from '../lib/productIcon'
 
-interface V { id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; sale_price: number; is_active: boolean }
+interface V { id: string; product_id: string; sku: string | null; size: string; color: string; min_stock: number; sale_price: number; is_active: boolean }
 interface P { id: string; name: string }
-export interface Row { id: string; productId: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean; size?: string; color?: string }
+export interface Row { id: string; productId: string; name: string; detail: string; sku: string | null; stock: number; min: number; price: number; active: boolean; size?: string; color?: string }
 interface Mov { id: string; variant_id: string; movement_type: string; quantity_delta: number; quantity_after: number; note: string; created_by: string | null; created_at: string }
 
 const TYPES: Record<string, string> = {
@@ -100,7 +100,7 @@ export default function Inventory() {
   const shownGroups = useMemo(() => {
     const terms = norm(q).split(/\s+/).filter(Boolean)
     return groups.filter((g) => (filter === 'low' ? g.level !== 'ok' : true)
-      && terms.every((t) => g.rows.some((r) => norm(`${r.name} ${r.detail} ${r.sku}`).includes(t))))
+      && terms.every((t) => g.rows.some((r) => norm(`${r.name} ${r.detail} ${r.sku ?? ''}`).includes(t))))
   }, [groups, q, filter])
   // Conteos de los filtros, ahora por modelo
   const lowGroups = groups.filter((g) => g.level === 'low').length
@@ -162,7 +162,7 @@ export default function Inventory() {
                   <span className={`inv-stock ${level}`}><strong>{r.stock}</strong></span>
                   <span className="inv-main">
                     <strong>{r.detail || 'Única'}{!r.active && ' · Inactiva'}</strong>
-                    <small>{r.sku} · Mín. {r.min}</small>
+                    <small>{r.sku ? `${r.sku} · ` : ''}Mín. {r.min}</small>
                   </span>
                   <span className="inv-side">
                     <span className="inv-price">{money(r.price)}</span>

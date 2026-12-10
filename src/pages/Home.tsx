@@ -13,7 +13,7 @@ import type { CashSummary } from '../types'
 interface SaleRow { id: string; ticket_no: number; total: number; credit_amount: number; created_at: string; customer_id: string | null }
 interface SessionRow { id: string; cashier_id: string; opened_at: string; opening_amount: number }
 interface CreditRow { credit_id: string; customer_id: string; customer_name: string; phone: string; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
-interface LowRow { id: string; productId: string; name: string; detail: string; sku: string; stock: number; min: number; price: number; active: boolean }
+interface LowRow { id: string; productId: string; name: string; detail: string; sku: string | null; stock: number; min: number; price: number; active: boolean }
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -86,7 +86,7 @@ export default function Home() {
       if (isOwner) {
         try {
           const [v, p, st] = await Promise.all([
-            fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; min_stock: number; is_active: boolean; sale_price: number }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active,sale_price').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+            fetchAll<{ id: string; product_id: string; sku: string | null; size: string; color: string; min_stock: number; is_active: boolean; sale_price: number }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,min_stock,is_active,sale_price').eq('business_id', business.id).order('sku').order('id').range(a, b)),
             fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
             fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)),
           ])

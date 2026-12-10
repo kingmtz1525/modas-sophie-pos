@@ -17,7 +17,7 @@ export interface VariantLike {
   id: string
   product_id: string
   productName: string
-  sku: string
+  sku: string | null
   size: string | null | undefined
   color: string | null | undefined
   sale_price: number

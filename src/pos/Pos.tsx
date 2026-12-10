@@ -257,7 +257,7 @@ export default function Pos() {
   }
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
-    const exact = data.rows.find((r) => norm(r.sku) === norm(q.trim())) // lector de código: escribe el SKU y Enter
+    const exact = data.rows.find((r) => r.sku && norm(r.sku) === norm(q.trim())) // lector de código: escribe el SKU y Enter
     const pick = exact ?? (results.length === 1 ? results[0] : null)
     if (pick) { add(pick); setQ('') } else if (results.length === 0 && q.trim()) err('No se encontró ese producto')
   }

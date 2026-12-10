@@ -6,7 +6,7 @@ export interface Assignment {
   is_active: boolean; can_discount: boolean; can_collect_payments: boolean
 }
 export interface Product { id: string; business_id: string; name: string; brand: string; compatible_models: string[] }
-export interface Variant { id: string; product_id: string; sku: string; size: string; color: string; sale_price: number; min_stock: number }
+export interface Variant { id: string; product_id: string; sku: string | null; size: string; color: string; sale_price: number; min_stock: number }
 export interface PayMethod {
   id: string; name: string; kind: 'cash' | 'card' | 'transfer' | 'other'
   /** Comisión del proveedor (Clip/Stori): null/ausente = sin comisión. */

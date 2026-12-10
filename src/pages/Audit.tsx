@@ -30,7 +30,7 @@ function summary(l: Log): string {
   const d = l.detail
   if (l.action === 'update') return Object.entries(d).map(([k, v]) => { const x = v as { old: unknown; new: unknown }; return `${k}: ${String(x?.old)} → ${String(x?.new)}` }).join(' · ')
   const keep = ['reason', 'total_value', 'refund', 'credit_reduction', 'ticket', 'difference', 'status', 'total', 'concept', 'amount', 'ref', 'failed_attempts', 'by', 'name', 'sku', 'sale_price', 'cost_price', 'full_name', 'is_active']
-  return Object.entries(d).filter(([k]) => keep.includes(k)).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
+  return Object.entries(d).filter(([k, v]) => keep.includes(k) && v !== null && v !== undefined).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
 }
 
 export default function Audit() {

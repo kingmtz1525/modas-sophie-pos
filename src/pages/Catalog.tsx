@@ -12,7 +12,7 @@ import { MoveModal, type Row as StockRow } from './Inventory'
 
 interface Cat { id: string; name: string; is_active: boolean }
 interface Prod { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[]; description: string; is_active: boolean }
-interface Var { id: string; product_id: string; sku: string; size: string; color: string; sale_price: number; min_stock: number; is_active: boolean }
+interface Var { id: string; product_id: string; sku: string | null; size: string; color: string; sale_price: number; min_stock: number; is_active: boolean }
 interface VRow { sku: string; size: string; color: string; price: string; cost: string; min: string; qty: string }
 
 const NEW_CAT = '__new'
@@ -61,14 +61,15 @@ function buildVariants(rows: VRow[]): { variants: Record<string, unknown>[] } | 
     const cost = r.cost.trim() === '' ? null : parseMoney(r.cost)
     const min = Number(r.min === '' ? '0' : r.min)
     const qty = Number(r.qty === '' ? '0' : r.qty)
-    if (!sku) return { error: `Falta el SKU de ${n}` }
-    if (seen.has(sku.toLowerCase())) return { error: `El SKU ${sku} está repetido en el formulario` }
-    seen.add(sku.toLowerCase())
+    // El SKU es opcional: vacío se guarda como NULL (sin código). Solo se
+    // revisa que no se repita cuando sí trae código.
+    if (sku && seen.has(sku.toLowerCase())) return { error: `El SKU ${sku} está repetido en el formulario` }
+    if (sku) seen.add(sku.toLowerCase())
     if (Number.isNaN(price)) return { error: `Escribe el costo de venta de ${n}` }
     if (cost !== null && Number.isNaN(cost)) return { error: `El costo de compra de ${n} no es válido` }
     if (!Number.isInteger(min) || min < 0) return { error: `El stock mínimo de ${n} debe ser un número entero` }
     if (!Number.isInteger(qty) || qty < 0) return { error: `El stock de ${n} debe ser un número entero (0 o más)` }
-    variants.push({ sku, size: r.size.trim(), color: r.color.trim(), sale_price: price, cost, min_stock: min, quantity: qty })
+    variants.push({ sku: sku || null, size: r.size.trim(), color: r.color.trim(), sale_price: price, cost, min_stock: min, quantity: qty })
   }
   return { variants }
 }
@@ -123,7 +124,7 @@ export default function Catalog() {
       if (outOnly && totalOf(p.id) !== 0) return false
       if (catFilter && p.category_id !== catFilter) return false
       if (terms.length === 0) return true
-      const text = norm(`${p.name} ${p.brand} ${p.compatible_models.join(' ')} ${vars.filter((v) => v.product_id === p.id).map((v) => `${v.sku} ${v.size} ${v.color}`).join(' ')}`)
+      const text = norm(`${p.name} ${p.brand} ${p.compatible_models.join(' ')} ${vars.filter((v) => v.product_id === p.id).map((v) => `${v.sku ?? ''} ${v.size} ${v.color}`).join(' ')}`)
       return terms.every((t) => text.includes(t))
     })
   }, [prods, vars, q, inactive, lowOnly, outOnly, catFilter, isLow, totalOf])
@@ -320,7 +321,6 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
 
   const save = () => {
     if (!size.trim() && !color.trim()) return err('Escribe la talla o el color de la variante')
-    if (!sku.trim()) return err('Escribe el SKU de la variante')
     if (rows.some((r, i) => i !== editIndex && same(r, size.trim(), color.trim()))) return err('Ya agregaste esa combinación de talla y color')
     const row: VRow = {
       size: size.trim(), color: color.trim(), sku: sku.trim(),
@@ -464,7 +464,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
               <Field label="Stock"><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
               <Field label="Stock mín."><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
             </div>
-            <Field label="SKU o código de barras"><input maxLength={60} placeholder="Escribe el SKU" value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
+            <Field label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva."><input maxLength={60} placeholder="Opcional" value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
             <div className="row">
               <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
               {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
@@ -493,7 +493,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
                 <div className="var-main">
                   <strong>{label}</strong>
                   <small className="var-sub">{money(parseMoney(r.price || defaults.price) || 0)}</small>
-                  <input className="var-sku-input" maxLength={60} placeholder="SKU" aria-label={`SKU de ${label}`} value={r.sku} onChange={(e) => setRowSku(i, e.target.value)} />
+                  <input className="var-sku-input" maxLength={60} placeholder="SKU (opcional)" aria-label={`SKU de ${label}`} value={r.sku} onChange={(e) => setRowSku(i, e.target.value)} />
                 </div>
                 <div className="var-actions">
                   <div className="stepper sm">
@@ -577,7 +577,6 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
   const create = async () => {
     if (!name.trim()) return err('Escribe el nombre del producto')
     if (categoryId === NEW_CAT && !newCat.trim()) return err('Escribe el nombre de la categoría nueva o elige otra')
-    if (!hasVariants && !sku.trim()) return err('Escribe el SKU del producto')
     // Sin variantes: se guarda un solo producto con estos datos. Con variantes: cada una toma lo que falte del producto.
     const list: VRow[] = hasVariants
       ? rows.map((r) => ({ ...r, price: r.price || price, cost: r.cost || cost, min: r.min || min || '0' }))
@@ -680,10 +679,10 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
                 <Icon name="chevron" size={18} />
               </button>
               {!hasVariants && (
-                <Field label="SKU o código de barras">
+                <Field label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva.">
                   <div className="input-icon">
                     <Icon name="barcode" size={18} />
-                    <input maxLength={60} placeholder="Escribe el SKU" value={sku} onChange={(e) => setSku(e.target.value)} />
+                    <input maxLength={60} placeholder="Opcional" value={sku} onChange={(e) => setSku(e.target.value)} />
                   </div>
                 </Field>
               )}
@@ -777,7 +776,7 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
     const p = parseMoney(price)
     const c = costStr.trim() === '' ? null : parseMoney(costStr)
     const m = Number(min)
-    if (!sku.trim() || sku.length > 60) return err('Escribe el SKU (hasta 60 caracteres)')
+    if (sku.length > 60) return err('El SKU no puede tener más de 60 caracteres')
     if (Number.isNaN(p)) return err('Escribe un precio de venta válido')
     if (c !== null && Number.isNaN(c)) return err('El costo no es válido')
     if (!Number.isInteger(m) || m < 0) return err('El mínimo debe ser un número entero (0 o más)')
@@ -815,7 +814,7 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
   /** AUD-44: eliminar la variante (solo el dueño, solo sin historial). */
   const deleteVariant = async () => {
     if (!variant?.id) return
-    if (!(await confirm(`¿Eliminar la variante ${variant.sku}? Solo se puede si no tiene ventas, cambios, compras ni traspasos. Sus movimientos de inventario se borran con ella. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
+    if (!(await confirm(`¿Eliminar la variante ${varLabel(variant)}? Solo se puede si no tiene ventas, cambios, compras ni traspasos. Sus movimientos de inventario se borran con ella. No se puede deshacer.`, { confirmText: 'Eliminar', danger: true }))) return
     setBusy(true)
     const { error } = await supabase.rpc('delete_variant', { p_business: businessId, p_variant: variant.id })
     setBusy(false)
@@ -862,8 +861,8 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
         )}
         <div className="row row-2">
           <Field label="Existencia mínima"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-          <Field label="SKU / código de barras">
-            <input value={sku} maxLength={60} placeholder="Escribe el SKU" onChange={(e) => setSku(e.target.value)} />
+          <Field label="SKU / código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva.">
+            <input value={sku} maxLength={60} placeholder="Opcional" onChange={(e) => setSku(e.target.value)} />
           </Field>
         </div>
       </div>

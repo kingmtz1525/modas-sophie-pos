@@ -11,7 +11,7 @@ import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
 interface Supplier { id: string; name: string; phone: string; notes: string; is_active: boolean }
 interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; status: string; created_at: string }
 interface Item { id: string; variant_id: string; quantity: number; unit_cost: number; line_total: number }
-interface Opt { id: string; label: string; sku: string; cost: number | null }
+interface Opt { id: string; label: string; sku: string | null; cost: number | null }
 
 export default function Purchases() {
   const { business, branch, isOwner } = useAuth()
@@ -32,7 +32,7 @@ export default function Purchases() {
       const [s, p, v, pr, k] = await Promise.all([
         fetchAll<Supplier>((a, b) => supabase.from('suppliers').select('id,name,phone,notes,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<Purchase>((a, b) => supabase.from('purchases').select('id,supplier_id,invoice_ref,purchase_date,total,note,status,created_at').eq('branch_id', branch.id).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b)),
-        fetchAll<{ id: string; product_id: string; sku: string; size: string; color: string; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
+        fetchAll<{ id: string; product_id: string; sku: string | null; size: string; color: string; is_active: boolean }>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
         fetchAll<{ id: string; name: string }>((a, b) => supabase.from('products').select('id,name').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<{ variant_id: string; cost_price: number }>((a, b) => supabase.from('variant_costs').select('variant_id,cost_price').eq('business_id', business.id).order('variant_id').range(a, b)),
       ])
@@ -239,7 +239,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
   const found = useMemo(() => {
     const terms = norm(q).split(/\s+/).filter(Boolean)
     if (terms.length === 0) return []
-    return options.filter((o) => terms.every((t) => norm(`${o.label} ${o.sku}`).includes(t))).slice(0, 8)
+    return options.filter((o) => terms.every((t) => norm(`${o.label} ${o.sku ?? ''}`).includes(t))).slice(0, 8)
   }, [q, options])
 
   const parsed = lines.map((l) => ({ ...l, n: Number(l.qty), c: parseMoney(l.cost) }))
@@ -282,7 +282,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
             if (!lines.some((l) => l.variantId === o.id)) setLines([...lines, { variantId: o.id, label: o.label, qty: '1', cost: o.cost === null ? '' : String(o.cost) }])
             setQ('')
           }}>
-            <strong>{o.label}</strong><small className="muted">SKU {o.sku}{o.cost !== null ? ` · costo actual ${money(o.cost)}` : ''}</small>
+            <strong>{o.label}</strong><small className="muted">{[o.sku ? `SKU ${o.sku}` : null, o.cost !== null ? `costo actual ${money(o.cost)}` : null].filter(Boolean).join(' · ')}</small>
           </button>
         ))}
         {options.length === 0 && <p className="muted">Primero crea productos en el Catálogo.</p>}
