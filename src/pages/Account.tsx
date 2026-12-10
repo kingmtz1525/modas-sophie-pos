@@ -5,6 +5,7 @@ import { clearDevice, getDevice, saveDevice } from '../lib/device'
 import { errText } from '../lib/errors'
 import { getIdleMinutes, IDLE_OPTIONS, setIdleMinutes } from '../lib/settings'
 import { Button, Field, useUi } from '../ui/ui'
+import { APP_VERSION } from '../lib/version'
 
 const needsPassword = (e: unknown) =>
   e instanceof Error && /Operación no permitida/.test(e.message)
@@ -199,6 +200,7 @@ export default function Account() {
         </div>
       </div>
       <ChangePassword />
+      <p className="muted" style={{ textAlign: 'center' }}>Versión {APP_VERSION}</p>
     </div>
   )
 }
