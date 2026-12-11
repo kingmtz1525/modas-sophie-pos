@@ -18,6 +18,7 @@ interface LowRow { id: string; productId: string; name: string; detail: string; 
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 const todayLabel = () => new Date().toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' })
+const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false })
 
 /** Inicio ya no repite el menú lateral: es un tablero con lo importante de hoy, según quién lo ve. */
 export default function Home() {
@@ -47,6 +48,9 @@ export default function Home() {
   const [credits, setCredits] = useState<CreditRow[]>([])
   const [creditsTotal, setCreditsTotal] = useState(0)
   const [creditsCount, setCreditsCount] = useState(0)
+  // Módulo operativo con pestañas: máximo 3 renglones, el tablero nunca
+  // crece en scroll aunque haya decenas de ventas, créditos o stock bajo.
+  const [tab, setTab] = useState<'ventas' | 'reponer' | 'creditos'>('ventas')
 
   const load = useCallback(async () => {
     if (!business || !branch || !profile) return
@@ -96,7 +100,9 @@ export default function Home() {
             id: x.id, productId: x.product_id, name: pm.get(x.product_id) ?? '', detail: [x.size, x.color].filter(Boolean).join(' · '), sku: x.sku, stock: sm.get(x.id) ?? 0, min: x.min_stock, price: x.sale_price, active: x.is_active,
           })).filter((r) => r.stock <= r.min)
           setLowCount(rows.length)
-          setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)).slice(0, 5))
+          // Todas las variantes bajas (sin recortar): el tablero las agrupa
+          // por modelo y muestra máximo 3 renglones.
+          setLow([...rows].sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name)))
         } catch { setLowFailed(true) }
       }
       // Créditos pendientes por cobrar
@@ -118,6 +124,16 @@ export default function Home() {
   // Esqueleto solo en la primera carga: al recargar, el día ya visible se
   // queda en pantalla hasta que llegan los datos nuevos.
   const hasData = sales.length > 0 || sessions.length > 0 || low.length > 0 || credits.length > 0
+  // Stock bajo agrupado por modelo: un renglón por producto con cuántas
+  // variantes están bajas y cuántas piezas quedan en total.
+  const lowGroups = useMemo(() => {
+    const by = new Map<string, { productId: string; name: string; variants: number; disp: number; first: LowRow }>()
+    for (const r of low) {
+      const g = by.get(r.productId)
+      if (g) { g.variants += 1; g.disp += r.stock } else by.set(r.productId, { productId: r.productId, name: r.name, variants: 1, disp: r.stock, first: r })
+    }
+    return [...by.values()].sort((a, b) => a.disp - b.disp || a.name.localeCompare(b.name))
+  }, [low])
 
   return (
     <div className="stack-lg home">
@@ -125,8 +141,10 @@ export default function Home() {
         <small>Hola{first ? `, ${first}` : ''} · {todayLabel()}</small>
         <strong>{noAccess ? 'Aún sin sucursal asignada' : business?.name}</strong>
         {!noAccess && branch && <span>{isOwner ? 'Panel de Dueño · Sucursal' : 'Punto de Venta · Vendedora'}</span>}
-        {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={20} /> Vender ahora</Link>}
-        {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={20} /> Ver productos</Link>}
+        <div className="hero-ctas">
+          {canSell && <Link className="hero-cta" to="/venta"><Icon name="cart" size={18} /> Vender ahora</Link>}
+          {!noAccess && <Link className="hero-cta ghost" to={sellLink}><Icon name="tag" size={18} /> Ver productos</Link>}
+        </div>
       </div>
 
       {noAccess && (
@@ -161,90 +179,82 @@ export default function Home() {
                   <Link className={salesTotal > 0 ? 'dash-stat good' : 'dash-stat'} to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></Link>
                   <Link className="dash-stat" to="/creditos"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></Link>
                   <Link className="dash-stat" to="/creditos"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></Link>
-                  {isOwner && <Link className="dash-stat low" to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} con stock bajo`}</span></Link>}
+                  {isOwner && <Link className="dash-stat low" to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} · stock bajo`}</span></Link>}
                 </div>
               </section>
               )}
 
-              <section className="caja-block stack">
-                <div className="row between"><h2>Mi caja</h2></div>
-                {mySession ? (
-                  <>
-                    <p className="caja-meta"><span className="badge on">Abierta</span> · desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
-                    {summary && (
-                      <>
-                        <div className="row between"><span>Ventas en esta caja ({summary.sales_count})</span><strong>{money(summary.sales_total)}</strong></div>
-                        {isOwner && <div className="row between"><span>Efectivo esperado</span><strong>{money(summary.expected)}</strong></div>}
-                      </>
-                    )}
-                  </>
-                ) : (
-                  <p className="muted">Tu caja está cerrada. Ábrela para poder vender.</p>
-                )}
-                {isOwner && otherSessions.length > 0 && (
-                  <p className="muted">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
-                )}
-                <Link className="btn btn-primary" to="/caja">Ir a Caja</Link>
+              <section className="caja-block">
+                <div className="caja-info">
+                  <div className="row between"><h2>Mi caja</h2>{mySession && <span className="badge on">Abierta</span>}</div>
+                  {mySession ? (
+                    <>
+                      <p className="caja-meta">desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
+                      {summary && (
+                        <>
+                          <div className="caja-line"><span>Ventas en esta caja ({summary.sales_count})</span><strong>{money(summary.sales_total)}</strong></div>
+                          {isOwner && <div className="caja-line"><span>Efectivo esperado</span><strong className="caja-esperado">{money(summary.expected)}</strong></div>}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <p className="muted caja-meta">Tu caja está cerrada. Ábrela para poder vender.</p>
+                  )}
+                  {isOwner && otherSessions.length > 0 && (
+                    <p className="muted caja-meta">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
+                  )}
+                </div>
+                <Link className="btn btn-primary caja-go" to="/caja">Ir a Caja</Link>
               </section>
 
-              {sales.length > 0 && (
-                <section className="stack">
-                  <div className="row between"><h2 className="sec-title">{isOwner ? 'Últimas ventas de hoy' : 'Mis últimas ventas'}</h2><Link className="link" to="/ventas">Ver todas</Link></div>
-                  <div className="dash-list">
-                    {sales.slice(0, 5).map((r) => (
-                      <Link key={r.id} className="dash-row" to="/ventas">
-                        <span><strong>Ticket #{r.ticket_no}</strong><br /><small className="muted">{dateTime(r.created_at)}</small></span>
-                        <span className="right"><strong>{money(r.total)}</strong>{r.credit_amount > 0 && <><br /><small className="warn">Crédito {money(r.credit_amount)}</small></>}</span>
+              {/* Módulo operativo con pestañas, máximo 3 renglones: el tablero
+                  no crece en scroll aunque haya decenas de ventas, créditos
+                  o variantes bajas. El resto se ve en su pantalla. */}
+              <section className="dash-tabs-card">
+                <div className="dash-tabs">
+                  <div className="dash-tabs-scroll" role="tablist" aria-label="Resumen del día">
+                    <button type="button" role="tab" aria-selected={tab === 'ventas'} className={tab === 'ventas' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('ventas')}>Últimas ventas ({sales.length})</button>
+                    {isOwner && <button type="button" role="tab" aria-selected={tab === 'reponer'} className={tab === 'reponer' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('reponer')}>Por reponer ({lowCount})</button>}
+                    <button type="button" role="tab" aria-selected={tab === 'creditos'} className={tab === 'creditos' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('creditos')}>Créditos ({creditsCount})</button>
+                  </div>
+                  {tab === 'ventas' && <Link className="link dash-tabs-link" to="/ventas">Ver todas →</Link>}
+                  {tab === 'reponer' && <Link className="link dash-tabs-link" to={stockLink} state={{ lowOnly: true }}>Ver inventario →</Link>}
+                  {tab === 'creditos' && <Link className="link dash-tabs-link" to="/creditos">Ver créditos →</Link>}
+                </div>
+                <div className="dash-lines">
+                  {tab === 'ventas' && (sales.length === 0
+                    ? <p className="dash-empty">Sin ventas hoy todavía.</p>
+                    : sales.slice(0, 3).map((r) => (
+                      <Link key={r.id} className="dash-line" to="/ventas">
+                        <span className="dash-line-main"><strong>Ticket #{r.ticket_no}</strong> <small className="muted">· {timeLabel(r.created_at)}</small>{r.credit_amount > 0 && <small className="warn"> · Crédito {money(r.credit_amount)}</small>}</span>
+                        <strong className="dash-line-amt">{money(r.total)}</strong>
                       </Link>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {isOwner && lowFailed && (
-                <section className="stack">
-                  <div className="row between"><h2 className="sec-title">Por reponer</h2></div>
-                  <p className="muted">No se pudo cargar el stock bajo. <button className="link" onClick={() => void load()}>Reintentar</button></p>
-                </section>
-              )}
-              {isOwner && low.length > 0 && (
-                <section className="stack">
-                  <div className="row between"><h2 className="sec-title">Por reponer</h2><Link className="link" to={stockLink} state={{ lowOnly: true }}>Ver inventario</Link></div>
-                  <div className="dash-list">
-                    {low.map((r) => (
-                      <div key={r.id} className="dash-row" role="button" tabIndex={0}
-                        onClick={() => navigate(stockLink, { state: { lowOnly: true } })}
-                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(stockLink, { state: { lowOnly: true } }) } }}>
-                        <span><strong>{r.name}</strong><br /><small className="muted">{r.detail || 'Única'}</small></span>
-                        <span className="dash-row-side">
-                          <strong className={r.stock <= 0 ? 'bad' : 'warn'}>{r.stock} disp. · mín. {r.min}</strong>
-                          <button type="button" className="btn-soft" onClick={(e) => { e.stopPropagation(); setMoving({ id: r.id, productId: r.productId, name: r.name, detail: r.detail, sku: r.sku, stock: r.stock, min: r.min, price: r.price, active: r.active }) }}>+ Stock</button>
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
-
-              {creditsFailed && (
-                <section className="stack">
-                  <div className="row between"><h2 className="sec-title">Por cobrar</h2></div>
-                  <p className="muted">No se pudieron cargar los créditos. <button className="link" onClick={() => void load()}>Reintentar</button></p>
-                </section>
-              )}
-              {credits.length > 0 && (
-                <section className="stack">
-                  <div className="row between"><h2 className="sec-title">Por cobrar</h2><Link className="link" to="/creditos">Ver créditos</Link></div>
-                  <div className="dash-list">
-                    {credits.map((r) => (
-                      <Link key={r.credit_id} className="dash-row" to="/creditos">
-                        <span><strong>{r.customer_name}</strong><br /><small className="muted">{r.ticket_no ? `Venta #${r.ticket_no} · ` : ''}{r.phone || 'Sin teléfono'}</small></span>
-                        <span className="right"><strong>{money(r.balance)}</strong></span>
-                      </Link>
-                    ))}
-                  </div>
-                </section>
-              )}
+                    )))}
+                  {tab === 'reponer' && (lowFailed
+                    ? <p className="dash-empty">No se pudo cargar el stock bajo. <button className="link" onClick={() => void load()}>Reintentar</button></p>
+                    : lowGroups.length === 0
+                      ? <p className="dash-empty">Nada por reponer.</p>
+                      : lowGroups.slice(0, 3).map((g) => (
+                        <div key={g.productId} className="dash-line" role="button" tabIndex={0}
+                          onClick={() => navigate(stockLink, { state: { lowOnly: true } })}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(stockLink, { state: { lowOnly: true } }) } }}>
+                          <span className="dash-line-main"><strong>{g.name}</strong> <small className="muted">· {g.variants} variante{g.variants === 1 ? '' : 's'}</small></span>
+                          <strong className={g.disp <= 0 ? 'bad dash-line-amt' : 'warn dash-line-amt'}>{g.disp} disp.</strong>
+                          <button type="button" className="btn-soft dash-stock-btn" onClick={(e) => { e.stopPropagation(); const r = g.first; setMoving({ id: r.id, productId: r.productId, name: r.name, detail: r.detail, sku: r.sku, stock: r.stock, min: r.min, price: r.price, active: r.active }) }}>+ Stock</button>
+                        </div>
+                      )))}
+                  {tab === 'creditos' && (creditsFailed
+                    ? <p className="dash-empty">No se pudieron cargar los créditos. <button className="link" onClick={() => void load()}>Reintentar</button></p>
+                    : credits.length === 0
+                      ? <p className="dash-empty">Sin créditos pendientes.</p>
+                      : credits.slice(0, 3).map((r) => (
+                        <Link key={r.credit_id} className="dash-line" to="/creditos">
+                          <span className="dash-line-main"><strong>{r.customer_name}</strong> <small className="muted">· {r.ticket_no ? `Venta #${r.ticket_no}` : r.phone || 'Sin teléfono'}</small></span>
+                          <strong className="dash-line-amt">{money(r.balance)}</strong>
+                        </Link>
+                      )))}
+                </div>
+              </section>
             </>
           )}
         </>

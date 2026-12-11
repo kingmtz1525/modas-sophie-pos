@@ -401,6 +401,46 @@ a.dash-stat { text-decoration: none; color: inherit; }
 .dash-row { display: flex; justify-content: space-between; align-items: center; gap: .8rem; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .45rem .65rem; box-shadow: var(--shadow); text-decoration: none; color: inherit; min-width: 0; }
 .dash-row-side { display: flex; align-items: center; gap: .5rem; flex-shrink: 0; }
 .dash-row-side strong { font-size: .9rem; font-weight: 800; white-space: nowrap; }
+/* Tablero del dueño compacto y sin scroll largo: hero bajo con acciones
+   lado a lado, KPIs uniformes 2x2 con borde dorado, Mi caja en una barra
+   horizontal y módulo con pestañas de máximo 3 renglones. */
+.home { gap: .75rem; }
+.home .hero { padding: .7rem .95rem .75rem; gap: .1rem; box-shadow: var(--shadow-lg), inset 0 0 0 1px rgba(255, 215, 130, .35); }
+.home .hero strong { font-size: clamp(1.25rem, 6vw, 1.5rem); }
+.home .hero small, .home .hero span { font-size: .88rem; }
+.hero-ctas { display: flex; gap: .5rem; margin-top: .55rem; }
+.hero-ctas .hero-cta { flex: 1 1 0; min-width: 0; min-height: 42px; margin-top: 0; font-size: .95rem; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--gold-line), 0 4px 14px rgba(0, 0, 0, .22); }
+.hero-ctas .hero-cta.ghost { background: rgba(255, 255, 255, .14); border: 1.5px solid rgba(255, 215, 130, .85); box-shadow: none; }
+.home .sec-title { font-size: 1rem; }
+.home .dash-stats { grid-template-columns: 1fr 1fr; gap: .5rem; }
+.home .dash-stat, .home .dash-stat:first-child, .home .dash-stat:not(:first-child) { grid-column: auto; padding: .55rem .7rem; border-color: var(--gold-line); border-radius: 14px; }
+.home .dash-stat small, .home .dash-stat:not(:first-child) small { font-size: .7rem; }
+.home .dash-stat strong, .home .dash-stat:first-child strong, .home .dash-stat:not(:first-child) strong { font-family: inherit; font-size: 1.22rem; }
+.home .dash-stat span, .home .dash-stat:not(:first-child) span { font-size: .78rem; }
+/* Mi caja: barra horizontal, datos a la izquierda y botón compacto a la derecha. */
+.caja-block { display: flex; align-items: center; gap: .7rem; background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .65rem .8rem; box-shadow: var(--shadow); }
+.caja-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.caja-info h2 { margin: 0; font-size: 1.02rem; }
+.caja-meta { margin: 0; font-size: .85rem; color: var(--muted); }
+.caja-line { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; font-size: .9rem; }
+.caja-line strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.caja-esperado { color: var(--accent); font-size: 1rem; }
+.caja-go { flex-shrink: 0; min-height: 44px; padding: 0 1rem; border-radius: 999px; white-space: nowrap; }
+/* Módulo con pestañas: una tarjeta, 3 renglones máximo. */
+.dash-tabs-card { background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .5rem .65rem .55rem; box-shadow: var(--shadow); }
+.dash-tabs { display: flex; align-items: center; gap: .4rem; }
+.dash-tabs-scroll { flex: 1; min-width: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }
+.dash-tabs-scroll::-webkit-scrollbar { display: none; }
+.dash-tab { flex-shrink: 0; border: 1px solid transparent; background: none; padding: .35rem .6rem; border-radius: 999px; font: inherit; font-weight: 700; font-size: .85rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.dash-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--gold-line); color: var(--accent); }
+.dash-tabs-link { flex-shrink: 0; font-size: .85rem; padding: .35rem .2rem; white-space: nowrap; }
+.dash-lines { display: flex; flex-direction: column; }
+.dash-line { display: flex; align-items: center; gap: .6rem; min-height: 42px; padding: .35rem 0; border-top: 1px solid var(--line); text-decoration: none; color: inherit; cursor: pointer; }
+.dash-lines > .dash-line:first-child { border-top: 0; }
+.dash-line-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .93rem; }
+.dash-line-amt { flex-shrink: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-stock-btn { flex-shrink: 0; min-height: 34px; padding: 0 .7rem; font-size: .82rem; border: 1px solid var(--gold-line); }
+.dash-empty { margin: 0; padding: .45rem 0 .2rem; color: var(--muted); font-size: .9rem; }
 /* Bloque de Caja en Inicio: marfil con borde dorado sutil, estado y acceso directo */
 .caja-block { background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .7rem .85rem; display: flex; flex-direction: column; gap: .3rem; box-shadow: var(--shadow); min-width: 0; }
 .caja-block h2 { margin: 0; font-family: 'Fraunces', Georgia, serif; font-size: 1.15rem; font-weight: 600; }
