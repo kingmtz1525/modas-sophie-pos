@@ -185,26 +185,24 @@ export default function Home() {
               )}
 
               <section className="caja-block">
-                <div className="caja-info">
-                  <div className="row between"><h2>Mi caja</h2>{mySession && <span className="badge on">Abierta</span>}</div>
-                  {mySession ? (
-                    <>
-                      <p className="caja-meta">desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
-                      {summary && (
-                        <>
-                          <div className="caja-line"><span>Ventas en esta caja ({summary.sales_count})</span><strong>{money(summary.sales_total)}</strong></div>
-                          {isOwner && <div className="caja-line"><span>Efectivo esperado</span><strong className="caja-esperado">{money(summary.expected)}</strong></div>}
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <p className="muted caja-meta">Tu caja está cerrada. Ábrela para poder vender.</p>
-                  )}
-                  {isOwner && otherSessions.length > 0 && (
-                    <p className="muted caja-meta">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
-                  )}
+                <div className="caja-head">
+                  <div className="caja-head-info">
+                    <div className="caja-title-row"><h2>Mi caja</h2>{mySession && <span className="badge on">Abierta</span>}</div>
+                    {mySession
+                      ? <p className="caja-meta">desde {dateTime(mySession.opened_at)} · fondo {money(mySession.opening_amount)}</p>
+                      : <p className="muted caja-meta">Tu caja está cerrada. Ábrela para poder vender.</p>}
+                  </div>
+                  <Link className="btn btn-primary caja-go" to="/caja">Ir a Caja</Link>
                 </div>
-                <Link className="btn btn-primary caja-go" to="/caja">Ir a Caja</Link>
+                {mySession && summary && (
+                  <div className="caja-summary">
+                    <div className="caja-line"><span>Ventas en esta caja ({summary.sales_count})</span><strong>{money(summary.sales_total)}</strong></div>
+                    {isOwner && <div className="caja-line"><span>Efectivo esperado</span><strong className="caja-esperado">{money(summary.expected)}</strong></div>}
+                  </div>
+                )}
+                {isOwner && otherSessions.length > 0 && (
+                  <p className="muted caja-meta">También abiertas: {otherSessions.map((s) => names[s.cashier_id] ?? 'Sin nombre').join(', ')}</p>
+                )}
               </section>
 
               {/* Módulo operativo con pestañas, máximo 3 renglones: el tablero
@@ -213,9 +211,9 @@ export default function Home() {
               <section className="dash-tabs-card">
                 <div className="dash-tabs">
                   <div className="dash-tabs-scroll" role="tablist" aria-label="Resumen del día">
-                    <button type="button" role="tab" aria-selected={tab === 'ventas'} className={tab === 'ventas' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('ventas')}>Últimas ventas ({sales.length})</button>
-                    {isOwner && <button type="button" role="tab" aria-selected={tab === 'reponer'} className={tab === 'reponer' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('reponer')}>Por reponer ({lowCount})</button>}
-                    <button type="button" role="tab" aria-selected={tab === 'creditos'} className={tab === 'creditos' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('creditos')}>Créditos ({creditsCount})</button>
+                    <button type="button" role="tab" aria-selected={tab === 'ventas'} className={tab === 'ventas' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('ventas')}>Ventas ({sales.length})</button>
+                    {isOwner && <button type="button" role="tab" aria-selected={tab === 'reponer'} className={tab === 'reponer' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('reponer')}>Reponer ({lowCount})</button>}
+                    <button type="button" role="tab" aria-selected={tab === 'creditos'} className={tab === 'creditos' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('creditos')}>Créditos</button>
                   </div>
                   {tab === 'ventas' && <Link className="link dash-tabs-link" to="/ventas">Ver todas →</Link>}
                   {tab === 'reponer' && <Link className="link dash-tabs-link" to={stockLink} state={{ lowOnly: true }}>Ver inventario →</Link>}

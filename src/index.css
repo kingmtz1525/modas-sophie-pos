@@ -417,21 +417,25 @@ a.dash-stat { text-decoration: none; color: inherit; }
 .home .dash-stat small, .home .dash-stat:not(:first-child) small { font-size: .7rem; }
 .home .dash-stat strong, .home .dash-stat:first-child strong, .home .dash-stat:not(:first-child) strong { font-family: inherit; font-size: 1.22rem; }
 .home .dash-stat span, .home .dash-stat:not(:first-child) span { font-size: .78rem; }
-/* Mi caja: barra horizontal, datos a la izquierda y botón compacto a la derecha. */
-.caja-block { display: flex; align-items: center; gap: .7rem; background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .65rem .8rem; box-shadow: var(--shadow); }
-.caja-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
-.caja-info h2 { margin: 0; font-size: 1.02rem; }
+/* Mi caja: encabezado con título, píldora Abierta y botón a la derecha;
+   abajo, la tira de resumen con ventas y efectivo esperado. */
+.caja-block { display: flex; flex-direction: column; gap: .45rem; background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .65rem .8rem; box-shadow: var(--shadow); }
+.caja-head { display: flex; align-items: center; gap: .7rem; }
+.caja-head-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .1rem; }
+.caja-title-row { display: flex; align-items: center; gap: .5rem; }
+.caja-block h2 { margin: 0; font-size: 1.02rem; }
 .caja-meta { margin: 0; font-size: .85rem; color: var(--muted); }
+.caja-summary { display: flex; flex-direction: column; gap: .15rem; border-top: 1px solid var(--line); padding-top: .45rem; }
 .caja-line { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; font-size: .9rem; }
 .caja-line strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .caja-esperado { color: var(--accent); font-size: 1rem; }
-.caja-go { flex-shrink: 0; min-height: 44px; padding: 0 1rem; border-radius: 999px; white-space: nowrap; }
+.caja-go { flex-shrink: 0; min-height: 42px; padding: 0 1rem; border-radius: 999px; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--gold-line); }
 /* Módulo con pestañas: una tarjeta, 3 renglones máximo. */
 .dash-tabs-card { background: var(--card); border: 1px solid var(--gold-line); border-radius: 16px; padding: .5rem .65rem .55rem; box-shadow: var(--shadow); }
 .dash-tabs { display: flex; align-items: center; gap: .4rem; }
 .dash-tabs-scroll { flex: 1; min-width: 0; display: flex; gap: .3rem; overflow-x: auto; scrollbar-width: none; }
 .dash-tabs-scroll::-webkit-scrollbar { display: none; }
-.dash-tab { flex-shrink: 0; border: 1px solid transparent; background: none; padding: .35rem .6rem; border-radius: 999px; font: inherit; font-weight: 700; font-size: .85rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.dash-tab { flex-shrink: 0; border: 1px solid transparent; background: none; padding: .35rem .55rem; border-radius: 999px; font: inherit; font-weight: 700; font-size: .84rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .dash-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--gold-line); color: var(--accent); }
 .dash-tabs-link { flex-shrink: 0; font-size: .85rem; padding: .35rem .2rem; white-space: nowrap; }
 .dash-lines { display: flex; flex-direction: column; }
