@@ -1004,14 +1004,12 @@ begin
   if p_variants is null or jsonb_typeof(p_variants) <> 'array' or jsonb_array_length(p_variants) not between 1 and 100 then
     raise exception 'Agrega entre 1 y 100 variantes';
   end if;
-
   for v_it in select * from jsonb_array_elements(p_variants) loop
     if coalesce((v_it ->> 'quantity')::integer, 0) > 0 then v_need_branch := true; end if;
   end loop;
   if v_need_branch and not exists (select 1 from public.branches b where b.id = p_branch and b.business_id = p_business and b.is_active) then
     raise exception 'Elige una sucursal válida para la existencia inicial';
   end if;
-
   if v_prod is null then
     if p_name is null or length(trim(p_name)) not between 1 and 120 then raise exception 'Escribe el nombre del producto'; end if;
     if p_new_category is not null and length(trim(p_new_category)) > 0 then
@@ -1028,17 +1026,16 @@ begin
   elsif not exists (select 1 from public.products p where p.id = v_prod and p.business_id = p_business) then
     raise exception 'Operación no permitida' using errcode = '42501';
   end if;
-
   for v_it in select * from jsonb_array_elements(p_variants) loop
-    v_sku := trim(coalesce(v_it ->> 'sku', ''));
+    v_sku := nullif(trim(coalesce(v_it ->> 'sku', '')), '');
     v_price := (v_it ->> 'sale_price')::numeric;
     v_cost := nullif(v_it ->> 'cost', '')::numeric;
     v_min := coalesce((v_it ->> 'min_stock')::integer, 0);
     v_qty := coalesce((v_it ->> 'quantity')::integer, 0);
-    if length(v_sku) not between 1 and 60 then raise exception 'Cada variante necesita un SKU (hasta 60 caracteres)'; end if;
-    if v_price is null or v_price < 0 or v_price > 1000000000 then raise exception 'Precio no válido en la variante %', v_sku; end if;
-    if v_cost is not null and (v_cost < 0 or v_cost > 1000000000) then raise exception 'Costo no válido en la variante %', v_sku; end if;
-    if v_min < 0 or v_qty < 0 or v_qty > 100000 then raise exception 'Cantidad o mínimo no válido en la variante %', v_sku; end if;
+    if v_sku is not null and length(v_sku) > 60 then raise exception 'El SKU no puede tener más de 60 caracteres'; end if;
+    if v_price is null or v_price < 0 or v_price > 1000000000 then raise exception 'Precio no válido en la variante %', coalesce(v_sku, 'sin SKU'); end if;
+    if v_cost is not null and (v_cost < 0 or v_cost > 1000000000) then raise exception 'Costo no válido en la variante %', coalesce(v_sku, 'sin SKU'); end if;
+    if v_min < 0 or v_qty < 0 or v_qty > 100000 then raise exception 'Cantidad o mínimo no válido en la variante %', coalesce(v_sku, 'sin SKU'); end if;
     begin
       insert into public.product_variants (business_id, product_id, sku, size, color, sale_price, min_stock)
         values (p_business, v_prod, v_sku, left(coalesce(trim(v_it ->> 'size'), ''), 30), left(coalesce(trim(v_it ->> 'color'), ''), 40), round(v_price, 2), v_min)
@@ -1054,7 +1051,6 @@ begin
     end if;
     v_count := v_count + 1;
   end loop;
-
   perform private.audit('create_product', 'products', v_prod, p_business, case when v_need_branch then p_branch end,
     jsonb_build_object('key', p_key, 'variants', v_count, 'new_product', p_product is null, 'name', left(coalesce(p_name, ''), 120)));
   return v_prod;
@@ -2211,32 +2207,32 @@ CREATE FUNCTION public.update_variant(p_business uuid, p_variant uuid, p_sku tex
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-                                                                                                                                                                                                                                                                                                                                                                                                                declare
-                                                                                                                                                                                                                                                                                                                                                                                                                  v_uid uuid := (select auth.uid());
-                                                                                                                                                                                                                                                                                                                                                                                                                    v_prod uuid; v_sku text := nullif(trim(p_sku), ''); v_try text; v_n integer := 1;
-                                                                                                                                                                                                                                                                                                                                                                                                                    begin
-                                                                                                                                                                                                                                                                                                                                                                                                                      if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                        if v_sku is null or length(v_sku) > 60 then raise exception 'SKU no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                          if p_price is null or p_price < 0 or p_price > 100000000 then raise exception 'Precio no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                            if p_cost is not null and (p_cost < 0 or p_cost > 100000000) then raise exception 'Costo no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                              if p_min is null or p_min < 0 then raise exception 'Mínimo no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                                select product_id into v_prod from public.product_variants where id = p_variant and business_id = p_business;
-                                                                                                                                                                                                                                                                                                                                                                                                                                  if v_prod is null then raise exception 'Variante no encontrada'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                                    v_try := v_sku;
-                                                                                                                                                                                                                                                                                                                                                                                                                                      loop
-                                                                                                                                                                                                                                                                                                                                                                                                                                          exit when not exists (select 1 from public.product_variants v where v.business_id = p_business and v.id <> p_variant and lower(v.sku) = lower(v_try));
-                                                                                                                                                                                                                                                                                                                                                                                                                                              v_n := v_n + 1;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                  v_try := v_sku || '-' || v_n;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                      if v_n > 100 then raise exception 'No se pudo asignar un SKU único'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        end loop;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                          v_sku := v_try;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            update public.product_variants set sku = v_sku, size = coalesce(nullif(trim(p_size), ''), ''), color = coalesce(nullif(trim(p_color), ''), ''), sale_price = p_price, min_stock = p_min, is_active = p_active where id = p_variant;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                              if p_cost is not null then
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                  insert into public.variant_costs (variant_id, business_id, cost_price, updated_by, updated_at) values (p_variant, p_business, p_cost, v_uid, now()) on conflict (variant_id) do update set cost_price = excluded.cost_price, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                      return v_sku;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                      end;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                      $$;
+declare
+  v_uid uuid := (select auth.uid());
+  v_prod uuid; v_sku text := nullif(trim(p_sku), '');
+begin
+  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+  if v_sku is not null and length(v_sku) > 60 then raise exception 'El SKU no puede tener más de 60 caracteres'; end if;
+  if p_price is null or p_price < 0 or p_price > 1000000000 then raise exception 'Precio no válido'; end if;
+  if p_cost is not null and (p_cost < 0 or p_cost > 1000000000) then raise exception 'Costo no válido'; end if;
+  if p_min is null or p_min < 0 then raise exception 'Mínimo no válido'; end if;
+  select product_id into v_prod from public.product_variants where id = p_variant and business_id = p_business;
+  if v_prod is null then raise exception 'Variante no encontrada'; end if;
+  if v_sku is not null and exists (select 1 from public.product_variants v where v.business_id = p_business and v.id <> p_variant and lower(v.sku) = lower(v_sku)) then
+    raise exception 'El SKU % ya existe en este negocio', v_sku;
+  end if;
+  update public.product_variants
+    set sku = v_sku, size = coalesce(nullif(trim(p_size), ''), ''), color = coalesce(nullif(trim(p_color), ''), ''),
+        sale_price = p_price, min_stock = p_min, is_active = p_active
+    where id = p_variant;
+  if p_cost is not null then
+    insert into public.variant_costs (variant_id, business_id, cost_price, updated_by, updated_at)
+      values (p_variant, p_business, p_cost, v_uid, now())
+      on conflict (variant_id) do update set cost_price = excluded.cost_price, updated_by = excluded.updated_by, updated_at = excluded.updated_at;
+  end if;
+  return v_sku;
+end;
+$$;
 
 
 --
@@ -3467,7 +3463,7 @@ CREATE TABLE public.product_variants (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     business_id uuid NOT NULL,
     product_id uuid NOT NULL,
-    sku text NOT NULL,
+    sku text,
     size text DEFAULT ''::text NOT NULL,
     color text DEFAULT ''::text NOT NULL,
     sale_price numeric(12,2) NOT NULL,
