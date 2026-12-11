@@ -7,7 +7,7 @@ import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
 import { PayMethodGroups } from './PayMethodPicker'
 import type { Customer, PayMethod } from '../types'
 
@@ -181,9 +181,9 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
   return (
     <Modal title="Cobrar" onClose={onClose}>
       <div className="stack-lg pay-modal">
-        <div className="total-box pay-total"><span>Total a cobrar</span><strong>{money(total)}</strong></div>
+        <div className="total-box pay-total"><span className="pay-total-label"><span className="pay-total-badge"><Icon name="tag" size={15} /></span>Total a cobrar</span><strong>{money(total)}</strong></div>
         {canDiscount && (
-          <label className="mini">Descuento total $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" onChange={(e) => changeDiscount(e.target.value)} /></label>
+          <label className="mini pay-discount">Descuento total $<input inputMode="decimal" value={cart.discount || ''} placeholder="0" onChange={(e) => changeDiscount(e.target.value)} /></label>
         )}
         <section className="stack">
           <h3>Forma de pago</h3>
@@ -204,7 +204,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
                   <span className="chev" aria-hidden="true">›</span>
                 </button>
               )}
-              <div className="row">
+              <div className="row pay-amount-row">
                 <input inputMode="decimal" value={r.amount} onChange={(e) => setRow(i, { amount: cleanAmountInput(e.target.value) })} aria-label="Importe" />
                 <button className="link" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>Quitar</button>
               </div>
@@ -217,7 +217,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
           )}
           {hasInvalid && <p className="bad">Revisa los importes: hay un valor que no es un número válido.</p>}
           {methods.length > 0 && (
-            <button className="link" onClick={() => setRows((r) => [...r, { methodId: methods[0].id, amount: Math.max(0, credit).toFixed(2) }])}>+ Agregar otro pago (pago combinado)</button>
+            <button className="link pay-add" onClick={() => setRows((r) => [...r, { methodId: methods[0].id, amount: Math.max(0, credit).toFixed(2) }])}>+ Agregar otro pago (pago combinado)</button>
           )}
           {showFee && (
             <div className="sum-box">
@@ -243,7 +243,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
 
         <section className="stack">
           <h3>Ticket por SMS (opcional)</h3>
-          <Field label="Celular para enviar el ticket" hint="Si el cliente compra de paso, escribe su celular y al terminar la venta podrás enviarle el ticket por SMS.">
+          <Field label="Celular para enviar el ticket" hint="Al terminar la venta podrás enviarle el ticket por SMS.">
             <input inputMode="tel" value={smsPhone} onChange={(e) => setSmsPhone(e.target.value.replace(/[^0-9+ ]/g, ''))} placeholder="10 dígitos" maxLength={15} />
           </Field>
         </section>
@@ -270,7 +270,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
         )}
 
         <div className="modal-foot pay-foot">
-          <p className="fine">{credit > 0 ? `${money(chargedPaid)} cobrado · ${money(credit)} a crédito` : `${money(chargeTotal)} cobrado`}</p>
+          <p className="fine pay-foot-sum">{credit > 0 ? `${money(chargedPaid)} cobrado · ${money(credit)} a crédito` : `${money(chargeTotal)} cobrado`}</p>
           <Button busy={busy} disabled={hasInvalid || (paid <= 0 && credit <= 0) || paid > total || (change !== null && change < 0)} onClick={submit}>
             {paid <= 0 && credit > 0 ? 'Confirmar venta a crédito' : 'Confirmar y Cobrar'}
           </Button>
