@@ -647,9 +647,10 @@ button.inv-row:active { transform: scale(.995); }
 .pos-catalog .pos-search-clear:active { background: var(--tonal); }
 /* Categorías en Venta: solo aparecen al buscar, con su conteo */
 .pos-cats { align-items: center; }
-.pos-cats-label { font-size: .78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
+.pos-cats-label { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; flex-shrink: 0; }
 .pos-catalog .cat-chips { gap: .4rem; padding: .05rem 0; }
-.pos-catalog .cat-chip { min-height: 38px; padding: 0 .8rem; font-size: .85rem; }
+.pos-catalog .cat-chip { min-height: 38px; padding: 0 .8rem; font-size: .85rem; border-color: var(--gold-line); }
+.pos-catalog .cat-chip.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
 .cat-chips { display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chip { flex-shrink: 0; min-height: 44px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; font-size: .9rem; cursor: pointer; white-space: nowrap; }
@@ -664,10 +665,17 @@ button.inv-row:active { transform: scale(.995); }
 .prod-body strong { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
 .prod-body small { font-size: .82rem; line-height: 1.35; overflow-wrap: break-word; }
 .prod-price { color: var(--accent); font-weight: 800; font-size: .95rem; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
-/* Resultados de búsqueda más apretados: filas bajas para ver más prendas. */
+/* Resultados de búsqueda más apretados: filas bajas para ver más prendas,
+   badge rosa/dorado como el del carrito y borde dorado fino. */
 .pos-catalog .prod-list { gap: .4rem; }
-.pos-catalog .prod-card { gap: .6rem; padding: .45rem .6rem; border-radius: 14px; }
-.pos-catalog .prod-list .prod-photo { width: 42px; height: 42px; border-radius: 10px; border: 1px solid var(--gold-line); }
+.pos-catalog .prod-card { gap: .55rem; padding: .4rem .55rem; border-radius: 14px; border-color: var(--gold-line); }
+.pos-catalog .prod-list .prod-photo { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--gold-line); background: var(--accent-soft, var(--tonal)); }
+.pos-catalog .prod-body { gap: 0; }
+.pos-catalog .prod-body strong { font-size: .92rem; line-height: 1.25; }
+.pos-catalog .prod-body small { font-size: .8rem; line-height: 1.3; }
+.pos-catalog .prod-colors { gap: .25rem; margin-top: .15rem; }
+.pos-catalog .prod-colors .color-dot { width: 11px; height: 11px; }
+.pos-catalog .prod-price { font-size: 1rem; }
 /* Categorías: creación rápida, contador y tarjetas compactas */
 .cat-create input { flex: 1 1 120px; min-width: 0; }
 .cat-create .btn { flex-shrink: 0; }
@@ -699,6 +707,23 @@ button.inv-row:active { transform: scale(.995); }
 .size-opt.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); }
 .size-opt.on strong { color: var(--accent); }
 .size-opt:disabled { opacity: .45; cursor: not-allowed; }
+/* Selector de variante de Venta (bottom sheet) compacto y boutique: foto
+   chica con badge rosa/dorado, títulos discretos y chips de color/talla
+   bajos con borde dorado y activo rosa/dorado, para que todo quepa sobre
+   el botón Agregar sin scroll. Acotado a .sheet-pos: los demás modales y
+   selectores no cambian. */
+.sheet-pos { gap: .5rem; }
+.sheet-pos .sheet-prod { gap: .6rem; }
+.sheet-pos .prod-photo-sm { width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--gold-line); background: var(--accent-soft, var(--tonal)); }
+.sheet-pos h3 { font-size: .8rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.sheet-pos .color-opts { gap: .4rem; }
+.sheet-pos .color-opt { min-height: 38px; padding: .25rem .7rem .25rem .4rem; font-size: .88rem; border-color: var(--gold-line); }
+.sheet-pos .color-opt.on { box-shadow: inset 0 0 0 1px var(--gold-line); }
+.sheet-pos .color-dot.lg { width: 16px; height: 16px; }
+.sheet-pos .size-opts { gap: .4rem; }
+.sheet-pos .size-opt { min-height: 48px; padding: .35rem .2rem; border-color: var(--gold-line); }
+.sheet-pos .size-opt.on { box-shadow: inset 0 0 0 1px var(--gold-line); }
+.sheet-pos .size-opt strong { font-size: 1rem; }
 
 /* Punto de venta, caja y tickets */
 .grow { flex: 1; min-width: 0; } .right { text-align: right; }

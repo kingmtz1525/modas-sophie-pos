@@ -545,9 +545,9 @@ function ProductSheet({ group, categoryName, stock, onClose, onAdd }: {
   const selectedStock = selected ? stock[selected.id] ?? 0 : 0
   return (
     <Modal title={group.name} onClose={onClose}>
-      <div className="stack">
+      <div className="stack sheet-pos">
         <div className="sheet-prod">
-          <span className="prod-photo prod-photo-sm"><Icon name={productIcon(group.name, categoryName)} size={28} /></span>
+          <span className="prod-photo prod-photo-sm"><Icon name={productIcon(group.name, categoryName)} size={24} /></span>
           <span className="grow">
             <strong>{group.name}</strong>
             {group.brand && <><br /><small className="muted">{group.brand}</small></>}
