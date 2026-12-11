@@ -632,19 +632,21 @@ button.inv-row:active { transform: scale(.995); }
 .danger-link { color: var(--err); }
 
 /* Catálogo boutique en el POS: buscador, cápsulas por categoría y cuadrícula de prendas */
-/* Distintivo sutil del negocio: pequeño, arriba a la derecha de la sección,
-   sin ocupar el centro (el logo grande ya vive en el appbar). */
-.pos-brand { display: flex; justify-content: flex-end; padding: 0 .1rem .15rem; }
-.pos-logo { height: 30px; width: auto; max-width: 120px; object-fit: contain; opacity: .8; }
+/* Distintivo sutil del negocio: emblema pequeño fijo al extremo derecho de la
+   fila de carritos (ver .cart-tabs-row), sin fila propia sobre el buscador. */
+.pos-logo { height: 26px; width: auto; max-width: 96px; object-fit: contain; opacity: .85; flex-shrink: 0; }
+/* Catálogo compacto: menos aire entre buscador, categorías y resultados. */
+.pos .pos-catalog { gap: .5rem; }
+/* Buscador en píldora limpia a todo el ancho, con la lupa dentro a la
+   izquierda (patrón .input-icon); sin texto de ayuda debajo. */
+.pos-catalog .pos-search { min-height: 44px; padding: 0 .85rem; gap: .5rem; border-radius: 999px; border-color: var(--line); background: var(--card); }
+.pos-catalog .pos-search svg { flex-shrink: 0; color: var(--accent); }
+.pos-catalog .pos-search input { min-height: 42px; font-size: .95rem; }
 /* Categorías en Venta: solo aparecen al buscar, con su conteo */
 .pos-cats { align-items: center; }
 .pos-cats-label { font-size: .78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
-.pos-catalog .search { border-radius: 16px; background: var(--card); }
-/* El buscador ocupa todo el ancho de la fila (Venta rápida vive solo en Accesos rápidos). */
-.row-search { flex-wrap: nowrap; }
-.row-search > .search { flex: 1 1 0; min-width: 0; }
-/* Línea de ayuda breve y discreta bajo el buscador */
-.pos-tip { font-size: .82rem; }
+.pos-catalog .cat-chips { gap: .4rem; padding: .05rem 0; }
+.pos-catalog .cat-chip { min-height: 38px; padding: 0 .8rem; font-size: .85rem; }
 .cat-chips { display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
 .cat-chips::-webkit-scrollbar { display: none; }
 .cat-chip { flex-shrink: 0; min-height: 44px; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; font-size: .9rem; cursor: pointer; white-space: nowrap; }
@@ -659,6 +661,10 @@ button.inv-row:active { transform: scale(.995); }
 .prod-body strong { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
 .prod-body small { font-size: .82rem; line-height: 1.35; overflow-wrap: break-word; }
 .prod-price { color: var(--accent); font-weight: 800; font-size: .95rem; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+/* Resultados de búsqueda más apretados: filas bajas para ver más prendas. */
+.pos-catalog .prod-list { gap: .4rem; }
+.pos-catalog .prod-card { gap: .6rem; padding: .45rem .6rem; border-radius: 14px; }
+.pos-catalog .prod-list .prod-photo { width: 42px; height: 42px; border-radius: 10px; border: 1px solid var(--gold-line); }
 /* Categorías: creación rápida, contador y tarjetas compactas */
 .cat-create input { flex: 1 1 120px; min-width: 0; }
 .cat-create .btn { flex-shrink: 0; }
@@ -694,7 +700,7 @@ button.inv-row:active { transform: scale(.995); }
 /* Punto de venta, caja y tickets */
 .grow { flex: 1; min-width: 0; } .right { text-align: right; }
 .ok { color: var(--ok); } .bad { color: var(--err); } .warn { color: var(--warn); }
-.pos { display: grid; grid-template-columns: 1fr; gap: .75rem; align-items: start; }
+.pos { display: grid; grid-template-columns: 1fr; gap: .6rem; align-items: start; }
 @media (min-width: 1000px) { .pos { grid-template-columns: minmax(0, 1.3fr) minmax(340px, 1fr); } .pos-cart { position: sticky; top: 4.5rem; } }
 /* Botón flotante de cobro en Venta (AUD-21): solo en móvil, donde el carrito queda abajo. */
 .pos-fab { display: none; }
@@ -705,7 +711,6 @@ button.inv-row:active { transform: scale(.995); }
   /* AUD-72: el botón flotante no tapa el final del contenido. */
   .pos { padding-bottom: 5.5rem; }
 }
-.pos-catalog .search { max-width: none; }
 .pos-catalog .row .btn { flex-shrink: 0; }
 .results { display: flex; flex-direction: column; gap: .5rem; }
 .result { display: flex; justify-content: space-between; align-items: center; gap: .8rem; text-align: left; width: 100%; min-height: 60px; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: var(--shadow); font: inherit; color: inherit; cursor: pointer; }
@@ -714,7 +719,7 @@ button.inv-row:active { transform: scale(.995); }
 .result .right strong { color: var(--accent); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
 .result:active { background: var(--tonal); }
 .result:hover { box-shadow: var(--shadow-lg); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
-.lines { display: flex; flex-direction: column; gap: .45rem; max-height: 46vh; overflow: auto; }
+.lines { display: flex; flex-direction: column; gap: .35rem; max-height: 52vh; overflow: auto; }
 .line { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .45rem .6rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
 /* Carrito en una sola fila por producto: − cantidad + delante, nombre y total a la derecha */
 .line-main { display: flex; align-items: center; gap: .55rem; min-width: 0; }
@@ -781,47 +786,63 @@ button.inv-row:active { transform: scale(.995); }
 /* Interruptor "Cobrar la comisión al cliente": casilla grande y texto claro. */
 .fee-toggle { display: flex; align-items: center; gap: .55rem; font-weight: 700; cursor: pointer; }
 .fee-toggle input { width: 22px; height: 22px; accent-color: var(--accent); flex-shrink: 0; }
-/* Carrito de venta: encabezado con contador, tarjetas por prenda y resumen fijo abajo */
+/* Carrito de venta compacto: encabezado bajo, pestañas en una línea, filas
+   apretadas por prenda y resumen/pago sin aire de más, para que quepan más
+   artículos y los controles de cobro sin tanto scroll. */
 /* Tarjeta principal de venta: marfil con filete dorado muy sutil */
-.pos-cart { background: var(--card); border: 1px solid var(--gold-line); }
-.cart-head h2 { display: flex; align-items: center; gap: .5rem; margin: 0; }
-.cart-count { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .8rem; font-weight: 800; display: grid; place-items: center; }
-/* Carritos múltiples: pestañas para cambiar de cliente sin perder su venta.
-   La barra abarca las dos columnas de Venta para que se vea también al buscar. */
-.cart-tabs { grid-column: 1 / -1; display: flex; gap: .45rem; overflow-x: auto; padding: .1rem 0 .2rem; scrollbar-width: none; }
+.pos-cart { background: var(--card); border: 1px solid var(--gold-line); padding: .65rem .7rem; gap: .5rem; }
+.pos-cart .cart-head { flex-wrap: wrap; row-gap: .4rem; }
+.cart-head h2 { display: flex; align-items: center; gap: .45rem; margin: 0; }
+.pos-cart .cart-head h2 { font-size: 1.05rem; }
+.cart-count { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .78rem; font-weight: 800; display: grid; place-items: center; }
+/* Carritos múltiples: una sola fila baja (nombre · artículos · total) que
+   scrollea a la izquierda, con el emblema del negocio fijo a la derecha.
+   La fila abarca las dos columnas de Venta para verse también al buscar. */
+.cart-tabs-row { grid-column: 1 / -1; display: flex; align-items: center; gap: .55rem; min-width: 0; }
+.cart-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: .4rem; overflow-x: auto; padding: .05rem 0; scrollbar-width: none; }
 .cart-tabs::-webkit-scrollbar { display: none; }
-.cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .45rem; padding-right: .5rem; min-height: 48px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .05rem; padding-right: .2rem; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .cart-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
-.cart-tab-main { display: flex; flex-direction: column; align-items: flex-start; min-height: 46px; padding: .3rem .2rem .3rem .9rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
-.cart-tab-main strong { font-size: .92rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
-.cart-tab-main small { font-size: .78rem; color: var(--muted); line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cart-tab-main { display: flex; flex-direction: row; align-items: baseline; gap: .3rem; min-height: 38px; padding: 0 .1rem 0 .8rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; white-space: nowrap; }
+.cart-tab-main strong { font-size: .9rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
+.cart-tab-main small { font-size: .8rem; color: var(--muted); line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cart-tab.on .cart-tab-main small { color: var(--accent); font-weight: 700; }
-.cart-tab-rename, .cart-tab-x { flex-shrink: 0; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }
+.cart-tab-rename, .cart-tab-x { flex-shrink: 0; width: 36px; height: 36px; border: 0; background: none; color: var(--muted); font-size: .88rem; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }
 .cart-tab-rename:active, .cart-tab-x:active { background: var(--tonal); }
-.cart-tab-x { font-size: 1.15rem; }
-.cart-tab-add { padding: 0 1rem; font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; color: var(--accent); background: var(--card); }
-.cart-actions { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; justify-content: flex-end; }
-.cart-action { min-height: 44px; padding: 0 .8rem; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; font-weight: 700; font-size: .85rem; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .35rem; }
+.cart-tab-x { font-size: 1.05rem; }
+.cart-tab-add { justify-content: center; padding: 0 .85rem; font: inherit; font-weight: 700; font-size: .88rem; cursor: pointer; color: var(--accent); background: var(--card); }
+/* Franja de acciones del carrito: píldoras outlined sutiles y bajas
+   (Descuento, Cambios y Vaciar con el mismo estilo). */
+.cart-actions { display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+.cart-action { min-height: 36px; padding: 0 .65rem; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-weight: 700; font-size: .82rem; color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: .3rem; }
 .cart-action.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); color: var(--accent); }
 /* Accesos rápidos en Venta: solo con el carrito vacío y sin búsqueda; se
    ocultan en cuanto hay artículos o se escribe algo. Chips fantasma.
    Las tres píldoras caben en una sola fila: mismo ancho, sin wrap, con
    ellipsis en el texto si el teléfono es muy angosto. */
-.pos-quick { display: flex; flex-direction: column; gap: .5rem; padding: .15rem 0 .1rem; }
+.pos-quick { display: flex; flex-direction: column; gap: .4rem; padding: .05rem 0 0; }
 .pos-quick-title { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-.pos-quick-chips { display: flex; gap: .45rem; flex-wrap: nowrap; }
-.pos-quick-chip { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; background: var(--card); text-decoration: none; flex: 1 1 0; min-width: 0; padding: 0 .45rem; font-size: .85rem; white-space: nowrap; overflow: hidden; }
+.pos-quick-chips { display: flex; gap: .4rem; flex-wrap: nowrap; }
+.pos-quick-chip { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; background: var(--card); text-decoration: none; flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 .45rem; font-size: .85rem; white-space: nowrap; overflow: hidden; }
 .pos-quick-chip svg { flex-shrink: 0; }
 .pos-quick-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.cart-line { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: .6rem .7rem; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: .7rem; min-width: 0; }
+/* Fila de artículo apretada y escaneable: badge rosa/dorado a la izquierda,
+   nombre · detalle y precio c/u en dos líneas con ellipsis, subtotal fiusha
+   y × a la derecha, y el stepper compacto bajo el precio. El aviso de stock
+   y el campo de descuento por línea ocupan su línea solo cuando aplican. */
+.cart-line { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .45rem .55rem; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; grid-template-areas: "photo info right" "photo qty qty"; column-gap: .5rem; row-gap: .3rem; align-items: center; min-width: 0; }
 .cart-line .mini { grid-column: 1 / -1; }
-.cart-photo { width: 56px; height: 56px; border-radius: 12px; background: linear-gradient(135deg, var(--photo-a, var(--tonal)), var(--photo-b)); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }
-.cart-info { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
-.cart-info strong { font-size: .95rem; font-weight: 750; line-height: 1.3; overflow-wrap: break-word; }
-.cart-info small { font-size: .82rem; line-height: 1.35; overflow-wrap: break-word; }
-.cart-info .qty { margin-top: .35rem; }
-.cart-right { display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: .4rem; }
-.cart-subtotal { color: var(--accent); font-weight: 800; font-size: 1.05rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cart-photo { grid-area: photo; align-self: start; width: 38px; height: 38px; border-radius: 10px; background: var(--accent-soft, var(--tonal)); border: 1px solid var(--gold-line); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }
+.cart-info { grid-area: info; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.cart-info strong { font-size: .92rem; font-weight: 750; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cart-info small { font-size: .8rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cart-right { grid-area: right; display: flex; align-items: center; gap: .15rem; flex-shrink: 0; }
+.cart-subtotal { color: var(--accent); font-weight: 800; font-size: 1rem; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+.cart-line .line-x { width: 34px; height: 36px; font-size: .92rem; }
+.cart-line .qty { grid-area: qty; justify-self: end; gap: .25rem; }
+.cart-line .qty button { width: 36px; height: 36px; font-size: 1.1rem; }
+.cart-line .qty input { width: 36px; min-height: 36px; font-size: .95rem; border-radius: 10px; }
+.pos-cart .mini input { min-height: 40px; }
 /* Resumen inferior del carrito: beige tostado con el desglose y el total destacado */
 .sum-box { background: var(--summary-bg); border: 1px solid var(--summary-line); border-radius: 16px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .3rem; flex-shrink: 0; }
 .sum-row { display: flex; justify-content: space-between; align-items: center; gap: .6rem; font-size: .95rem; }
@@ -831,6 +852,20 @@ button.inv-row:active { transform: scale(.995); }
 .sum-total { border-top: 1px solid var(--summary-line); padding-top: .45rem; margin-top: .15rem; font-size: 1.1rem; }
 .sum-total > span { color: var(--ink); font-weight: 800; }
 .sum-total > strong { color: var(--accent); font-size: 1.4rem; font-weight: 800; }
+/* Totales y pago compactos solo en el carrito de Venta (la base .sum-box y
+   .pay-chip se comparten con Cobrar, Cambios, Gastos y Créditos): Subtotal
+   discreto, Total fiusha grande tras una regla dorada sutil, y píldoras de
+   método bajas en una sola fila. */
+.pos-cart .sum-box { padding: .55rem .75rem; gap: .12rem; border-radius: 14px; }
+.pos-cart .sum-row { font-size: .9rem; }
+.pos-cart .sum-total { border-top: 1px solid var(--gold-line); padding-top: .35rem; margin-top: .1rem; font-size: 1rem; }
+.pos-cart .sum-total > strong { font-size: 1.3rem; }
+.pos-cart .pos-pay { gap: .35rem; }
+.pos-cart .pos-pay h3 { font-size: .85rem; color: var(--muted); font-weight: 700; }
+.pos-cart .pos-pay .stack { gap: .35rem; }
+.pos-cart .pos-pay p { font-size: .85rem; }
+.pos-cart .pay-chip { min-height: 42px; padding: .35rem .3rem; font-size: .86rem; border-radius: 12px; }
+.pos-cart .pay-chip-sub { min-height: 36px; padding: .25rem .7rem; font-size: .85rem; }
 .pay-methods .btn { width: 100%; min-height: 48px; }
 .pick { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 44px; padding: 0 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: inherit; color: inherit; cursor: pointer; text-align: left; width: 100%; }
 .pick:hover { background: color-mix(in srgb, var(--accent) 8%, white); }

@@ -293,28 +293,34 @@ export default function Pos() {
 
   return (
     <div className="pos">
-      {/* Carritos múltiples: una pestaña por cliente. Tocar cambia de carrito
-          sin perder la venta de nadie; "+" abre uno nuevo y "×" lo elimina. */}
-      <div className="cart-tabs" role="tablist" aria-label="Carritos de compra">
-        {carts.carts.map((c) => {
-          const isActive = c.key === carts.activeId
-          const n = cartItemCount(c)
-          return (
-            <span key={c.key} className={isActive ? 'cart-tab on' : 'cart-tab'} role="tab" aria-selected={isActive}>
-              <button type="button" className="cart-tab-main" onClick={() => switchCart(c.key)} aria-label={`${c.name}, ${n} artículo${n === 1 ? '' : 's'}, ${money(cartTotalOf(c))}`}>
-                <strong>{c.name}</strong>
-                <small>{n} · {money(cartTotalOf(c))}</small>
-              </button>
-              {isActive && (
-                <button type="button" className="cart-tab-rename" aria-label={`Renombrar ${c.name}`} onClick={() => openRename(c)}>✎</button>
-              )}
-              <button type="button" className="cart-tab-x" aria-label={`Eliminar ${c.name}`} onClick={() => void deleteCart(c.key)}>×</button>
-            </span>
-          )
-        })}
-        {carts.carts.length < MAX_CARTS && (
-          <button type="button" className="cart-tab cart-tab-add" onClick={createCart}>+ Nuevo</button>
-        )}
+      {/* Carritos múltiples: una pestaña por cliente, en una sola fila baja
+          (nombre · artículos · total). Tocar cambia de carrito sin perder la
+          venta de nadie; "+" abre uno nuevo y "×" lo elimina. El emblema del
+          negocio va fijo al extremo derecho: las pestañas scrollean a su
+          izquierda y el emblema no se mueve. */}
+      <div className="cart-tabs-row">
+        <div className="cart-tabs" role="tablist" aria-label="Carritos de compra">
+          {carts.carts.map((c) => {
+            const isActive = c.key === carts.activeId
+            const n = cartItemCount(c)
+            return (
+              <span key={c.key} className={isActive ? 'cart-tab on' : 'cart-tab'} role="tab" aria-selected={isActive}>
+                <button type="button" className="cart-tab-main" onClick={() => switchCart(c.key)} aria-label={`${c.name}, ${n} artículo${n === 1 ? '' : 's'}, ${money(cartTotalOf(c))}`}>
+                  <strong>{c.name}</strong>
+                  <small>· {n} · {money(cartTotalOf(c))}</small>
+                </button>
+                {isActive && (
+                  <button type="button" className="cart-tab-rename" aria-label={`Renombrar ${c.name}`} onClick={() => openRename(c)}>✎</button>
+                )}
+                <button type="button" className="cart-tab-x" aria-label={`Eliminar ${c.name}`} onClick={() => void deleteCart(c.key)}>×</button>
+              </span>
+            )
+          })}
+          {carts.carts.length < MAX_CARTS && (
+            <button type="button" className="cart-tab cart-tab-add" onClick={createCart}>+ Nuevo</button>
+          )}
+        </div>
+        <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
       </div>
       <section className="pos-catalog stack">
         {data.offline && (
@@ -332,11 +338,9 @@ export default function Pos() {
             ))}
           </div>
         )}
-        <div className="pos-brand">
-          <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
-        </div>
-        <div className="row row-search">
-          <input className="search grow" inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
+        <div className="input-icon pos-search">
+          <Icon name="search" size={18} />
+          <input inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
             onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
         </div>
         {matchCats.length > 0 && (
@@ -348,7 +352,6 @@ export default function Pos() {
           </div>
         )}
         {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
-        {q.trim() === '' && data.rows.length > 0 && <p className="muted pos-tip">Escribe nombre, talla, color o SKU para agregar.</p>}
         {cart.lines.length === 0 && q.trim() === '' && data.rows.length > 0 && (
           <div className="pos-quick">
             <span className="pos-quick-title">Accesos rápidos</span>
@@ -363,7 +366,7 @@ export default function Pos() {
         <div className="prod-list">
           {shownGroups.map((g) => (
             <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>
-              <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={26} /></span>
+              <span className="prod-photo"><Icon name={productIcon(g.name, catName(g.categoryId))} size={22} /></span>
               <span className="prod-body">
                 <strong>{g.name}</strong>
                 <small className="muted">{[catName(g.categoryId), `${g.variants.length} variante${g.variants.length === 1 ? '' : 's'}`, `${g.totalStock} disp.`].filter(Boolean).join(' · ')}</small>
@@ -390,7 +393,7 @@ export default function Pos() {
               </button>
             )}
             {business?.allow_exchanges && <Link className="cart-action" to="/cambios"><Icon name="swap" size={15} /> Cambios</Link>}
-            {cart.lines.length > 0 && <button type="button" className="link" onClick={() => void clearCart()}>Vaciar</button>}
+            {cart.lines.length > 0 && <button type="button" className="cart-action" onClick={() => void clearCart()}>Vaciar</button>}
           </div>
         </div>
         {removed && (
@@ -414,22 +417,21 @@ export default function Pos() {
             const detail = parts.length >= 2 ? parts.slice(1).join(' · ') : ''
             return (
               <div key={l.id} className="cart-line">
-                <span className="cart-photo"><Icon name={productIcon(name)} size={26} /></span>
+                <span className="cart-photo"><Icon name={productIcon(name)} size={20} /></span>
                 <span className="cart-info">
-                  <strong>{name}</strong>
-                  {detail && <small className="muted">{detail}</small>}
+                  <strong>{detail ? `${name} · ${detail}` : name}</strong>
                   <small className="muted">{money(l.unitPrice)} c/u{canDiscount && <> · <button type="button" className="link line-disc-link" onClick={() => setDiscId(discId === l.id ? null : l.id)}>{l.discount > 0 ? `desc. ${money(l.discount)}` : '+ Descuento'}</button></>}</small>
                   {st !== null && l.qty > st && <small className="bad">Solo hay {st} disp.</small>}
-                  <div className="qty">
-                    <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Menos">−</button>
-                    <input inputMode="numeric" value={l.qty} onChange={(e) => setQty(l.id, Number(e.target.value.replace(/\D/g, '')) || 1)} aria-label="Cantidad" />
-                    <button onClick={() => setQty(l.id, l.qty + 1)} disabled={st !== null && l.qty >= st} aria-label="Más">+</button>
-                  </div>
                 </span>
                 <span className="cart-right">
-                  <button type="button" className="line-x" aria-label="Quitar" onClick={() => removeLine(l.id)}>✕</button>
                   <strong className="cart-subtotal">{money(l.qty * l.unitPrice - l.discount)}</strong>
+                  <button type="button" className="line-x" aria-label="Quitar" onClick={() => removeLine(l.id)}>✕</button>
                 </span>
+                <div className="qty">
+                  <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Menos">−</button>
+                  <input inputMode="numeric" value={l.qty} onChange={(e) => setQty(l.id, Number(e.target.value.replace(/\D/g, '')) || 1)} aria-label="Cantidad" />
+                  <button onClick={() => setQty(l.id, l.qty + 1)} disabled={st !== null && l.qty >= st} aria-label="Más">+</button>
+                </div>
                 {discId === l.id && canDiscount && (
                   <label className="mini">Descuento $<input inputMode="decimal" value={l.discount || ''} placeholder="0"
                     onChange={(e) => patch(l.id, { discount: Math.min(l.qty * l.unitPrice, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) })} /></label>
@@ -446,7 +448,7 @@ export default function Pos() {
           </div>
         )}
         {data.methods.length > 0 && cart.lines.length > 0 && (
-          <div className="stack">
+          <div className="stack pos-pay">
             <h3>Método de pago</h3>
             <PayMethodGroups methods={data.methods} methodId={payCredit ? null : payMethod} onMethod={(id) => { setPayMethod(id); setPayCredit(false) }} credit={{ active: payCredit, onSelect: () => setPayCredit(true) }} />
             {payCredit && <p className="muted">Venta a crédito: al cobrar eliges el cliente que debe el total.</p>}
