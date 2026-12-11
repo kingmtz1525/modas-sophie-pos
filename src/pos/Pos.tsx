@@ -361,9 +361,9 @@ export default function Pos() {
           <div className="pos-quick">
             <span className="pos-quick-title">Accesos rápidos</span>
             <div className="pos-quick-chips">
-              <Link className="quick-chip pos-quick-chip" to={sellLink}><Icon name="tag" size={16} /> <span className="pos-quick-chip-label">Ver productos</span></Link>
-              <button type="button" className="quick-chip pos-quick-chip" onClick={() => setQuick(true)}><Icon name="cash" size={16} /> <span className="pos-quick-chip-label">Venta rápida</span></button>
-              <Link className="quick-chip pos-quick-chip" to="/ventas"><Icon name="receipt" size={16} /> <span className="pos-quick-chip-label">Ver ventas</span></Link>
+              <Link className="quick-chip pos-quick-chip" to={sellLink}><span className="pos-quick-badge"><Icon name="tag" size={14} /></span> <span className="pos-quick-chip-label">Ver productos</span></Link>
+              <button type="button" className="quick-chip pos-quick-chip" onClick={() => setQuick(true)}><span className="pos-quick-badge"><Icon name="cash" size={14} /></span> <span className="pos-quick-chip-label">Venta rápida</span></button>
+              <Link className="quick-chip pos-quick-chip" to="/ventas"><span className="pos-quick-badge"><Icon name="receipt" size={14} /></span> <span className="pos-quick-chip-label">Ver ventas</span></Link>
             </div>
           </div>
         )}
@@ -412,7 +412,10 @@ export default function Pos() {
             onChange={(e) => setCart((c) => ({ ...c, discount: Math.min(subtotal, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) }))} /></label>
         )}
         {cart.lines.length === 0 && (
-          <p className="muted">Agrega productos para empezar, o cobra algo que no está en el catálogo con Venta rápida.</p>
+          <div className="pos-empty">
+            <span className="pos-empty-emblem"><Icon name="tag" size={26} /></span>
+            <p>Agrega productos para empezar, o cobra algo que no está en el catálogo con <strong>Venta rápida</strong>.</p>
+          </div>
         )}
         <div className="lines">
           {cart.lines.map((l) => {
@@ -462,6 +465,16 @@ export default function Pos() {
         )}
         <Button disabled={cart.lines.length === 0 || total <= 0} onClick={() => setPaying(true)}>{payCredit ? `A crédito · ${money(total)}` : `Confirmar y Cobrar · ${money(total)}`}</Button>
       </aside>
+
+      {/* Tira de pistas del estado vacío: dos píldoras chicas con filete
+          dorado para que la pantalla se vea terminada sin meter ruido.
+          Solo con el carrito vacío y sin búsqueda, como los accesos rápidos. */}
+      {cart.lines.length === 0 && q.trim() === '' && data.rows.length > 0 && (
+        <div className="pos-hints" aria-hidden="true">
+          <span className="pos-hint"><Icon name="search" size={13} /> Búsqueda por talla, color o SKU</span>
+          <span className="pos-hint"><Icon name="cash" size={13} /> Cobro inmediato con Venta rápida</span>
+        </div>
+      )}
 
       {/* Botón flotante de cobro (AUD-21): en el teléfono el carrito queda
           abajo de todo, así que el cobro siempre está a un toque, sin tener

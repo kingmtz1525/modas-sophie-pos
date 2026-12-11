@@ -639,7 +639,7 @@ button.inv-row:active { transform: scale(.995); }
 .pos .pos-catalog { gap: .5rem; }
 /* Buscador en píldora limpia a todo el ancho, con la lupa dentro a la
    izquierda (patrón .input-icon); sin texto de ayuda debajo. */
-.pos-catalog .pos-search { min-height: 44px; padding: 0 .85rem; gap: .5rem; border-radius: 999px; border-color: var(--line); background: var(--card); }
+.pos-catalog .pos-search { min-height: 44px; padding: 0 .85rem; gap: .5rem; border-radius: 999px; border-color: var(--line); background: var(--card); box-shadow: var(--shadow); }
 .pos-catalog .pos-search svg { flex-shrink: 0; color: var(--accent); }
 .pos-catalog .pos-search input { min-height: 42px; font-size: .95rem; }
 /* × para limpiar la búsqueda de un toque, sin abrir el teclado. */
@@ -804,7 +804,7 @@ button.inv-row:active { transform: scale(.995); }
 .cart-tabs-row { grid-column: 1 / -1; display: flex; align-items: center; gap: .55rem; min-width: 0; }
 .cart-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: .4rem; overflow-x: auto; padding: .05rem 0; scrollbar-width: none; }
 .cart-tabs::-webkit-scrollbar { display: none; }
-.cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .05rem; padding-right: .2rem; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .05rem; padding-right: .2rem; min-height: 40px; border-radius: 999px; border: 1px solid var(--gold-line); background: var(--card); color: var(--ink); }
 .cart-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
 .cart-tab-main { display: flex; flex-direction: row; align-items: center; gap: .3rem; min-height: 38px; padding: 0 .1rem 0 .8rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; white-space: nowrap; }
 .cart-tab-main strong { font-size: .9rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
@@ -826,8 +826,10 @@ button.inv-row:active { transform: scale(.995); }
 .pos-quick { display: flex; flex-direction: column; gap: .4rem; padding: .05rem 0 0; }
 .pos-quick-title { font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .pos-quick-chips { display: flex; gap: .4rem; flex-wrap: nowrap; }
-.pos-quick-chip { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; background: var(--card); text-decoration: none; flex: 1 1 0; min-width: 0; min-height: 40px; padding: 0 .45rem; font-size: .85rem; white-space: nowrap; overflow: hidden; }
+.pos-quick-chip { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; background: var(--card); border: 1px solid var(--gold-line); box-shadow: var(--shadow); text-decoration: none; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 .45rem; font-size: .85rem; font-weight: 700; white-space: nowrap; overflow: hidden; }
 .pos-quick-chip svg { flex-shrink: 0; }
+/* Insignia rosa/dorada del icono en cada acceso rápido. */
+.pos-quick-badge { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft, var(--tonal)); border: 1px solid var(--gold-line); color: var(--accent); display: grid; place-items: center; }
 .pos-quick-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* Fila de artículo apretada y escaneable: badge rosa/dorado a la izquierda,
    nombre · detalle y precio c/u en dos líneas con ellipsis, subtotal fiusha
@@ -867,6 +869,17 @@ button.inv-row:active { transform: scale(.995); }
 .pos-cart .sum-total > strong { font-size: 1.3rem; }
 /* Sin descuento no hay renglón de Subtotal: el Total va solo, sin regla encima. */
 .pos-cart .sum-box-solo .sum-total { border-top: 0; padding-top: 0; margin-top: 0; }
+/* Estado vacío del carrito: medallón rosa/dorado con la etiqueta boutique y
+   la invitación a agregar, en un marco beige con filete dorado. */
+.pos-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .55rem; padding: 1.05rem 1rem .95rem; border: 1px solid var(--gold-line); border-radius: 14px; background: var(--summary-bg); }
+.pos-empty-emblem { width: 54px; height: 54px; border-radius: 50%; background: var(--card); border: 1px solid var(--gold-line); box-shadow: 0 0 0 4px var(--accent-soft, var(--tonal)); color: var(--accent); display: grid; place-items: center; }
+.pos-empty p { margin: 0; max-width: 300px; color: var(--muted); font-size: .92rem; line-height: 1.45; }
+.pos-empty p strong { color: var(--accent); }
+/* Tira de pistas bajo el carrito vacío: dos píldoras chicas con filete
+   dorado, discretas, para cerrar la pantalla sin meter ruido. */
+.pos-hints { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; }
+.pos-hint { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .7rem; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: .78rem; font-weight: 600; white-space: nowrap; }
+.pos-hint svg { color: var(--gold); flex-shrink: 0; }
 .pos-cart .pos-pay { gap: .35rem; }
 .pos-cart .pos-pay h3 { font-size: .85rem; color: var(--muted); font-weight: 700; }
 .pos-cart .pos-pay .stack { gap: .35rem; }
