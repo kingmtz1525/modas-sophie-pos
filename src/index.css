@@ -642,6 +642,9 @@ button.inv-row:active { transform: scale(.995); }
 .pos-catalog .pos-search { min-height: 44px; padding: 0 .85rem; gap: .5rem; border-radius: 999px; border-color: var(--line); background: var(--card); }
 .pos-catalog .pos-search svg { flex-shrink: 0; color: var(--accent); }
 .pos-catalog .pos-search input { min-height: 42px; font-size: .95rem; }
+/* × para limpiar la búsqueda de un toque, sin abrir el teclado. */
+.pos-catalog .pos-search-clear { flex-shrink: 0; width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: .95rem; cursor: pointer; border-radius: 50%; display: grid; place-items: center; }
+.pos-catalog .pos-search-clear:active { background: var(--tonal); }
 /* Categorías en Venta: solo aparecen al buscar, con su conteo */
 .pos-cats { align-items: center; }
 .pos-cats-label { font-size: .78rem; font-weight: 700; color: var(--muted); flex-shrink: 0; }
@@ -803,7 +806,7 @@ button.inv-row:active { transform: scale(.995); }
 .cart-tabs::-webkit-scrollbar { display: none; }
 .cart-tab { flex-shrink: 0; display: flex; align-items: center; gap: .05rem; padding-right: .2rem; min-height: 40px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .cart-tab.on { background: var(--accent-soft, var(--tonal)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
-.cart-tab-main { display: flex; flex-direction: row; align-items: baseline; gap: .3rem; min-height: 38px; padding: 0 .1rem 0 .8rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; white-space: nowrap; }
+.cart-tab-main { display: flex; flex-direction: row; align-items: center; gap: .3rem; min-height: 38px; padding: 0 .1rem 0 .8rem; background: none; border: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; white-space: nowrap; }
 .cart-tab-main strong { font-size: .9rem; font-weight: 800; line-height: 1.25; white-space: nowrap; }
 .cart-tab-main small { font-size: .8rem; color: var(--muted); line-height: 1.25; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cart-tab.on .cart-tab-main small { color: var(--accent); font-weight: 700; }
@@ -842,6 +845,8 @@ button.inv-row:active { transform: scale(.995); }
 .cart-line .qty { grid-area: qty; justify-self: end; gap: .25rem; }
 .cart-line .qty button { width: 36px; height: 36px; font-size: 1.1rem; }
 .cart-line .qty input { width: 36px; min-height: 36px; font-size: .95rem; border-radius: 10px; }
+/* Existencias cuando el + ya topó: explica por qué no sube la cantidad. */
+.cart-line .qty-stock { font-size: .78rem; font-weight: 600; color: var(--muted); white-space: nowrap; margin-right: .15rem; }
 .pos-cart .mini input { min-height: 40px; }
 /* Resumen inferior del carrito: beige tostado con el desglose y el total destacado */
 .sum-box { background: var(--summary-bg); border: 1px solid var(--summary-line); border-radius: 16px; padding: .8rem .9rem; display: flex; flex-direction: column; gap: .3rem; flex-shrink: 0; }
@@ -860,6 +865,8 @@ button.inv-row:active { transform: scale(.995); }
 .pos-cart .sum-row { font-size: .9rem; }
 .pos-cart .sum-total { border-top: 1px solid var(--gold-line); padding-top: .35rem; margin-top: .1rem; font-size: 1rem; }
 .pos-cart .sum-total > strong { font-size: 1.3rem; }
+/* Sin descuento no hay renglón de Subtotal: el Total va solo, sin regla encima. */
+.pos-cart .sum-box-solo .sum-total { border-top: 0; padding-top: 0; margin-top: 0; }
 .pos-cart .pos-pay { gap: .35rem; }
 .pos-cart .pos-pay h3 { font-size: .85rem; color: var(--muted); font-weight: 700; }
 .pos-cart .pos-pay .stack { gap: .35rem; }

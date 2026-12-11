@@ -43,6 +43,7 @@ export default function Pos() {
     if (!saveFailed.current) { saveFailed.current = true; err('No se pudieron guardar los carritos en este teléfono. Revisa el espacio disponible.') }
   }, [carts, profile, branch, err])
   const [q, setQ] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
   const [cat, setCat] = useState('') // '' = todas las categorías
   const [pick, setPick] = useState<ProdGroup | null>(null)
   const [quick, setQuick] = useState(false)
@@ -340,8 +341,12 @@ export default function Pos() {
         )}
         <div className="input-icon pos-search">
           <Icon name="search" size={18} />
-          <input inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
+          <input ref={searchRef} inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
             onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
+          {q !== '' && (
+            <button type="button" className="pos-search-clear" aria-label="Limpiar búsqueda"
+              onClick={() => { setQ(''); setCat(''); searchRef.current?.focus() }}>✕</button>
+          )}
         </div>
         {matchCats.length > 0 && (
           <div className="cat-chips pos-cats">
@@ -428,6 +433,7 @@ export default function Pos() {
                   <button type="button" className="line-x" aria-label="Quitar" onClick={() => removeLine(l.id)}>✕</button>
                 </span>
                 <div className="qty">
+                  {st !== null && l.qty === st && <span className="qty-stock">{st} disp.</span>}
                   <button onClick={() => setQty(l.id, l.qty - 1)} aria-label="Menos">−</button>
                   <input inputMode="numeric" value={l.qty} onChange={(e) => setQty(l.id, Number(e.target.value.replace(/\D/g, '')) || 1)} aria-label="Cantidad" />
                   <button onClick={() => setQty(l.id, l.qty + 1)} disabled={st !== null && l.qty >= st} aria-label="Más">+</button>
@@ -441,8 +447,8 @@ export default function Pos() {
           })}
         </div>
         {cart.lines.length > 0 && (
-          <div className="sum-box">
-            <div className="sum-row"><span>Subtotal</span><strong>{money(gross)}</strong></div>
+          <div className={discountTotal > 0 ? 'sum-box' : 'sum-box sum-box-solo'}>
+            {discountTotal > 0 && <div className="sum-row"><span>Subtotal</span><strong>{money(gross)}</strong></div>}
             {discountTotal > 0 && <div className="sum-row sum-disc"><span>Descuento</span><strong>−{money(discountTotal)}</strong></div>}
             <div className="sum-row sum-total"><span>Total</span><strong>{money(total)}</strong></div>
           </div>
