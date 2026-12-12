@@ -78,7 +78,7 @@ export default function Employees() {
       <div className="row emp-tools">
         <div className="input-icon search-box">
           <Icon name="search" size={20} />
-          <input placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
+          <input placeholder="Buscar empleado" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
           {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
         </div>
         <Button onClick={() => setCreating(true)}>+ Nuevo empleado</Button>

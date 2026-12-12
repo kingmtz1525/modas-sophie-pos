@@ -145,7 +145,9 @@ function ChangePassword() {
       <Field label="Nueva contraseña" hint="Mínimo 10 caracteres">
         <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} />
       </Field>
-      <Button type="submit" busy={busy}>Guardar contraseña</Button>
+      {/* Deshabilitado (pálido) hasta escribir algo, como Guardar nombre;
+          la validación de mínimo 10 al guardar no cambia. */}
+      <Button type="submit" busy={busy} disabled={pw.length === 0}>Guardar contraseña</Button>
     </form>
   )
 }
