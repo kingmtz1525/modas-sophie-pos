@@ -211,11 +211,11 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             </div>
           )}
           <div className="row no-print">
-            <Button onClick={printTicket}>Imprimir</Button>
+            <Button variant="ghost" onClick={printTicket}>Imprimir</Button>
             {isBluetoothSupported() && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(false)}>Bluetooth</Button>}
             {SHOW_DELIVERY && <Button variant="ghost" onClick={printDelivery}>Nota de entrega</Button>}
             {isBluetoothSupported() && SHOW_DELIVERY && <Button variant="ghost" busy={btBusy} disabled={!sale} onClick={() => printBluetooth(true)}>Nota por Bluetooth</Button>}
-            <Button variant="ghost" onClick={onClose}>Listo</Button>
+            <Button onClick={onClose}>Listo</Button>
           </div>
           {(btPrinter || btMsg) && (
             <div className="no-print">

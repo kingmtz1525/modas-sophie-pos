@@ -7,7 +7,7 @@ import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
 import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
 import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
 import { setupCapacitorBackButton } from '../lib/capacitorBack'
-import { SECTIONS, titleFor, visibleItems } from './nav'
+import { NAV, SECTIONS, titleFor, visibleItems } from './nav'
 
 function useIdleLock(onLock: () => void, onWarn: () => void) {
   useEffect(() => {
@@ -188,6 +188,7 @@ export default function Shell() {
   // con su color guardado como acento. Al cambiar de negocio el tema cambia solo.
   const techTheme = isTechTheme(business)
   const isHome = location.pathname === '/'
+  const isMain = isHome || (location.pathname !== '/inventario' && NAV.some((n) => location.pathname === n.to))
   const canSwitch = businesses.length > 1 || branchesOfBusiness.length > 1
   const place = [business?.name, branch?.name].filter(Boolean).join(' · ')
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
@@ -252,7 +253,7 @@ export default function Shell() {
               <div key={s} className="nav-group">
                 <div className="nav-section">{s}</div>
                 {list.map((n) => (
-                  <NavLink key={n.to} to={n.to} onClick={(e) => goFromDrawer(e, n.to)} className={({ isActive }) => (isActive ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
+                  <NavLink key={n.to} to={n.to} onClick={(e) => goFromDrawer(e, n.to)} className={({ isActive }) => (isActive || (n.to === '/catalogo' && location.pathname.startsWith('/inventario')) ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
                 ))}
               </div>
             )
@@ -266,19 +267,20 @@ export default function Shell() {
 
       <div className="main">
         <header className="appbar">
-          {isHome
+          {isMain
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={goBack} aria-label="Atrás"><Icon name="back" /></button>}
-          {isHome
+          {isMain
             ? <div className="appbar-title"><img src={businessLogo(business)} className="appbar-logo" alt={business?.name ?? 'Modas Sophie'} /></div>
             : <div className="appbar-title">{titleFor(location.pathname)}</div>}
           {place && (canSwitch
             ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={14} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>
             : <div className="ws-chip static" title={place}><Icon name="store" size={14} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></div>)}
-          {!isHome && <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>}
+          {!isMain && <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>}
         </header>
         {!online && <div className="offline"><Icon name="wifi" size={18} /> Sin conexión. Las ventas y operaciones están desactivadas hasta que vuelva el internet.</div>}
         <main className="content" key={key}>
+          {isMain && !isHome && <div className="page-title">{titleFor(location.pathname)}</div>}
           <Suspense fallback={<div className="stack" aria-hidden="true">
             {[0, 1, 2].map((i) => (
               <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>

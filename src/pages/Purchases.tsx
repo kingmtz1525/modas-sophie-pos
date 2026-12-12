@@ -6,7 +6,7 @@ import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney, round2 } from '../lib/money'
 import { todayLocal } from '../lib/dates'
-import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, SearchBox, SwitchToggle, useUi } from '../ui/ui'
 
 interface Supplier { id: string; name: string; phone: string; notes: string; is_active: boolean }
 interface Purchase { id: string; supplier_id: string | null; invoice_ref: string; purchase_date: string; total: number; note: string; status: string; created_at: string }
@@ -63,8 +63,8 @@ export default function Purchases() {
       <h1>Compras · {branch.name}</h1>
       {/* Pestañas y botón principal en una sola fila (clase tabs-bar: ver CSS
           a agregar; el estilo en línea es el respaldo hasta que se agregue). */}
-      <div className="row between tabs-bar" style={{ flexDirection: 'row', flexWrap: 'nowrap' }}>
-        <div className="tabs" style={{ flex: '1 1 auto', minWidth: 0 }}>
+      <div className="row between tabs-bar">
+        <div className="tabs">
           <button className={tab === 'purchases' ? 'tab on' : 'tab'} onClick={() => setTab('purchases')}>Compras</button>
           <button className={tab === 'suppliers' ? 'tab on' : 'tab'} onClick={() => setTab('suppliers')}>Proveedores</button>
         </div>
@@ -80,6 +80,7 @@ export default function Purchases() {
       ) : tab === 'purchases' ? (
         purchases.length === 0 ? (
           <div className="card empty-state">
+            <span className="empty-icon"><Icon name="truck" size={22} /></span>
             <p>Todavía no hay compras en esta sucursal. Cada compra suma existencias y puede actualizar el costo de los productos.</p>
             <Button onClick={() => setNewPurchase(true)}>+ Nueva compra</Button>
           </div>
@@ -96,6 +97,7 @@ export default function Purchases() {
         )
       ) : suppliers.length === 0 ? (
         <div className="card empty-state">
+          <span className="empty-icon"><Icon name="truck" size={22} /></span>
           <p>Aún no hay proveedores. Agrégalos para llevar el historial de tus compras.</p>
           <Button onClick={() => setEditSupplier('new')}>+ Nuevo proveedor</Button>
         </div>
@@ -162,12 +164,12 @@ function SupplierModal({ supplier, businessId, onClose, reload }: { supplier: Su
         {/* Notas como textarea de 2 filas. OJO: index.css no tiene regla base
             para textarea (solo la de inputs); el estilo en línea es el
             respaldo hasta agregar la regla .field textarea del reporte. */}
-        <Field label="Notas"><textarea rows={2} maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} style={{ minHeight: 44, padding: '.5rem .8rem', border: '1px solid #DCD2C6', borderRadius: 10, fontSize: '.98rem', fontWeight: 500, background: '#fff', color: 'var(--ink)', width: '100%', fontFamily: 'inherit', resize: 'vertical' }} /></Field>
-        {supplier && <label className="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Proveedor activo</label>}
+        <Field label="Notas"><textarea rows={2} maxLength={300} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        {supplier && <SwitchToggle checked={active} onChange={setActive} label="Proveedor activo" />}
       </div>
       <div className="modal-foot">
         <Button onClick={save} busy={busy}>Guardar proveedor</Button>
-        {isOwner && supplier && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteSupplier()}>Eliminar proveedor</button>}
+        {isOwner && supplier && <button type="button" className="link danger-link" onClick={() => void deleteSupplier()}>Eliminar proveedor</button>}
       </div>
     </Modal>
   )
@@ -213,7 +215,7 @@ function PurchaseDetail({ purchase, supplier, options, isOwner, onClose, onVoide
         ))}
         <div className="trow total"><span>Total</span><span>{money(purchase.total)}</span></div>
         {isOwner && purchase.status !== 'voided' && (
-          <button type="button" className="link" style={{ color: 'var(--err)', alignSelf: 'flex-start' }} onClick={() => void voidPurchase()} disabled={busy}>Anular compra</button>
+          <button type="button" className="link danger-link" style={{ alignSelf: 'flex-start' }} onClick={() => void voidPurchase()} disabled={busy}>Anular compra</button>
         )}
       </div>
     </Modal>
@@ -276,7 +278,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
         </div>
 
         <h3>Productos comprados</h3>
-        <input className="search" placeholder="Buscar producto o SKU" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre o SKU" />
+        <SearchBox value={q} onChange={setQ} placeholder="Buscar producto o SKU" ariaLabel="Buscar producto por nombre o SKU" />
         {found.map((o) => (
           <button key={o.id} className="assign card-btn" style={{ textAlign: 'left' }} onClick={() => {
             if (!lines.some((l) => l.variantId === o.id)) setLines([...lines, { variantId: o.id, label: o.label, qty: '1', cost: o.cost === null ? '' : String(o.cost) }])
@@ -295,7 +297,7 @@ function NewPurchase({ branchId, suppliers, options, onClose, onDone }: {
             </div>
           </div>
         ))}
-        <label className="check"><input type="checkbox" checked={updateCosts} onChange={(e) => setUpdateCosts(e.target.checked)} /> Actualizar el costo de estos productos <small className="muted">(solo afecta ventas futuras)</small></label>
+        <SwitchToggle checked={updateCosts} onChange={setUpdateCosts} label="Actualizar el costo de estos productos (solo afecta ventas futuras)" />
         <div className="total-box"><span>Total de la compra</span><strong>{money(total)}</strong></div>
       </div>
       <div className="modal-foot">

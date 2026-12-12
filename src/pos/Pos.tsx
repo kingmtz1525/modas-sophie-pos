@@ -6,7 +6,7 @@ import { colorHex, colorLabel } from '../lib/colors'
 import { norm } from '../lib/fetchAll'
 import { productIcon } from '../lib/productIcon'
 import { money, round2 } from '../lib/money'
-import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi, EmptyState } from '../ui/ui'
 import { usePosData, type VariantRow } from './data'
 import PayModal, { type Cart } from './PayModal'
 import { PayMethodGroups } from './PayMethodPicker'
@@ -339,7 +339,7 @@ export default function Pos() {
             ))}
           </div>
         )}
-        <div className="input-icon pos-search">
+        <div className="input-icon search-box pos-search">
           <Icon name="search" size={18} />
           <input ref={searchRef} inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
             onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
@@ -356,7 +356,7 @@ export default function Pos() {
             ))}
           </div>
         )}
-        {data.rows.length === 0 && <div className="card"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></div>}
+        {data.rows.length === 0 && <EmptyState icon="tag"><p>Todavía no hay productos en este negocio. Puedes vender con Venta rápida mientras se carga el catálogo.</p></EmptyState>}
         {cart.lines.length === 0 && q.trim() === '' && data.rows.length > 0 && (
           <div className="pos-quick">
             <span className="pos-quick-title">Accesos rápidos</span>
@@ -367,7 +367,7 @@ export default function Pos() {
             </div>
           </div>
         )}
-        {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <p className="muted">Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p>}
+        {q.trim() !== '' && shownGroups.length === 0 && data.rows.length > 0 && <EmptyState icon="search"><p>Sin resultados. Para algo que no está en el catálogo usa Venta rápida.</p></EmptyState>}
         <div className="prod-list">
           {shownGroups.map((g) => (
             <button key={g.id} type="button" className="prod-card" onClick={() => setPick(g)} aria-label={`Elegir ${g.name}`}>

@@ -70,12 +70,58 @@ export function Icon({ name, size = 22 }: { name: keyof typeof ICONS | string; s
   )
 }
 
-export function Button({ variant = 'primary', busy, children, disabled, ...rest }:
+export function Button({ variant = 'primary', busy, children, disabled, className, ...rest }:
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ghost' | 'danger'; busy?: boolean }) {
   return (
-    <button className={`btn btn-${variant}`} disabled={disabled || busy} {...rest}>
+    <button className={`btn btn-${variant}${className ? ` ${className}` : ''}`} disabled={disabled || busy} {...rest}>
       {busy ? 'Procesando…' : children}
     </button>
+  )
+}
+
+/** Buscador único de la app: píldora con lupa y × para limpiar (46px),
+ *  el mismo patrón del Punto de venta en todas las pantallas. */
+export function SearchBox({ value, onChange, placeholder, ariaLabel }: {
+  value: string; onChange: (v: string) => void; placeholder: string; ariaLabel: string
+}) {
+  return (
+    <div className="input-icon search-box">
+      <Icon name="search" size={18} />
+      <input inputMode="search" enterKeyHint="search" placeholder={placeholder} value={value}
+        aria-label={ariaLabel} onChange={(e) => onChange(e.target.value)} />
+      {value !== '' && (
+        <button type="button" className="search-clear" aria-label="Limpiar búsqueda" onClick={() => onChange('')}>
+          <Icon name="x" size={16} />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Estado vacío único: icono en círculo rosa suave + texto centrado,
+ *  igual en todas las listas (con acción opcional debajo). */
+export function EmptyState({ icon = 'search', children }: { icon?: string; children: ReactNode }) {
+  return (
+    <div className="card empty-state">
+      <span className="empty-icon"><Icon name={icon} size={22} /></span>
+      {children}
+    </div>
+  )
+}
+
+/** Interruptor único sí/no (el .switch de Producto/Clientes): también para
+ *  la comisión al cliente y los permisos, sin checkbox nativo. */
+export function SwitchToggle({ checked, onChange, label, disabled }: {
+  checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean
+}) {
+  return (
+    <div className="switch-row">
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled}
+        className={checked ? 'switch on' : 'switch'} onClick={() => onChange(!checked)}>
+        <span className="switch-knob" />
+      </button>
+      <span>{label}</span>
+    </div>
   )
 }
 

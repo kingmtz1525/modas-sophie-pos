@@ -7,7 +7,7 @@ import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { clearAmbiguousKeyAnyIf, clearAmbiguousKeyIf, writeAmbiguousKey, writeAmbiguousKeyAny } from '../lib/cart'
 import { queueSale, type QueuedSale } from '../lib/offlineQueue'
 import { withTimeout } from '../lib/timeout'
-import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, SearchBox, SwitchToggle, useUi } from '../ui/ui'
 import { PayMethodGroups } from './PayMethodPicker'
 import type { Customer, PayMethod } from '../types'
 
@@ -224,10 +224,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               <div className="sum-row"><span>Total</span><strong>{money(total)}</strong></div>
               <div className="sum-row"><span>Comisión por pago con tarjeta</span><strong>{money(chargeFee ? feeIfCharged : feeIfAbsorbed)}</strong></div>
               <div className="sum-row sum-total"><span>A cobrar</span><strong>{money(chargeTotal)}</strong></div>
-              <label className="fee-toggle">
-                <input type="checkbox" checked={chargeFee} onChange={(e) => setChargeFee(e.target.checked)} />
-                <span>Cobrar la comisión al cliente</span>
-              </label>
+              <SwitchToggle checked={chargeFee} onChange={setChargeFee} label="Cobrar la comisión al cliente" />
               <p className="muted">{chargeFee
                 ? 'El cliente aceptó pagar la comisión: el total a cobrar ya la incluye y el ticket la muestra.'
                 : 'Apagado, la comisión la absorbes tú: recibes el total menos la comisión.'}</p>
@@ -261,7 +258,7 @@ export default function PayModal({ cart, total, methods, customers, sessionId, i
               </div>
             ) : (
               <div className="stack">
-                <input className="search" placeholder="Buscar cliente por nombre o teléfono" value={cq} onChange={(e) => setCq(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
+                <SearchBox value={cq} onChange={setCq} placeholder="Buscar cliente por nombre o teléfono" ariaLabel="Buscar cliente por nombre o teléfono" />
                 {shownCustomers.map((c) => <button key={c.id} className="pick" onClick={() => onCustomer(c.id)}>{c.name}<small className="muted">{c.phone}</small></button>)}
                 <button className="link" onClick={() => setAdding(true)}>+ Cliente nuevo</button>
               </div>

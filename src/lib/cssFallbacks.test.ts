@@ -9,16 +9,12 @@ const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
 // sobre el fondo (en la tablet F709 los botones principales se volvieron
 // invisibles por esto: color-mix no existe en su navegador y la declaración
 // entera se descarta).
-const GUARDED = new Set(['background', 'background-color', 'border', 'border-color'])
+const GUARDED = new Set(['background', 'background-color', 'border', 'border-color', 'box-shadow', 'outline'])
 
 describe('respaldos sin color-mix (navegadores viejos)', () => {
-  it('toda declaración de fondo/borde con color-mix tiene un respaldo plano en la misma regla', () => {
+  it('toda declaración con color-mix (fondo, borde, sombra u outline) tiene un respaldo plano en la misma regla, también en hover/foco', () => {
     const problems: string[] = []
     for (const [i, line] of css.split('\n').entries()) {
-      const selector = line.split('{')[0]
-      // Los estados :hover/:active/:focus solo se pierden al pasar el dedo o
-      // enfocar: el estado base queda legible, así que no exigen respaldo.
-      if (/:hover|:active|:focus/.test(selector)) continue
       // Solo el cuerpo de la regla (después de '{'): el primer trozo antes
       // del primer ':' incluye el selector y no es una propiedad.
       const body = line.includes('{') ? line.slice(line.indexOf('{') + 1) : line
@@ -27,10 +23,13 @@ describe('respaldos sin color-mix (navegadores viejos)', () => {
         const colon = decl.indexOf(':')
         if (colon < 0) continue
         const prop = decl.slice(0, colon).trim()
-        // Las definiciones de variables (--accent-soft, --photo-a) no se
-        // arreglan redeclarando: su respaldo vive en cada uso (ver el test
-        // de abajo), así que aquí se ignoran.
-        if (prop.startsWith('--')) continue
+        // Las definiciones de variables (--accent-soft, --photo-a) sí se
+        // arreglan redeclarando el valor plano antes del color-mix (en el
+        // tema tech ya van así), así que también se vigilan.
+        if (prop.startsWith('--') && decl.includes('color-mix') && !plainBefore.has(prop)) {
+          problems.push(`línea ${i + 1}: ${prop} con color-mix sin respaldo plano`)
+          continue
+        }
         if (GUARDED.has(prop) && decl.includes('color-mix')) {
           if (!plainBefore.has(prop)) problems.push(`línea ${i + 1}: ${prop} con color-mix sin respaldo plano`)
         } else if (!decl.includes('color-mix')) {

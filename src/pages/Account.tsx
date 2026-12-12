@@ -196,7 +196,7 @@ export default function Account() {
         </div>
         <div className="row">
           <Button variant="ghost" onClick={() => void lock()}>Bloquear ahora</Button>
-          <Button variant="danger" onClick={() => void signOut()}>Cerrar sesión</Button>
+          <Button variant="ghost" className="btn-danger-soft" onClick={() => void signOut()}>Cerrar sesión</Button>
         </div>
       </div>
       <ChangePassword />

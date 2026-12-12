@@ -8,7 +8,7 @@ import { dateTime, money, parseMoney, round2 } from '../lib/money'
 import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { PayMethodGroups } from '../pos/PayMethodPicker'
 import Ticket from '../pos/Ticket'
-import { Button, Field, Modal, useUi } from '../ui/ui'
+import { Button, Field, Modal, useUi, SwitchToggle } from '../ui/ui'
 
 interface Credit { id: string; sale_id: string; original_amount: number; balance: number; status: 'open' | 'paid'; created_at: string }
 interface Pay { id: string; amount: number; charged_amount: number | null; surcharge_amount: number; balance_before: number; balance_after: number; payment_method_id: string; cashier_id: string; created_at: string }
@@ -139,10 +139,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
                       <div className="sum-row"><span>Comisión {selMethod.name}</span><strong>{money(chargeFee ? feeIfCharged : feeIfAbsorbed)}</strong></div>
                       <div className="sum-row sum-total"><span>Total a cobrar</span><strong>{money(chargedTotal)}</strong></div>
                       <div className="sum-row"><span>Saldo restante</span><strong>{money(credit.balance - amountNum)}</strong></div>
-                      <label className="fee-toggle">
-                        <input type="checkbox" checked={chargeFee} onChange={(e) => setChargeFee(e.target.checked)} />
-                        <span>Cobrar la comisión al cliente</span>
-                      </label>
+                      <SwitchToggle checked={chargeFee} onChange={setChargeFee} label="Cobrar la comisión al cliente" />
                       <p className="muted">{chargeFee
                         ? 'El cliente aceptó pagar la comisión: se cobra el total y el saldo baja solo el abono.'
                         : 'Apagado, la comisión la absorbes tú: el saldo baja el abono completo.'}</p>

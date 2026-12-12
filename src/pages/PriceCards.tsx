@@ -4,7 +4,7 @@ import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
 import { businessLogo, readableAccent, useLogos } from '../lib/theme'
 import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
-import { Button, Field, Icon } from '../ui/ui'
+import { Button, Field, Icon, EmptyState } from '../ui/ui'
 
 /** Una cartulina tal como se imprime: arriba, en blanco, la marca del negocio
  *  en dorado y el nombre del modelo en negro y en grande; abajo, una banda del
@@ -111,7 +111,7 @@ export default function PriceCards() {
         <div className="card no-print">
           <p className="muted pc-count">{countLabel(true)}</p>
           <div className="pc-tools">
-            <div className="input-icon">
+            <div className="input-icon search-box">
               <Icon name="search" size={20} />
               <input placeholder="Buscar modelo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar modelo por nombre" />
               {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -131,13 +131,13 @@ export default function PriceCards() {
               <div><Button variant="ghost" onClick={() => void reload()}>Reintentar</Button></div>
             </div>
           ) : groups.length === 0 ? (
-            <p className="muted">{rows.length === 0 ? 'Todavía no hay productos activos en este negocio.' : 'Sin resultados para esta búsqueda.'}</p>
+            <EmptyState icon="tag"><p>{rows.length === 0 ? 'Todavía no hay productos activos en este negocio.' : 'Sin resultados para esta búsqueda.'}</p></EmptyState>
           ) : (
             <div className="stack">
               {offline && <p className="muted">Sin conexión: se muestran los datos guardados en este teléfono.</p>}
               {groups.map((g) => (
                 <label key={g.productId} className={selected.has(g.productId) ? 'check pc-row on' : 'check pc-row'}>
-                  <input type="checkbox" checked={selected.has(g.productId)} onChange={() => toggleProduct(g.productId)} />
+                  <input type="checkbox" className="pc-check" checked={selected.has(g.productId)} onChange={() => toggleProduct(g.productId)} />
                   <span className="grow">
                     <strong>{g.productName}</strong>
                     {g.variants.length > 1 && <small className="muted"> · {g.variants.length} variantes</small>}

@@ -8,7 +8,7 @@ import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
-import { Button, Field, Icon, useUi } from '../ui/ui'
+import { Button, Field, Icon, useUi, SwitchToggle, EmptyState } from '../ui/ui'
 
 function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
   step: number; label: string; rows: VariantRow[]; stock: Record<string, number>; value: VariantRow | null; onPick: (v: VariantRow | null) => void; forbidOut?: boolean
@@ -27,12 +27,12 @@ function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
   )
   return (
     <div className="stack"><h2><span className="step-n">{step}</span> {label}</h2>
-      <div className="input-icon">
+      <div className="input-icon search-box">
         <Icon name="search" size={20} />
         <input placeholder="Buscar por nombre, SKU, talla o color" value={q} onChange={(e) => setQ(e.target.value)} aria-label={label} />
         {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
       </div>
-      {q.trim() !== '' && hits.length === 0 && <p className="muted">Sin resultados para “{q.trim()}”.</p>}
+      {q.trim() !== '' && hits.length === 0 && <EmptyState icon="search"><p>Sin resultados para “{q.trim()}”.</p></EmptyState>}
       {hits.map((r) => {
         // AUD-57: la prenda nueva sin existencias no se puede elegir. La
         // prenda devuelta puede tener 0 existencias y sí debe poder elegirse,
@@ -67,7 +67,7 @@ export default function Exchange() {
   const key = useRef(crypto.randomUUID()) // el reintento tras un corte de internet no repite el cambio
 
   if (!business || !branch) return null
-  if (!business.allow_exchanges) return <div className="card"><p>Los cambios de prendas no están habilitados para este negocio.</p></div>
+  if (!business.allow_exchanges) return <EmptyState icon="swap"><p>Los cambios de prendas no están habilitados para este negocio.</p></EmptyState>
   // Esqueleto solo en la primera carga: al recargar tras un cambio el
   // formulario ya visible se queda en pantalla.
   if (loading && rows.length === 0) return (
@@ -161,10 +161,7 @@ export default function Exchange() {
                     {hasFee && <div className="sum-row sum-total"><span>Total a cobrar</span><strong>{money(charged)}</strong></div>}
                     <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
                     {hasFee && <>
-                      <label className="fee-toggle">
-                        <input type="checkbox" checked={chargeFee} onChange={(e) => setChargeFee(e.target.checked)} />
-                        <span>Cobrar la comisión al cliente</span>
-                      </label>
+                      <SwitchToggle checked={chargeFee} onChange={setChargeFee} label="Cobrar la comisión al cliente" />
                       <p className="muted">{chargeFee
                         ? 'El cliente aceptó pagar la comisión: el total a cobrar ya la incluye.'
                         : 'Apagado, la comisión la absorbes tú: recibes la diferencia menos la comisión.'}</p>

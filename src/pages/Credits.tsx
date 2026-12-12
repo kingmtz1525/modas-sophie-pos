@@ -5,7 +5,7 @@ import { fetchAll, norm } from '../lib/fetchAll'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import CreditModal from '../credits/CreditModal'
-import { Icon, useUi } from '../ui/ui'
+import { Icon, useUi, EmptyState } from '../ui/ui'
 
 interface Row { credit_id: string; customer_id: string; customer_name: string | null; phone: string | null; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
 
@@ -55,10 +55,10 @@ export default function Credits() {
         <button type="button" className={tab === 'paid' ? 'cat-chip on' : 'cat-chip'} onClick={() => setTab('paid')}>Liquidados · {counts.paid}</button>
       </div>
       <div className="row row-2">
-        <div className="kpi"><span>{tab === 'open' ? 'Por cobrar' : 'Total liquidado'}</span><strong className={tab === 'open' ? 'amt-accent' : ''}>{money(tab === 'open' ? total : original)}</strong><small>{shown.length === 1 ? `1 crédito ${tab === 'open' ? 'pendiente' : 'liquidado'}` : `${shown.length} créditos ${tab === 'open' ? 'pendientes' : 'liquidados'}`}</small></div>
+        <div className="kpi"><span>{tab === 'open' ? 'Por cobrar' : 'Total liquidado'}</span><strong className={tab === 'open' && total > 0 ? 'amt-warn' : undefined}>{money(tab === 'open' ? total : original)}</strong><small>{shown.length === 1 ? `1 crédito ${tab === 'open' ? 'pendiente' : 'liquidado'}` : `${shown.length} créditos ${tab === 'open' ? 'pendientes' : 'liquidados'}`}</small></div>
         <div className="kpi"><span>Original otorgado</span><strong>{money(original)}</strong><small>en los créditos {tab === 'open' ? 'pendientes' : 'liquidados'}</small></div>
       </div>
-      <div className="input-icon">
+      <div className="input-icon search-box">
         <Icon name="search" size={19} />
         <input placeholder="Buscar cliente por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
         {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -70,7 +70,7 @@ export default function Credits() {
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <div className="card"><p>{rows.length === 0 ? (tab === 'open' ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'No hay créditos liquidados.') : 'Sin resultados.'}</p></div>
+        <EmptyState icon="wallet"><p>{rows.length === 0 ? (tab === 'open' ? 'No hay créditos pendientes. Las ventas a crédito aparecerán aquí.' : 'No hay créditos liquidados.') : 'Sin resultados.'}</p></EmptyState>
       ) : (
         <div className="stack">
           {shown.map((r) => (
@@ -86,7 +86,7 @@ export default function Credits() {
                   <span className="credit-progress" aria-hidden="true"><span style={{ width: `${Number(r.original_amount) > 0 ? Math.min(100, Math.max(0, (Number(r.original_amount) - Number(r.balance)) / Number(r.original_amount) * 100)) : 0}%` }} /></span>
                 </span>
                 <span className="prod-stock">
-                  <strong className="big amt-bad">{money(r.balance)}</strong>
+                  <strong className="big amt-warn">{money(r.balance)}</strong>
                   <button type="button" className="btn-soft" onClick={(e) => { e.stopPropagation(); setOpen(r) }}>+ Abonar</button>
                 </span>
               </div>

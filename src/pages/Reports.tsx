@@ -27,10 +27,10 @@ const delta = (cur: number, prev: number) => (prev === 0 ? (cur === 0 ? '' : ' (
 
 // AUD-16: estas piezas viven fuera del componente; definirlas dentro hacía
 // que React las recreara en cada render y perdieran su estado.
-const Line = ({ l, v, strong, tone, slim }: { l: string; v: string; strong?: boolean; tone?: 'accent' | 'ok' | 'bad'; slim?: boolean }) => (
+const Line = ({ l, v, strong, tone, slim }: { l: string; v: string; strong?: boolean; tone?: 'accent' | 'ok' | 'warn'; slim?: boolean }) => (
   <div className={slim ? 'caja-sum-row' : 'row between'} style={strong ? { fontWeight: 700 } : undefined}>
     <span>{l}</span>
-    <span className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : tone === 'bad' ? 'amt-bad' : undefined}>{v}</span>
+    <span className={tone === 'accent' ? 'amt-accent' : tone === 'ok' ? 'amt-ok' : tone === 'warn' ? 'amt-warn' : undefined}>{v}</span>
   </div>
 )
 const Kpi = ({ l, v, tone, sub }: { l: string; v: string; tone?: 'accent' | 'ok'; sub?: string }) => (
@@ -170,7 +170,7 @@ export default function Reports() {
                 <Line l="Costo de lo vendido" v={money(shownReport.combined.cogs)} slim />
                 <Line l="Ganancia bruta estimada" v={money(shownReport.combined.gross_profit_estimated)} strong tone="accent" slim />
                 <Line l="Gastos" v={money(shownReport.combined.expenses)} slim />
-                <Line l="Por cobrar (a hoy)" v={money(shownReport.combined.credit_pending_now)} tone="bad" slim />
+                <Line l="Por cobrar (a hoy)" v={money(shownReport.combined.credit_pending_now)} tone="warn" slim />
                 <Line l="Diferencias de caja" v={money(shownReport.combined.cash_difference)} slim />
               </div>
             </div>
@@ -197,7 +197,7 @@ export default function Reports() {
                 <div className="caja-sum">
                   <Line l="Ventas a crédito (otorgado)" v={money(b.credit_given)} slim />
                   <Line l="Abonos cobrados" v={money(b.credit_collections)} tone="ok" slim />
-                  <Line l="Por cobrar hoy" v={money(b.credit_pending_now)} tone="bad" slim />
+                  <Line l="Por cobrar hoy" v={money(b.credit_pending_now)} tone="warn" slim />
                   <Line l="Diferencias de caja" v={money(b.cash_difference)} slim />
                 </div>
                 {b.lines_without_known_cost > 0 && <div className="alert alert-warn">{b.lines_without_known_cost} línea(s) sin costo conocido cuentan con costo 0: la ganancia puede estar inflada.</div>}

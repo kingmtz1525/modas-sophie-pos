@@ -4,7 +4,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime } from '../lib/money'
 import { clearAppErrors, readAppErrors, type AppError } from '../lib/errorLog'
-import { Button, Field, PickerField, useUi } from '../ui/ui'
+import { Button, Field, PickerField, useUi, EmptyState } from '../ui/ui'
 
 interface Log { id: number; at: string; user_id: string | null; business_id: string | null; branch_id: string | null; action: string; entity: string; entity_id: string | null; detail: Record<string, unknown> }
 
@@ -20,17 +20,24 @@ const ENTITIES: Record<string, string> = {
   profiles: 'Perfil', businesses: 'Negocio', branches: 'Sucursal', assignments: 'Asignación', product_variants: 'Variante de producto', variant_costs: 'Costo',
   payment_methods: 'Método de pago', suppliers: 'Proveedor', sale_returns: 'Devolución/cancelación', sale_exchanges: 'Cambio de prenda', purchases: 'Compra', expenses: 'Gasto', employee_pins: 'PIN',
   sales: 'Venta', cash_sessions: 'Caja', cash_movements: 'Movimiento de caja', credit_payments: 'Abono a crédito', inventory_movements: 'Movimiento de existencias',
-  devices: 'Teléfono', categories: 'Categoría', customers: 'Cliente',
+  devices: 'Teléfono', categories: 'Categoría', customers: 'Cliente', products: 'Producto', stock_levels: 'Existencias', credits: 'Crédito',
 }
 const PAGE = 100
 // Acciones de alerta: devoluciones, cancelaciones, bloqueos de PIN y restablecimientos de contraseña se marcan en terracota
 const ALERT_ACTIONS = new Set(['return', 'cancel', 'pin_locked', 'pin_disabled', 'reset_password'])
 
+const DETAIL_KEYS: Record<string, string> = {
+  reason: 'Motivo', total_value: 'Valor', refund: 'Reembolso', credit_reduction: 'Reducción de deuda',
+  ticket: 'Ticket', difference: 'Diferencia', status: 'Estado', total: 'Total', concept: 'Concepto',
+  amount: 'Importe', ref: 'Referencia', failed_attempts: 'Intentos fallidos', by: 'Por', name: 'Nombre',
+  sku: 'SKU', sale_price: 'Precio', cost_price: 'Costo', full_name: 'Nombre completo', is_active: 'Activo',
+}
 function summary(l: Log): string {
   const d = l.detail
-  if (l.action === 'update') return Object.entries(d).map(([k, v]) => { const x = v as { old: unknown; new: unknown }; return `${k}: ${String(x?.old)} → ${String(x?.new)}` }).join(' · ')
-  const keep = ['reason', 'total_value', 'refund', 'credit_reduction', 'ticket', 'difference', 'status', 'total', 'concept', 'amount', 'ref', 'failed_attempts', 'by', 'name', 'sku', 'sale_price', 'cost_price', 'full_name', 'is_active']
-  return Object.entries(d).filter(([k, v]) => keep.includes(k) && v !== null && v !== undefined).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')
+  const key = (k: string) => DETAIL_KEYS[k] ?? k
+  if (l.action === 'update') return Object.entries(d).map(([k, v]) => { const x = v as { old: unknown; new: unknown }; return `${key(k)}: ${String(x?.old)} → ${String(x?.new)}` }).join(' · ')
+  const keep = Object.keys(DETAIL_KEYS)
+  return Object.entries(d).filter(([k, v]) => keep.includes(k) && v !== null && v !== undefined).map(([k, v]) => `${key(k)}: ${String(v)}`).join(' · ')
 }
 
 export default function Audit() {
@@ -120,7 +127,7 @@ export default function Audit() {
             <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
           ))}
         </div>
-      ) : rows.length === 0 ? <div className="card"><p>Sin registros con esos filtros.</p></div> : (
+      ) : rows.length === 0 ? <EmptyState icon="shield"><p>Sin registros con esos filtros.</p></EmptyState> : (
         <div className="stack">
           {rows.map((l) => (
             <details key={l.id} className="assign audit-row">

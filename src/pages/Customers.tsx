@@ -6,7 +6,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import CreditModal from '../credits/CreditModal'
 import Ticket from '../pos/Ticket'
-import { Button, Field, Icon, Modal, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, useUi, EmptyState } from '../ui/ui'
 
 interface Cust { id: string; name: string; phone: string; notes: string; is_active: boolean }
 interface CreditRow { id: string; customer_id: string; original_amount: number; balance: number; status: 'open' | 'paid'; created_at: string }
@@ -47,7 +47,7 @@ export default function Customers() {
   return (
     <div className="stack-lg">
       <h1>Clientes · {branch.name}</h1>
-      <div className="input-icon">
+      <div className="input-icon search-box">
         <Icon name="search" size={20} />
         <input placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar cliente por nombre o teléfono" />
         {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -67,7 +67,7 @@ export default function Customers() {
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <div className="card"><p>{list.length === 0 ? 'Todavía no hay clientes en esta sucursal.' : 'Sin resultados.'}</p></div>
+        <EmptyState icon="users"><p>{list.length === 0 ? 'Todavía no hay clientes en esta sucursal.' : 'Sin resultados.'}</p></EmptyState>
       ) : (
         <div className="grid">
           {shown.map((c) => (
@@ -77,7 +77,7 @@ export default function Customers() {
                 <span className="cust-balance">
                   {!c.is_active && <span className="badge">Inactivo</span>}
                   {(owed[c.id] ?? 0) > 0
-                    ? <small className="amt-bad" style={{ fontWeight: 700 }}>Debe {money(owed[c.id])}</small>
+                    ? <small className="amt-warn" style={{ fontWeight: 700 }}>Debe {money(owed[c.id])}</small>
                     : <small className="amt-ok" style={{ fontWeight: 700 }}>Sin adeudo</small>}
                 </span>
               </div>
@@ -169,7 +169,7 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
 
         {currentId && (
           <>
-            <div className="sum-box"><div className="sum-row"><span>Saldo pendiente</span><strong className={owes > 0 ? 'amt-bad' : 'amt-ok'}>{money(owes)}</strong></div></div>
+            <div className="sum-box"><div className="sum-row"><span>Saldo pendiente</span><strong className={owes > 0 ? 'amt-warn' : 'amt-ok'}>{money(owes)}</strong></div></div>
             <section className="stack">
               <h3>Créditos</h3>
               {credits.length === 0 && <p className="muted">Sin créditos.</p>}
@@ -195,7 +195,7 @@ function CustomerModal({ id, list, onClose, reload }: { id: string | null; list:
       {canEdit && (
         <div className="modal-foot">
           <Button onClick={save} busy={busy}>{currentId ? 'Guardar cambios' : 'Crear cliente'}</Button>
-          {isOwner && currentId && <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteCustomer()}>Eliminar cliente</button>}
+          {isOwner && currentId && <button type="button" className="link danger-link" onClick={() => void deleteCustomer()}>Eliminar cliente</button>}
         </div>
       )}
       {openCredit && <CreditModal creditId={openCredit} customerName={name} onClose={() => setOpenCredit(null)} onChanged={() => { void loadHistory(); void reload() }} />}

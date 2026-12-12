@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { callEmployees } from '../lib/api'
 import { errText } from '../lib/errors'
-import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, useUi, EmptyState, SwitchToggle } from '../ui/ui'
 import { runOp } from '../lib/run'
 import type { Assignment } from '../types'
 
@@ -75,8 +75,8 @@ export default function Employees() {
       <h1>Empleados</h1>
       {/* Buscador y botón principal en una sola fila (clase emp-tools: ver CSS
           a agregar; el estilo en línea es el respaldo hasta que se agregue). */}
-      <div className="row emp-tools" style={{ flexWrap: 'nowrap' }}>
-        <div className="input-icon" style={{ flex: '1 1 0', minWidth: 0 }}>
+      <div className="row emp-tools">
+        <div className="input-icon search-box">
           <Icon name="search" size={20} />
           <input placeholder="Buscar por nombre o correo" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar empleado por nombre o correo" />
           {q !== '' && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -90,7 +90,7 @@ export default function Employees() {
           ))}
         </div>
       ) : shown.length === 0 ? (
-        <div className="card"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “+ Nuevo empleado”.' : 'Sin resultados.'}</p></div>
+        <EmptyState icon="users"><p>{emps.length === 0 ? 'Todavía no hay empleados. Crea el primero con “+ Nuevo empleado”.' : 'Sin resultados.'}</p></EmptyState>
       ) : (
         <div className="stack">
           {shown.map((e) => {
@@ -175,14 +175,13 @@ function CreateModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
                   {/* Toda la fila es tocable: el <label> ocupa el ancho completo
                       y alterna la sucursal (clase branch-row: ver CSS a agregar;
                       el estilo en línea es el respaldo hasta que se agregue). */}
-                  <label className={chosen[br.id] ? 'check branch-row on' : 'check branch-row'} style={{ width: '100%', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={!!chosen[br.id]} onChange={() => toggle(br.id)} />
-                    <span className="grow">{br.name}</span>
-                  </label>
+                  <div className={chosen[br.id] ? 'branch-row on' : 'branch-row'}>
+                    <SwitchToggle checked={!!chosen[br.id]} onChange={() => toggle(br.id)} label={br.name} />
+                  </div>
                   {chosen[br.id] && (
                     <div className="row">
-                      <label className="check"><input type="checkbox" checked={chosen[br.id].discount} onChange={() => flag(br.id, 'discount')} /> Puede dar descuentos</label>
-                      <label className="check"><input type="checkbox" checked={chosen[br.id].collect} onChange={() => flag(br.id, 'collect')} /> Puede registrar abonos</label>
+                      <SwitchToggle checked={chosen[br.id].discount} onChange={() => flag(br.id, 'discount')} label="Puede dar descuentos" />
+                      <SwitchToggle checked={chosen[br.id].collect} onChange={() => flag(br.id, 'collect')} label="Puede registrar abonos" />
                     </div>
                   )}
                 </div>
@@ -265,12 +264,12 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
             <div key={a.id} className="assign">
               <div className="row between">
                 <span><strong>{bName(a.business_id)}</strong> · {brName(a.branch_id)}</span>
-                <button className="link" disabled={busy} onClick={() => updateAssign(a, { is_active: !a.is_active })}>{a.is_active ? 'Quitar acceso' : 'Restablecer'}</button>
+                <button className="link danger-link" disabled={busy} onClick={() => updateAssign(a, { is_active: !a.is_active })}>{a.is_active ? 'Quitar acceso' : 'Restablecer'}</button>
               </div>
               {a.is_active && (
                 <div className="row">
-                  <label className="check"><input type="checkbox" checked={a.can_discount} disabled={busy} onChange={() => updateAssign(a, { can_discount: !a.can_discount })} /> Descuentos</label>
-                  <label className="check"><input type="checkbox" checked={a.can_collect_payments} disabled={busy} onChange={() => updateAssign(a, { can_collect_payments: !a.can_collect_payments })} /> Abonos</label>
+                  <SwitchToggle checked={a.can_discount} disabled={busy} onChange={() => updateAssign(a, { can_discount: !a.can_discount })} label="Descuentos" />
+                  <SwitchToggle checked={a.can_collect_payments} disabled={busy} onChange={() => updateAssign(a, { can_collect_payments: !a.can_collect_payments })} label="Abonos" />
                 </div>
               )}
             </div>
@@ -304,7 +303,7 @@ function EmployeeModal({ emp, email, rows, pin, onClose, reload }: {
           {devices.map((d) => (
             <div key={d.id} className="assign row between">
               <span>{d.label || 'Teléfono'}<br /><small className="muted">Vinculado {fmt(d.created_at)} · Último uso {fmt(d.last_used_at)}</small></span>
-              {d.revoked_at ? <span className="badge">Revocado</span> : <button className="link" disabled={busy} onClick={() => run(() => rpc('revoke_device', { p_device: d.id }), 'Teléfono revocado', false)}>Revocar</button>}
+              {d.revoked_at ? <span className="badge">Revocado</span> : <button className="link danger-link" disabled={busy} onClick={() => run(() => rpc('revoke_device', { p_device: d.id }), 'Teléfono revocado', false)}>Revocar</button>}
             </div>
           ))}
         </section>

@@ -8,7 +8,7 @@ import { addToCart, cartItemCount, readCart } from '../lib/cart'
 import { useBackToClose } from '../lib/backStack'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
-import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, EmptyState, Field, Icon, Modal, PickerField, SearchBox, useUi } from '../ui/ui'
 import { colorHex, colorLabel } from '../lib/colors'
 import { productIcon } from '../lib/productIcon'
 
@@ -191,7 +191,7 @@ export default function Inventory() {
             <div className="inv-stat low"><strong>{lowGroups + outGroups}</strong><small>Por agotarse</small></div>
           </div>
           <div className="stack inv-tools">
-            <input className="search" placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
+            <SearchBox value={q} onChange={setQ} placeholder="Buscar producto, SKU o talla" ariaLabel="Buscar producto por nombre, SKU o talla" />
             <div className="cat-chips">
               <button className={filter === 'all' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('all')}>Todo · {groups.length}</button>
               <button className={filter === 'low' ? 'cat-chip on' : 'cat-chip'} onClick={() => setFilter('low')}>Stock bajo · {lowGroups + outGroups}</button>
@@ -204,7 +204,7 @@ export default function Inventory() {
               ))}
             </div>
           ) : shownGroups.length === 0 ? (
-            <div className="card"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></div>
+            <EmptyState icon="box"><p>{rows.length === 0 ? (isOwner ? 'Aún no hay productos. Créalos en Catálogo y luego registra su existencia aquí.' : 'Todavía no hay productos en este negocio.') : 'Sin resultados.'}</p></EmptyState>
           ) : (
             <div className="inv-list">
               {shownGroups.map((g) => (
@@ -239,7 +239,7 @@ export default function Inventory() {
         </>
       ) : (
         <div className="stack">
-          {moves.length === 0 && <div className="card"><p>Sin movimientos en esta sucursal.</p></div>}
+          {moves.length === 0 && <EmptyState icon="box"><p>Sin movimientos en esta sucursal.</p></EmptyState>}
           {moves.map((m) => (
             <div key={m.id} className="assign mov-row">
               <div className="row between"><strong>{labelOf(m.variant_id)}</strong><strong style={{ color: m.quantity_delta > 0 ? 'var(--ok)' : 'var(--err)' }}>{m.quantity_delta > 0 ? '+' : ''}{m.quantity_delta}</strong></div>

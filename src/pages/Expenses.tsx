@@ -5,7 +5,7 @@ import { errText } from '../lib/errors'
 import { dateTime, money, parseMoney } from '../lib/money'
 import { fetchAll } from '../lib/fetchAll'
 import { monthLocal, todayLocal } from '../lib/dates'
-import { Button, Field, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, Field, Modal, PickerField, useUi, EmptyState } from '../ui/ui'
 
 interface Expense { id: string; concept: string; amount: number; expense_date: string; session_id: string | null; created_by: string | null; created_at: string }
 interface Session { id: string; cashier_id: string; opened_at: string }
@@ -78,7 +78,7 @@ export default function Expenses() {
         <button type="button" className="sales-day-btn" aria-label="Mes siguiente" onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
       </div>
       <div className="row between expenses-summary">
-        <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong className="amt-bad">{money(total)}</strong></div></div>
+        <div className="sum-box grow"><div className="sum-row"><span>Total del mes</span><strong>{money(total)}</strong></div></div>
         <Button onClick={() => setCreating(true)}>+ Nuevo gasto</Button>
       </div>
       {loading ? (
@@ -87,18 +87,18 @@ export default function Expenses() {
             <div key={i} className="card skel-card"><span className="skel skel-a" /><span className="skel skel-b" /><span className="skel skel-c" /></div>
           ))}
         </div>
-      ) : rows.length === 0 ? <div className="card"><p>Sin gastos en este mes.</p></div> : (
+      ) : rows.length === 0 ? <EmptyState icon="cash"><p>Sin gastos en este mes.</p></EmptyState> : (
         <div className="stack">
           {rows.map((r) => {
             const cashier = cashierOf(r.session_id)
             return (
             <div key={r.id} className="assign">
-              <div className="row between"><strong>{r.concept}</strong><span className="right">{cashier && <><span className="badge">{cashier}</span><br /></>}<strong className="amt-bad">{money(r.amount)}</strong></span></div>
+              <div className="row between"><strong>{r.concept}</strong><span className="right">{cashier && <><span className="badge">{cashier}</span><br /></>}<strong>−{money(r.amount)}</strong></span></div>
               <small className="muted">{r.expense_date} · {r.created_by ? names[r.created_by] ?? '' : ''} · registrado {dateTime(r.created_at)}</small>
               {isOwner && (
                 <div className="row">
-                  <button type="button" className="link" onClick={() => setEditing(r)}>Editar</button>
-                  <button type="button" className="link" style={{ color: 'var(--err)' }} onClick={() => void deleteExpense(r)}>Eliminar</button>
+                  <button type="button" className="btn-soft" onClick={() => setEditing(r)}>Editar</button>
+                  <button type="button" className="link danger-link" onClick={() => void deleteExpense(r)}>Eliminar</button>
                 </div>
               )}
             </div>

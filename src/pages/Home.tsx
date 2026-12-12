@@ -186,10 +186,10 @@ export default function Home() {
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className={isOwner ? 'dash-stats' : 'dash-stats dash-stats-2'}>
-                  <Link className={salesTotal > 0 ? 'dash-stat good' : 'dash-stat'} to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{activeSales.length} venta{activeSales.length === 1 ? '' : 's'}</span></Link>
+                  <Link className="dash-stat main-stat" to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{activeSales.length} venta{activeSales.length === 1 ? '' : 's'}</span></Link>
                   <Link className="dash-stat" to="/creditos"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></Link>
-                  <Link className="dash-stat" to="/creditos"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></Link>
-                  {isOwner && <Link className="dash-stat low" to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} · stock bajo`}</span></Link>}
+                  <Link className={creditsTotal > 0 ? 'dash-stat warn-stat' : 'dash-stat'} to="/creditos"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></Link>
+                  {isOwner && <Link className={lowCount > 0 ? 'dash-stat low' : 'dash-stat'} to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} · stock bajo`}</span></Link>}
                 </div>
               </section>
               )}

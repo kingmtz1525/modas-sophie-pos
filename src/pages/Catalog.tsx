@@ -166,7 +166,6 @@ export default function Catalog() {
       <div className="row between">
         <div className="row catalog-head-left">
           <h1>Productos e inventario</h1>
-          <span className="branch-pill"><Icon name="store" size={15} />{branch ? branch.name : 'Sucursal'}</span>
         </div>
         <div className="row catalog-actions">
           <Link className="btn btn-ghost" to="/inventario">Inventario</Link>
@@ -174,7 +173,7 @@ export default function Catalog() {
           <Button onClick={() => setEditing('new')}>Nuevo producto</Button>
         </div>
       </div>
-      <div className="input-icon catalog-search">
+      <div className="input-icon search-box catalog-search">
         <Icon name="search" size={19} />
         <input placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
         {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -200,7 +199,8 @@ export default function Catalog() {
       ) : shown.length === 0 ? (
         <div className="card empty-state">
           {prods.length === 0 ? (
-            <p>Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.</p>
+            <><span className="empty-icon"><Icon name="tag" size={22} /></span>
+            <p>Aún no hay productos. Crea el primero con “Nuevo producto”: ahí mismo pones categoría, precios, stock y, si hace falta, variantes.</p></>
           ) : (
             <>
               <span className="empty-icon"><Icon name="check" size={22} /></span>

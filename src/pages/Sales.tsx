@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money } from '../lib/money'
 import { fetchAll } from '../lib/fetchAll'
-import { Icon, useUi } from '../ui/ui'
+import { Icon, useUi, EmptyState } from '../ui/ui'
 import Ticket from '../pos/Ticket'
 import ReturnModal from '../returns/ReturnModal'
 
@@ -115,7 +115,7 @@ export default function Sales() {
         <button type="button" className="sales-day-btn" aria-label="Día siguiente" disabled={day === today()} onClick={() => shiftDay(1)}>›</button>
       </div>
       <div className="stack tools">
-        <div className="input-icon">
+        <div className="input-icon search-box">
           <Icon name="search" size={19} />
           <input placeholder="Buscar por folio o cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar venta por folio o cliente" />
           {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
@@ -144,9 +144,9 @@ export default function Sales() {
         <>
           <div className="row row-2">
             <div className="kpi"><span>Ventas del día</span><strong className="amt-accent">{money(total)}</strong><small>{dayActive.length} venta(s){dayCancelledCount > 0 ? ` · ${dayCancelledCount} cancelada(s)` : ''}</small></div>
-            <div className="kpi"><span>A crédito</span><strong className="amt-bad">{money(creditTotal)}</strong><small>{dayCreditCount} venta(s) a crédito</small></div>
+            <div className="kpi"><span>A crédito</span><strong className={creditTotal > 0 ? 'amt-warn' : undefined}>{money(creditTotal)}</strong><small>{dayCreditCount} venta(s) a crédito</small></div>
           </div>
-          {shown.length === 0 ? <div className="card"><p>Sin resultados.</p></div> : (
+          {shown.length === 0 ? <EmptyState icon="receipt"><p>Sin resultados.</p></EmptyState> : (
           <div className="stack">
             {visibleRows.map((r) => (
               <div key={r.id} className="sale-wrap">
@@ -160,7 +160,7 @@ export default function Sales() {
                     {r.credit_amount > 0 && <><br /><small className="sale-credit">Crédito {money(r.credit_amount)}</small></>}
                   </span>
                 </button>
-                {isOwner && r.status !== 'cancelled' && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setReturning(r)}>Devolución o cancelación</button>}
+                {isOwner && r.status !== 'cancelled' && <button className="btn-soft" style={{ alignSelf: 'flex-start' }} onClick={() => setReturning(r)}>Devolución o cancelación</button>}
               </div>
             ))}
             {shown.length > visibleRows.length && (
