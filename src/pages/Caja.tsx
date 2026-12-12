@@ -11,6 +11,7 @@ import type { CashSession, CashSummary } from '../types'
 
 interface Move { id: string; movement_type: 'income' | 'expense' | 'withdrawal'; amount: number; note: string; created_at: string }
 interface Cut { id: string; cashier_id: string; opened_at: string; closed_at: string | null }
+interface OpenSession { id: string; cashier_id: string; opened_at: string; opening_amount: number }
 const TYPES = { income: 'Ingreso', expense: 'Egreso (gasto)', withdrawal: 'Retiro' } as const
 
 /**
@@ -20,7 +21,7 @@ const TYPES = { income: 'Ingreso', expense: 'Egreso (gasto)', withdrawal: 'Retir
  * historial de cortes (últimos 10) y se consulta bajo demanda.
  */
 export default function Caja() {
-  const { profile, branch, isOwner } = useAuth()
+  const { profile, branch, business, isOwner } = useAuth()
   const { ok, err, confirm } = useUi()
   const [session, setSession] = useState<CashSession | null | undefined>(undefined)
   const [summary, setSummary] = useState<CashSummary | null>(null)
@@ -33,6 +34,13 @@ export default function Caja() {
   // Regresar del teléfono: colapsa el resumen del corte abierto.
   useBackToClose(cutDetail !== null, () => setCutDetail(null))
   const [closed, setClosed] = useState<CashSummary | null>(null)
+  // Solo dueño: cajas abiertas de los empleados en esta sucursal, para
+  // poder cerrarlas si alguien se va sin cerrar (close_cash_session ya
+  // permite al dueño cerrar caja ajena y registra closed_by).
+  const [openSessions, setOpenSessions] = useState<OpenSession[]>([])
+  const [openExpected, setOpenExpected] = useState<Record<string, number | null>>({})
+  const [empCounted, setEmpCounted] = useState<Record<string, string>>({})
+  const [empBusy, setEmpBusy] = useState<string | null>(null)
   const [opening, setOpening] = useState('')
   const [type, setType] = useState<keyof typeof TYPES>('expense')
   const [amount, setAmount] = useState('')
@@ -67,13 +75,23 @@ export default function Caja() {
       const c = await supabase.from('cash_sessions').select('id,cashier_id,opened_at,closed_at').eq('branch_id', branch.id).eq('status', 'closed').order('closed_at', { ascending: false }).limit(10)
       if (c.error) throw c.error
       setCuts(c.data as Cut[])
-      const ids = [...new Set((c.data as Cut[]).map((x) => x.cashier_id))]
+      // Cajas abiertas de empleados (solo el dueño las ve: RLS + isOwner).
+      let others: OpenSession[] = []
+      if (isOwner) {
+        const o = await supabase.from('cash_sessions').select('id,cashier_id,opened_at,opening_amount').eq('branch_id', branch.id).eq('status', 'open').neq('cashier_id', profile.id).order('opened_at')
+        if (o.error) throw o.error
+        others = o.data as OpenSession[]
+        setOpenSessions(others)
+        const sums = await Promise.all(others.map((x) => supabase.rpc('cash_session_summary', { p_session: x.id })))
+        setOpenExpected(Object.fromEntries(others.map((x, i) => [x.id, sums[i].error ? null : (sums[i].data as CashSummary).expected])))
+      } else { setOpenSessions([]); setOpenExpected({}) }
+      const ids = [...new Set([...(c.data as Cut[]).map((x) => x.cashier_id), ...others.map((x) => x.cashier_id)])]
       if (ids.length > 0) {
         const p = await supabase.from('profiles').select('id,full_name,display_name').in('id', ids)
         if (!p.error) setCutNames(Object.fromEntries(((p.data ?? []) as { id: string; full_name: string; display_name: string | null }[]).map((x) => [x.id, x.display_name?.trim() || x.full_name])))
       }
     } catch (e) { err(errText(e)); setSession(null) }
-  }, [branch, profile, err, movesLimit])
+  }, [branch, profile, isOwner, err, movesLimit])
   useEffect(() => { void load() }, [load])
 
   const open = async (e: FormEvent) => {
@@ -134,6 +152,27 @@ export default function Caja() {
       return err(errText(error))
     }
     setClosed(data as CashSummary); setCounted(''); void load()
+  }
+
+  /** Dueño: cerrar la caja abierta de un empleado con el efectivo contado. */
+  const closeEmployee = async (x: OpenSession) => {
+    const countedAmt = Number(empCounted[x.id])
+    if (empCounted[x.id] === undefined || empCounted[x.id] === '' || !Number.isFinite(countedAmt)) return err('Escribe el efectivo contado de esa caja')
+    const name = cutNames[x.cashier_id] ?? 'Sin nombre'
+    const expected = openExpected[x.id] ?? null
+    const diff = expected == null ? null : countedAmt - expected
+    const msg = diff != null && Math.abs(diff) > 500
+      ? `La diferencia de la caja de ${name} es de ${money(diff)} (más de $500). ¿Cerrarla de todos modos?`
+      : `¿Cerrar la caja de ${name} con ${money(countedAmt)} contados? Quedará registrado que la cerraste tú.`
+    if (!(await confirm(msg, { confirmText: 'Cerrar caja', danger: diff != null && Math.abs(diff) > 500 }))) return
+    setEmpBusy(x.id)
+    const { data, error } = await withTimeout(Promise.resolve(supabase.rpc('close_cash_session', { p_session: x.id, p_counted: countedAmt })), 30000, 'Cerrar la caja').catch((e2: unknown) => ({ data: null, error: e2 }))
+    setEmpBusy(null)
+    if (error) { void load(); return err(errText(error)) }
+    setClosed(data as CashSummary)
+    setEmpCounted((c) => { const n = { ...c }; delete n[x.id]; return n })
+    ok(`Caja de ${name} cerrada`)
+    void load()
   }
 
   /** AUD-58: ver el resumen de un corte anterior (solo se carga al tocarlo). */
@@ -205,22 +244,6 @@ export default function Caja() {
               {moves.length >= movesLimit && <Button variant="ghost" onClick={() => setMovesLimit(movesLimit + 100)}>Cargar más movimientos</Button>}
             </div>
           )}
-          {cuts.length > 0 && (
-            <div className="card stack">
-              <h2>Historial de cortes</h2>
-              {cuts.map((c) => (
-                <div key={c.id} className="assign">
-                  <button type="button" className="link" onClick={() => void showCut(c.id)}>{cutNames[c.cashier_id] ?? 'Sin nombre'} · {dateTime(c.opened_at)} → {c.closed_at ? dateTime(c.closed_at) : 'sin cerrar'}</button>
-                  {cutDetail?.id === c.id && (
-                    <>
-                      <Summary s={cutDetail.s} showExpected={isOwner} />
-                      {cutDetail.s.difference != null && <p className={(cutDetail.s.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(cutDetail.s.difference)}</p>}
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
           <form className="card stack" onSubmit={close}>
             <h2>Cerrar caja</h2>
             <p className="muted">Cuenta el efectivo que hay en la caja y escríbelo. {isOwner ? '' : 'El sistema mostrará la diferencia al cerrar.'}</p>
@@ -233,6 +256,38 @@ export default function Caja() {
             <Button type="submit" busy={busy} disabled={counted === '' || !navigator.onLine}>Cerrar caja</Button>
           </form>
         </>
+      )}
+      {isOwner && openSessions.length > 0 && (
+        <div className="card stack">
+          <h2>Cajas abiertas de empleados</h2>
+          <p className="muted">Si alguien se fue sin cerrar, cuenta el efectivo y cierra su caja aquí. Queda registrado que la cerraste tú.</p>
+          {openSessions.map((x) => (
+            <div key={x.id} className="assign stack">
+              <div className="row between"><strong>{cutNames[x.cashier_id] ?? 'Sin nombre'}</strong><span className="muted">{business?.name} · {branch?.name}</span></div>
+              <p className="muted">Abierta desde {dateTime(x.opened_at)} · Fondo inicial {money(x.opening_amount)}{openExpected[x.id] != null ? ` · Efectivo esperado ${money(openExpected[x.id] as number)}` : ''}</p>
+              <div className="row">
+                <Field label="Efectivo contado"><input inputMode="decimal" value={empCounted[x.id] ?? ''} onChange={(e) => setEmpCounted((c) => ({ ...c, [x.id]: e.target.value.replace(/[^0-9.]/g, '') }))} /></Field>
+                <Button variant="ghost" busy={empBusy === x.id} disabled={!empCounted[x.id] || !navigator.onLine} onClick={() => void closeEmployee(x)}>Cerrar su caja</Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {cuts.length > 0 && (
+        <div className="card stack">
+          <h2>Historial de cortes</h2>
+          {cuts.map((c) => (
+            <div key={c.id} className="assign">
+              <button type="button" className="link" onClick={() => void showCut(c.id)}>{cutNames[c.cashier_id] ?? 'Sin nombre'} · {dateTime(c.opened_at)} → {c.closed_at ? dateTime(c.closed_at) : 'sin cerrar'}</button>
+              {cutDetail?.id === c.id && (
+                <>
+                  <Summary s={cutDetail.s} showExpected={isOwner} />
+                  {cutDetail.s.difference != null && <p className={(cutDetail.s.difference ?? 0) === 0 ? 'big caja-diff ok' : 'big caja-diff bad'}>Diferencia: {money(cutDetail.s.difference)}</p>}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </div>
   )

@@ -49,8 +49,14 @@ export function smsUrl(phone: string, text: string): string {
   return `sms:${phone}?body=${encodeURIComponent(text)}`
 }
 
-/** Sube el PDF del ticket al bucket público "tickets" y devuelve su link.
- *  El link lo abre cualquiera que lo tenga, sin iniciar sesión. */
+/** Caducidad del link del ticket por SMS: 90 días (cubre cambios y
+ *  garantía corta; no queda abierto para siempre). */
+export const TICKET_LINK_TTL_SECONDS = 90 * 24 * 60 * 60
+
+/** Sube el PDF del ticket al bucket privado "tickets" y devuelve un link
+ *  firmado que caduca a los 90 días. El cliente lo abre sin iniciar
+ *  sesión mientras no caduque; después deja de abrir. Si la firma falla,
+ *  lanza y quien llama cae al ticket completo en texto. */
 export async function uploadTicketPdf(saleId: string, blob: Blob): Promise<string> {
   const path = `${saleId}.pdf`
   const { error } = await supabase.storage.from('tickets').upload(path, blob, {
@@ -58,5 +64,7 @@ export async function uploadTicketPdf(saleId: string, blob: Blob): Promise<strin
     upsert: true,
   })
   if (error) throw error
-  return supabase.storage.from('tickets').getPublicUrl(path).data.publicUrl
+  const signed = await supabase.storage.from('tickets').createSignedUrl(path, TICKET_LINK_TTL_SECONDS)
+  if (signed.error || !signed.data?.signedUrl) throw signed.error ?? new Error('No se pudo firmar el link del ticket')
+  return signed.data.signedUrl
 }

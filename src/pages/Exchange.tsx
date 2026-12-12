@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
-import { money, round2 } from '../lib/money'
+import { dateTime, money, round2 } from '../lib/money'
 import { grossUpSurcharge, methodFee } from '../lib/fees'
+import { exchangeWindowExpired } from '../lib/dates'
 import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
@@ -51,7 +52,7 @@ function Pick({ step, label, rows, stock, value, onPick, forbidOut }: {
 
 /** Cambio de prenda por otra talla, color o modelo (solo negocios con cambios habilitados). Una unidad por cambio. */
 export default function Exchange() {
-  const { business, branch } = useAuth()
+  const { business, branch, isOwner } = useAuth()
   const { ok, err } = useUi()
   const { loading, error, rows, stock, methods, session, reload } = usePosData()
   const [ticket, setTicket] = useState('')
@@ -64,6 +65,23 @@ export default function Exchange() {
   // Recargo por pago con tarjeta de la diferencia: apagado por defecto;
   // el cliente decide si lo paga (mismo patrón que la venta en PayModal).
   const [chargeFee, setChargeFee] = useState(false)
+  // Política de 7 días: fecha de la venta original (se consulta al escribir
+  // el ticket) y autorización del dueño cuando ya pasó el plazo.
+  const [saleDate, setSaleDate] = useState<string | null>(null)
+  const [ownerOverride, setOwnerOverride] = useState(false)
+  useEffect(() => {
+    setOwnerOverride(false)
+    const t = Number(ticket)
+    if (!branch || !Number.isInteger(t) || t < 1) { setSaleDate(null); return }
+    let live = true
+    const h = setTimeout(() => {
+      void supabase.rpc('exchange_sale_date', { p_branch: branch.id, p_ticket: t })
+        .then(({ data }) => { if (live) setSaleDate((data as string | null) ?? null) })
+    }, 400)
+    return () => { live = false; clearTimeout(h) }
+  }, [ticket, branch])
+  const expired = saleDate !== null && exchangeWindowExpired(saleDate)
+  const blockedByPolicy = expired && !(isOwner && ownerOverride)
   const key = useRef(crypto.randomUUID()) // el reintento tras un corte de internet no repite el cambio
 
   if (!business || !branch) return null
@@ -92,11 +110,11 @@ export default function Exchange() {
     setBusy(true)
     try {
       const { data, error: e } = await supabase.rpc('create_exchange', {
-        p_branch: branch.id, p_session: session.id, p_ticket: t, p_original_variant: orig.id, p_new_variant: next.id, p_payments: payments, p_key: key.current, p_surcharge: surcharge,
+        p_branch: branch.id, p_session: session.id, p_ticket: t, p_original_variant: orig.id, p_new_variant: next.id, p_payments: payments, p_key: key.current, p_surcharge: surcharge, p_owner_override: expired && isOwner && ownerOverride,
       })
       if (e) throw e
       setResult((data as { message: string }).message); ok('Cambio registrado')
-      setTicket(''); setOrig(null); setNext(null); setDue(null); setChargeFee(false); key.current = crypto.randomUUID(); void reload()
+      setTicket(''); setOrig(null); setNext(null); setDue(null); setChargeFee(false); setOwnerOverride(false); setSaleDate(null); key.current = crypto.randomUUID(); void reload()
     } catch (e) {
       // AUD-11: la diferencia llega como dato estructurado en el detalle del
       // error (migración 0010: DETAIL 'amount_due=123.45'). Ya no se adivina
@@ -122,6 +140,16 @@ export default function Exchange() {
             {ticket !== '' && <button type="button" className="icon-btn" aria-label="Limpiar número de ticket" onClick={() => { setTicket(''); setDue(null) }}><Icon name="x" size={18} /></button>}
           </div>
         </Field>
+        {expired && saleDate && (
+          <div className="alert alert-warn">
+            <p>Pasaron los 7 días para cambiar esta venta (fue el {dateTime(saleDate)}).</p>
+            {isOwner ? (
+              <SwitchToggle checked={ownerOverride} onChange={setOwnerOverride} label="Autorizar como dueño" />
+            ) : (
+              <p>Solo el dueño puede autorizar este cambio.</p>
+            )}
+          </div>
+        )}
       </div>
       <div className="card stack">
         <Pick step={2} label="Prenda que devuelve el cliente" rows={rows} stock={stock} value={orig} onPick={(v) => { setOrig(v); setDue(null) }} />
@@ -136,7 +164,7 @@ export default function Exchange() {
                 <p className="muted">{previewDiff > 0 ? 'La prenda nueva es más cara.' : previewDiff < 0 ? `Más barata por ${money(-previewDiff)} — no se devuelve dinero.` : 'Mismo precio — sin cobro.'}</p>
               </div>
             )}
-            <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine}>Registrar cambio</Button>
+            <Button onClick={() => send([])} busy={busy} disabled={!navigator.onLine || blockedByPolicy}>Registrar cambio</Button>
           </div>
         ) : (
           <div className="stack">
@@ -167,7 +195,7 @@ export default function Exchange() {
                         : 'Apagado, la comisión la absorbes tú: recibes la diferencia menos la comisión.'}</p>
                     </>}
                   </div>
-                  <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: charged }], surcharge)} busy={busy} disabled={!navigator.onLine}>Cobrar {money(charged)} y registrar cambio</Button>
+                  <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: charged }], surcharge)} busy={busy} disabled={!navigator.onLine || blockedByPolicy}>Cobrar {money(charged)} y registrar cambio</Button>
                 </>
               )
             })()}

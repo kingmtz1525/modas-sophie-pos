@@ -193,7 +193,7 @@ export default function CreditModal({ creditId, customerName, onClose, onChanged
               </>}
               <div className="t-row t-total"><span>Saldo actual</span><span>{money(paidRow.balance_after)}</span></div>
               <div className="t-line" />
-              <div className="t-center t-sub">Atendió: {names[paidRow.cashier_id] ?? (profile?.display_name?.trim() || profile?.full_name || 'Sin nombre')}</div>
+              <div className="t-center t-sub">Atendió: {names[paidRow.cashier_id] ?? 'Sin nombre'}</div>
             </div>
             <div className="row no-print"><Button variant="ghost" onClick={() => window.print()}>Imprimir</Button><Button onClick={() => setReceipt(null)}>Listo</Button></div>
           </div>

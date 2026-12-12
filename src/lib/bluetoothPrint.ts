@@ -146,7 +146,7 @@ export function buildTicketLines(d: TicketPdfData, width: TicketWidth, delivery 
   if (d.businessPhone) addText(`Tel. ${d.businessPhone}`, { center: true })
   out.push(sep)
   addRow(`Ticket #${d.ticketNo}`, d.dateTime)
-  addRow('Atendió:', d.cashier)
+  if (d.cashier) addRow('Atendió:', d.cashier)
   if (d.customerName) addRow('Cliente:', d.customerName)
   out.push(sep)
   for (const l of d.items) {

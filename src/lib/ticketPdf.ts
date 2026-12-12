@@ -126,8 +126,8 @@ export async function buildTicketPdf(d: TicketPdfData): Promise<Blob> {
   ops.push(
     { t: 'sep' },
     { t: 'row', left: `Ticket #${d.ticketNo}`, right: d.dateTime, bold: true },
-    { t: 'row', left: 'Atendió', right: d.cashier },
   )
+  if (d.cashier) ops.push({ t: 'row', left: 'Atendió', right: d.cashier })
   if (d.customerName) ops.push({ t: 'row', left: 'Cliente', right: d.customerName })
   ops.push({ t: 'sep' })
   for (const l of d.items) {

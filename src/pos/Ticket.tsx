@@ -9,13 +9,13 @@ import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from 
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
 
-interface Sale { id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null; surcharge_amount: number; fee_amount: number }
+interface Sale { id: string; cashier_id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null; surcharge_amount: number; fee_amount: number }
 interface Item { id: string; description: string; quantity: number; unit_price: number; discount: number; line_total: number }
 interface Pay { id: string; payment_method_id: string; amount: number }
 
 /** Ticket de una venta (se vuelve a leer del servidor: lo que se imprime es lo que quedó registrado). */
 export default function Ticket({ saleId, customerName, smsPhone, onClose }: { saleId: string; customerName: string | null; smsPhone?: string | null; onClose: () => void }) {
-  const { business, branch, profile } = useAuth()
+  const { business, branch } = useAuth()
   useLogos() // el logo del negocio para el encabezado del ticket
   // Color del negocio para el ticket (fiusha en Modas Sophie, azul en Sophie Phone).
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
@@ -24,6 +24,9 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   const [items, setItems] = useState<Item[]>([])
   const [pays, setPays] = useState<Pay[]>([])
   const [methods, setMethods] = useState<Record<string, string>>({})
+  // Nombre de quien VENDIÓ (sales.cashier_id), no de quien abre el ticket.
+  // Si no se puede obtener, el renglón Atendió se omite: nunca un nombre falso.
+  const [cashierName, setCashierName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [phone, setPhone] = useState(smsPhone ?? '')
   const [sending, setSending] = useState(false)
@@ -59,13 +62,15 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     (async () => {
       try {
         const [s, i, p, m] = await Promise.all([
-          supabase.from('sales').select('id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount,surcharge_amount,fee_amount').eq('id', saleId).single(),
+          supabase.from('sales').select('id,cashier_id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount,surcharge_amount,fee_amount').eq('id', saleId).single(),
           supabase.from('sale_items').select('id,description,quantity,unit_price,discount,line_total').eq('sale_id', saleId).order('id'),
           supabase.from('sale_payments').select('id,payment_method_id,amount').eq('sale_id', saleId),
           supabase.from('payment_methods').select('id,name'),
         ])
         for (const r of [s, i, p, m]) if (r.error) throw r.error
         setSale(s.data as Sale); setItems(i.data as Item[]); setPays(p.data as Pay[])
+        const cp = await supabase.from('profiles').select('full_name,display_name').eq('id', (s.data as Sale).cashier_id).maybeSingle()
+        if (!cp.error && cp.data) setCashierName(cp.data.display_name?.trim() || cp.data.full_name || null)
         setMethods(Object.fromEntries((m.data as { id: string; name: string }[]).map((x) => [x.id, x.name])))
       } catch (e) { setError(errText(e)) }
     })()
@@ -78,7 +83,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     return {
       businessName: business?.name ?? '', businessPhone: business?.phone ?? null, branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
       ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
-      cashier: profile?.display_name?.trim() || profile?.full_name || '', customerName,
+      cashier: cashierName ?? '', customerName,
       items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
       subtotal: sale.subtotal, discount: sale.discount, total: sale.total,
       pays: pays.map((p) => ({ method: methods[p.payment_method_id] ?? '', amount: p.amount })),
@@ -161,7 +166,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             </div>
             <div className="t-accent-line" />
             <div className="t-row t-meta"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>
-            <div className="t-row t-sub"><span>Atendió</span><span>{profile?.display_name?.trim() || profile?.full_name}</span></div>
+            {cashierName && <div className="t-row t-sub"><span>Atendió</span><span>{cashierName}</span></div>}
             {customerName && <div className="t-row t-sub"><span>Cliente</span><span>{customerName}</span></div>}
             <div className="t-line" />
             {items.map((l) => (
