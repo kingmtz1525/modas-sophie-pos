@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { money, round2 } from '../lib/money'
+import { grossUpSurcharge, methodFee } from '../lib/fees'
 import { PayMethodGroups } from '../pos/PayMethodPicker'
 import { norm } from '../lib/fetchAll'
 import { usePosData, type VariantRow } from '../pos/data'
@@ -60,6 +61,9 @@ export default function Exchange() {
   const [methodId, setMethodId] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<string | null>(null)
+  // Recargo por pago con tarjeta de la diferencia: apagado por defecto;
+  // el cliente decide si lo paga (mismo patrón que la venta en PayModal).
+  const [chargeFee, setChargeFee] = useState(false)
   const key = useRef(crypto.randomUUID()) // el reintento tras un corte de internet no repite el cambio
 
   if (!business || !branch) return null
@@ -81,18 +85,18 @@ export default function Exchange() {
   // lo calcula el servidor y llega por DETAIL amount_due (AUD-11); este
   // indicador se oculta cuando due !== null para no duplicar el sum-box.
   const previewDiff = orig && next ? round2(next.sale_price - orig.sale_price) : null
-  const send = async (payments: { method_id: string; amount: number }[]) => {
+  const send = async (payments: { method_id: string; amount: number }[], surcharge = 0) => {
     const t = Number(ticket)
     if (!Number.isInteger(t) || t < 1) return err('Escribe el número de ticket de la venta original')
     if (!orig || !next) return err('Elige la prenda que devuelve el cliente y la prenda nueva')
     setBusy(true)
     try {
       const { data, error: e } = await supabase.rpc('create_exchange', {
-        p_branch: branch.id, p_session: session.id, p_ticket: t, p_original_variant: orig.id, p_new_variant: next.id, p_payments: payments, p_key: key.current,
+        p_branch: branch.id, p_session: session.id, p_ticket: t, p_original_variant: orig.id, p_new_variant: next.id, p_payments: payments, p_key: key.current, p_surcharge: surcharge,
       })
       if (e) throw e
       setResult((data as { message: string }).message); ok('Cambio registrado')
-      setTicket(''); setOrig(null); setNext(null); setDue(null); key.current = crypto.randomUUID(); void reload()
+      setTicket(''); setOrig(null); setNext(null); setDue(null); setChargeFee(false); key.current = crypto.randomUUID(); void reload()
     } catch (e) {
       // AUD-11: la diferencia llega como dato estructurado en el detalle del
       // error (migración 0010: DETAIL 'amount_due=123.45'). Ya no se adivina
@@ -136,14 +140,40 @@ export default function Exchange() {
           </div>
         ) : (
           <div className="stack">
-            <div className="sum-box">
-              <div className="sum-row"><span>Diferencia a pagar</span><strong className="due-amount">{money(due)}</strong></div>
-              <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
-            </div>
             <div className="field"><span>Método de pago</span>
               <PayMethodGroups methods={methods} methodId={methodId || null} onMethod={setMethodId} />
             </div>
-            <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: due }])} busy={busy} disabled={!navigator.onLine}>Cobrar {money(due)} y registrar cambio</Button>
+            {(() => {
+              // Comisión de tarjeta sobre la diferencia: la diferencia de
+              // mercancía no cambia; si el cliente acepta, se cobra
+              // diferencia + recargo exacto (gross-up).
+              const sel = methods.find((m) => m.id === (methodId || cashMethod.id))
+              const hasFee = !!sel && sel.fee_percent !== null && sel.fee_percent !== undefined
+              const feeIfCharged = hasFee ? grossUpSurcharge(due, sel) : 0
+              const feeIfAbsorbed = hasFee ? methodFee(due, sel) : 0
+              const surcharge = chargeFee && hasFee ? feeIfCharged : 0
+              const charged = round2(due + surcharge)
+              return (
+                <>
+                  <div className="sum-box">
+                    <div className="sum-row"><span>Diferencia a pagar</span><strong className="due-amount">{money(due)}</strong></div>
+                    {hasFee && <div className="sum-row"><span>Comisión {sel.name}</span><strong>{money(chargeFee ? feeIfCharged : feeIfAbsorbed)}</strong></div>}
+                    {hasFee && <div className="sum-row sum-total"><span>Total a cobrar</span><strong>{money(charged)}</strong></div>}
+                    <p className="muted">La nueva prenda cuesta más que la devuelta.</p>
+                    {hasFee && <>
+                      <label className="fee-toggle">
+                        <input type="checkbox" checked={chargeFee} onChange={(e) => setChargeFee(e.target.checked)} />
+                        <span>Cobrar la comisión al cliente</span>
+                      </label>
+                      <p className="muted">{chargeFee
+                        ? 'El cliente aceptó pagar la comisión: el total a cobrar ya la incluye.'
+                        : 'Apagado, la comisión la absorbes tú: recibes la diferencia menos la comisión.'}</p>
+                    </>}
+                  </div>
+                  <Button onClick={() => send([{ method_id: methodId || cashMethod.id, amount: charged }], surcharge)} busy={busy} disabled={!navigator.onLine}>Cobrar {money(charged)} y registrar cambio</Button>
+                </>
+              )
+            })()}
           </div>
         )}
       </div>

@@ -36,4 +36,22 @@ describe('grossUpSurcharge', () => {
     expect(grossUpSurcharge(250, sinComision)).toBe(0)
     expect(grossUpSurcharge(250, {})).toBe(0)
   })
+  // Flujos de la migración 0026: abono y diferencia de cambio usan el mismo
+  // gross-up; el servidor valida estos mismos números.
+  it('abono Clip de $5 (saldo de prueba): recargo $1.38, cobrado $6.38, comisión $1.38', () => {
+    expect(grossUpSurcharge(5, clip)).toBe(1.38)
+    expect(methodFee(6.38, clip)).toBe(1.38)
+  })
+  it('abono Stori de $5: recargo $0.17, cobrado $5.17', () => {
+    expect(grossUpSurcharge(5, stori)).toBe(0.17)
+    expect(methodFee(5.17, stori)).toBe(0.17)
+  })
+  it('diferencia de cambio Clip de $100: recargo $4.80, cobrado $104.80 (la comisión real redondea a $4.79)', () => {
+    expect(grossUpSurcharge(100, clip)).toBe(4.8)
+    expect(methodFee(104.8, clip)).toBe(4.79)
+  })
+  it('diferencia de cambio Stori de $100: recargo $3.36, cobrado $103.36', () => {
+    expect(grossUpSurcharge(100, stori)).toBe(3.36)
+    expect(methodFee(103.36, stori)).toBe(3.36)
+  })
 })
