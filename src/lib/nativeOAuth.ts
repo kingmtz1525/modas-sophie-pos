@@ -65,11 +65,6 @@ export function parseNativeAuthCallback(url: string): NativeAuthCallback | null 
 
 let started = false
 
-/** Solo para tests: permite volver a registrar el listener en otro caso. */
-export function resetNativeOAuthReturnForTests(): void {
-  started = false
-}
-
 async function closeBrowserTab(): Promise<void> {
   try {
     await Browser.close()

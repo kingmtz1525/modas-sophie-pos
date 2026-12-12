@@ -82,7 +82,6 @@ p { margin: .2rem 0; line-height: 1.45; } small { font-size: .87rem; line-height
 .rule-badge { flex-shrink: 0; background: var(--accent-soft, var(--tonal)); color: var(--accent); border-radius: 999px; padding: .1rem .55rem; font-size: .78rem; font-weight: 800; white-space: nowrap; }
 /* Ventas: tarjetas de ticket con el total en fiusha y el crédito en terracota */
 .tools .search { border-radius: 16px; }
-.sale-card { padding: .7rem .8rem; }
 /* Ventas: barra de fecha compacta (Hoy + ‹ › + selector) */
 .sales-date { display: flex; align-items: center; gap: .45rem; }
 .sales-date input[type="date"] { flex: 1; min-width: 0; }
@@ -256,7 +255,7 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .tab { min-height: 44px; padding: 0 .9rem; border-radius: 999px; border: 0; background: var(--tonal); color: var(--ink); font-weight: 700; cursor: pointer; font-size: .9rem; white-space: nowrap; }
 .tab:hover { background: var(--accent-soft, var(--tonal)); background: color-mix(in srgb, var(--accent) 10%, var(--tonal)); }
 .tab.on { background: var(--accent-soft, var(--tonal)); border: 1px solid var(--gold-line); color: var(--accent); box-shadow: inset 0 0 0 1px var(--gold-line); }
-.page-loading, .splash { display: grid; place-items: center; gap: .6rem; min-height: 40vh; color: var(--muted); }
+.splash { display: grid; place-items: center; gap: .6rem; min-height: 40vh; color: var(--muted); }
 .splash { min-height: 100vh; min-height: 100dvh; }
 .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @media (min-width: 1000px) {
@@ -391,12 +390,10 @@ a.dash-stat { text-decoration: none; color: inherit; }
 .dash-stat:not(:first-child) small { font-size: .68rem; }
 .dash-stat:not(:first-child) strong { font-size: .95rem; }
 .dash-stat:not(:first-child) span { font-size: .72rem; }
-.dash-stat.good strong { color: var(--ok); }
 .dash-stat.low strong { color: var(--warn); }
 .dash-stat small { color: var(--muted); font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-stat strong { font-size: 1.15rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 .dash-stat span { color: var(--muted); font-size: .85rem; line-height: 1.35; overflow-wrap: break-word; }
-.dash-list { display: flex; flex-direction: column; gap: .4rem; }
 /* Tablero del dueño compacto y sin scroll largo: hero bajo con acciones
    lado a lado, KPIs uniformes 2x2 con borde dorado, Mi caja en una barra
    horizontal y módulo con pestañas de máximo 3 renglones. */
@@ -455,7 +452,6 @@ div.inv-row { cursor: default; }
 button.inv-row:hover { box-shadow: var(--shadow-lg); border-color: var(--gold-line); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)); }
 button.inv-row:active { transform: scale(.995); }
 .inv-photo { width: 48px; height: 48px; border-radius: 10px; background: linear-gradient(135deg, var(--photo-a, var(--tonal)), var(--photo-b)); display: grid; place-items: center; color: var(--accent); flex-shrink: 0; }
-.inv-break { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 /* Los puntos de color van en su propia línea, con aire para que quepan más colores */
 .inv-colors-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; min-height: 18px; }
 .inv-colors-row .color-dot { width: 14px; height: 14px; }
@@ -771,11 +767,6 @@ button.inv-row:active { transform: scale(.995); }
 .line { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: .45rem .6rem; display: flex; flex-direction: column; gap: .3rem; min-width: 0; }
 /* Carrito en una sola fila por producto: − cantidad + delante, nombre y total a la derecha */
 .line-main { display: flex; align-items: center; gap: .55rem; min-width: 0; }
-.line-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.line-info strong { font-size: .95rem; font-weight: 700; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line-info small { font-size: .82rem; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line-total { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.line-total strong { font-size: 1rem; }
 .line-x { background: none; border: 0; color: var(--muted); font-size: 1rem; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; }
 .line-x:active { background: var(--tonal); }
 .line-disc-link { padding: 0; font-size: inherit; font-weight: 600; }

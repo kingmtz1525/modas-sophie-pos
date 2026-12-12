@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardPriceLabel, cardSkuLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type VariantGroup, type VariantLike } from './priceCards'
+import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type VariantGroup, type VariantLike } from './priceCards'
 
 const row = (over: Partial<VariantLike> = {}): VariantLike => ({
   id: 'v1', product_id: 'p1', productName: 'BLUSA PRUEBA', sku: 'BLUSAPRU-CH-ROSA',
@@ -43,14 +43,6 @@ describe('productToCard', () => {
       variants: [row({ sku: '' }), row({ id: 'v2', sku: '   ' })],
     }
     expect(productToCard(g).skus).toEqual([])
-  })
-})
-
-describe('cardSkuLabel', () => {
-  it('sin códigos no hay renglón', () => { expect(cardSkuLabel([])).toBeNull() })
-  it('un solo código', () => { expect(cardSkuLabel(['BLUSAPRU-CH-ROSA'])).toBe('Código: BLUSAPRU-CH-ROSA') })
-  it('varios códigos en el mismo renglón', () => {
-    expect(cardSkuLabel(['BLUSAPRU-CH-ROSA', 'BLUSAPRU-M-AZUL'])).toBe('Código: BLUSAPRU-CH-ROSA · BLUSAPRU-M-AZUL')
   })
 })
 

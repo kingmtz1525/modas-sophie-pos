@@ -1,14 +1,16 @@
 # MODAS SOPHIE POS
 
-Aplicación privada (PWA) para administrar MODAS SOPHIE y ACCESORIOS PHONE: ventas, inventarios, cajas, créditos y reportes.
+Aplicación privada (PWA) para administrar MODAS SOPHIE y SOPHIE PHONE: ventas, inventarios, cajas, créditos y reportes.
 React + TypeScript + Vite · Supabase (Auth, PostgreSQL con RLS, Edge Functions) · Cloudflare Pages.
 
 ## Estado
-Hecho: proyecto, conexión a Supabase, inicio de sesión (correo/contraseña), acceso rápido por PIN en teléfonos vinculados,
-bloqueo automático, selector de negocio/sucursal por permisos, administración de empleados (dueño), punto de venta,
-caja (apertura, movimientos, corte y cierre) e historial de ventas, PWA.
-Pendiente: catálogo e inventario, clientes y créditos, compras, gastos, devoluciones, cambios de prendas,
-reportes y auditoría (la base de datos y sus reglas ya existen y están probadas).
+En uso (diciembre 2026): inicio de sesión con correo/contraseña o Google, acceso rápido por PIN en teléfonos vinculados,
+bloqueo automático, selector de negocio/sucursal por permisos y administración de empleados (dueño).
+Punto de venta con varios carritos, venta sin internet con sincronización automática, cobro en efectivo, transferencia y
+tarjeta (Clip/Stori, con recargo opcional), ticket impreso, por Bluetooth o por SMS, caja (apertura, movimientos, corte y
+cierre), historial de ventas, catálogo e inventario con variantes (talla/color, SKU opcional), clientes y créditos con
+abonos, compras, gastos, devoluciones y cambios de prendas, cartulinas de precios, reportes del dueño y auditoría.
+PWA instalable; también hay APK (Capacitor) que carga el sitio en vivo.
 
 ## Desarrollo local
 ```
@@ -33,6 +35,7 @@ npm run build            # comprueba tipos y genera dist/
 - Límites: 5 fallos → bloqueo de 15 min; al 10.º fallo el PIN se desactiva hasta entrar con contraseña o que el dueño lo restablezca.
 - El dueño no usa PIN para entrar. Nadie puede leer PIN ni secretos.
 
-## Pendiente de documentar/exportar
-- Las migraciones 0001–0006 están aplicadas en Supabase. Falta exportarlas a `supabase/migrations/` (CLI: `supabase link` y `supabase db pull`)
-  y definir respaldos periódicos (el plan gratuito de Supabase no incluye respaldos automáticos).
+## Migraciones y respaldo
+- Las migraciones 0001–0005 están en `supabase/migrations_history.sql`; de la 0006 en adelante, en `supabase/migrations/`
+  (ver `supabase/MIGRACIONES.md`).
+- El plan gratuito de Supabase no incluye respaldos automáticos: se hace un respaldo mensual manual de la base.

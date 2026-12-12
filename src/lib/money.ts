@@ -1,5 +1,4 @@
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
-export const toCents = (n: number) => Math.round(n * 100)
 /** Formato de importes: $1,234.50 (acepta nulos). */
 export const money = (n: number | null | undefined) =>
   `$${round2(Number(n ?? 0)).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`

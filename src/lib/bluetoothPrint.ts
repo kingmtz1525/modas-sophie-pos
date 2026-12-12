@@ -298,15 +298,6 @@ export async function connectPrinter(): Promise<string> {
   return device.name ?? 'Impresora Bluetooth'
 }
 
-export function isPrinterConnected(): boolean {
-  return !!cached?.device.gatt?.connected
-}
-
-export async function disconnectPrinter(): Promise<void> {
-  try { cached?.device.gatt?.disconnect() } catch { /* ya desconectada */ }
-  cached = null
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function btErrorMessage(e: unknown): string {

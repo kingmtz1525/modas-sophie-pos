@@ -44,12 +44,6 @@ export function cardPriceLabel(card: Pick<PriceCardData, 'minPrice' | 'maxPrice'
   return card.minPrice === card.maxPrice ? money(card.minPrice) : `${money(card.minPrice)} – ${money(card.maxPrice)}`
 }
 
-/** Renglón discreto del código: "Código: BLUSAPRU-CH-ROSA", o varios unidos con " · ";
- *  null cuando el modelo no tiene ningún código, para no mostrar el renglón. */
-export function cardSkuLabel(skus: string[]): string | null {
-  return skus.length ? `Código: ${skus.join(' · ')}` : null
-}
-
 let manualSeq = 0
 /** Cartulina escrita a mano: solo el nombre y un precio mayor a 0 son obligatorios; el código es opcional;
  *  devuelve null si falta algo. */
