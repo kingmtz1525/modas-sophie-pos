@@ -10,7 +10,7 @@ import { visibleItems } from '../layout/nav'
 import { MoveModal, type Row as StockRow } from './Inventory'
 import type { CashSummary } from '../types'
 
-interface SaleRow { id: string; ticket_no: number; total: number; credit_amount: number; created_at: string; customer_id: string | null }
+interface SaleRow { id: string; ticket_no: number; total: number; credit_amount: number; status: string; created_at: string; customer_id: string | null }
 interface SessionRow { id: string; cashier_id: string; opened_at: string; opening_amount: number }
 interface CreditRow { credit_id: string; customer_id: string; customer_name: string; phone: string; ticket_no: number | null; original_amount: number; balance: number; created_at: string }
 interface LowRow { id: string; productId: string; name: string; detail: string; sku: string | null; stock: number; min: number; price: number; active: boolean }
@@ -35,6 +35,11 @@ export default function Home() {
   const sellLink = isOwner ? '/inventario?modo=venta' : '/inventario'
 
   const [loading, setLoading] = useState(true)
+  // Primera carga completa: hasta que termina no se pintan cifras, porque
+  // las consultas llegan por partes (ventas primero, créditos al final) y
+  // pintar a mitad de camino mostraba ceros falsos, p. ej. "Por cobrar $0"
+  // con un crédito pendiente todavía sin cargar.
+  const [loadedBranch, setLoadedBranch] = useState<string | null>(null)
   // AUD-10: si la carga falla, se dice y no se muestran ceros como si fueran reales.
   const [loadError, setLoadError] = useState<string | null>(null)
   const [lowFailed, setLowFailed] = useState(false)
@@ -62,7 +67,7 @@ export default function Home() {
       // Ventas de hoy: el servidor solo devuelve lo que cada rol puede ver
       // (el dueño ve toda la sucursal, el cajero solo las suyas).
       try {
-        const rows = await fetchAll<SaleRow>((a, b) => supabase.from('sales').select('id,ticket_no,total,credit_amount,created_at,customer_id').eq('branch_id', branch.id)
+        const rows = await fetchAll<SaleRow>((a, b) => supabase.from('sales').select('id,ticket_no,total,credit_amount,status,created_at,customer_id').eq('branch_id', branch.id)
           .gte('created_at', from.toISOString()).lt('created_at', to.toISOString()).order('created_at', { ascending: false }).order('id', { ascending: false }).range(a, b))
         setSales(rows)
       } catch { setLoadError('No se pudieron cargar las ventas de hoy.') }
@@ -113,17 +118,22 @@ export default function Home() {
         setCredits([...cr].sort((a, b) => Number(b.balance) - Number(a.balance)).slice(0, 5))
       } catch { setCreditsFailed(true) }
     } catch { setLoadError('No se pudo cargar tu día. Revisa tu conexión.') }
-    finally { setLoading(false) }
+    finally { setLoading(false); setLoadedBranch(branch.id) }
   }, [business, branch, profile, isOwner])
   useEffect(() => { void load() }, [load])
 
-  const salesTotal = useMemo(() => sales.reduce((s, r) => s + r.total, 0), [sales])
-  const creditToday = useMemo(() => sales.reduce((s, r) => s + (r.credit_amount || 0), 0), [sales])
+  // Las ventas canceladas no suman en el panel (igual que en Ventas y
+  // Reportes): ni en el total, ni en el conteo, ni en la pestaña.
+  const activeSales = useMemo(() => sales.filter((r) => r.status !== 'cancelled'), [sales])
+  const salesTotal = useMemo(() => activeSales.reduce((s, r) => s + r.total, 0), [activeSales])
+  const creditToday = useMemo(() => activeSales.reduce((s, r) => s + (r.credit_amount || 0), 0), [activeSales])
   const mySession = sessions.find((s) => s.cashier_id === profile?.id)
   const otherSessions = sessions.filter((s) => s.cashier_id !== profile?.id)
-  // Esqueleto solo en la primera carga: al recargar, el día ya visible se
-  // queda en pantalla hasta que llegan los datos nuevos.
-  const hasData = sales.length > 0 || sessions.length > 0 || low.length > 0 || credits.length > 0
+  // Esqueleto en la primera carga hasta que TODAS las consultas terminan:
+  // si se pintara en cuanto llegan las ventas, los créditos (que se cargan
+  // al final) se verían en $0 aunque hubiera saldo pendiente. Al recargar
+  // dentro de la misma visita, el día ya visible se queda en pantalla.
+  const hasData = loadedBranch === branch?.id
   // Stock bajo agrupado por modelo: un renglón por producto con cuántas
   // variantes están bajas y cuántas piezas quedan en total.
   const lowGroups = useMemo(() => {
@@ -176,7 +186,7 @@ export default function Home() {
               <section className="stack">
                 <h2 className="sec-title">{isOwner ? 'Hoy en la sucursal' : 'Mi día'}</h2>
                 <div className={isOwner ? 'dash-stats' : 'dash-stats dash-stats-2'}>
-                  <Link className={salesTotal > 0 ? 'dash-stat good' : 'dash-stat'} to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{sales.length} venta{sales.length === 1 ? '' : 's'}</span></Link>
+                  <Link className={salesTotal > 0 ? 'dash-stat good' : 'dash-stat'} to="/ventas"><small>{isOwner ? 'Ventas hoy' : 'Mis ventas hoy'}</small><strong>{money(salesTotal)}<span className="cur"> MXN</span></strong><span>{activeSales.length} venta{activeSales.length === 1 ? '' : 's'}</span></Link>
                   <Link className="dash-stat" to="/creditos"><small>A crédito</small><strong>{money(creditToday)}</strong><span>de hoy</span></Link>
                   <Link className="dash-stat" to="/creditos"><small>Por cobrar</small><strong>{creditsFailed ? '—' : money(creditsTotal)}</strong><span>{creditsFailed ? 'no se pudo cargar' : creditsCount > 0 ? (creditsCount === 1 ? '1 crédito pendiente' : `${creditsCount} créditos pendientes`) : 'sin pendientes'}</span></Link>
                   {isOwner && <Link className="dash-stat low" to={stockLink} state={{ lowOnly: true }}><small>Por reponer</small><strong>{lowFailed ? '—' : lowCount}</strong><span>{lowFailed ? 'no se pudo cargar' : `variante${lowCount === 1 ? '' : 's'} · stock bajo`}</span></Link>}
@@ -211,7 +221,7 @@ export default function Home() {
               <section className="dash-tabs-card">
                 <div className="dash-tabs">
                   <div className="dash-tabs-scroll" role="tablist" aria-label="Resumen del día">
-                    <button type="button" role="tab" aria-selected={tab === 'ventas'} className={tab === 'ventas' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('ventas')}>Ventas ({sales.length})</button>
+                    <button type="button" role="tab" aria-selected={tab === 'ventas'} className={tab === 'ventas' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('ventas')}>Ventas ({activeSales.length})</button>
                     {isOwner && <button type="button" role="tab" aria-selected={tab === 'reponer'} className={tab === 'reponer' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('reponer')}>Reponer ({lowCount})</button>}
                     <button type="button" role="tab" aria-selected={tab === 'creditos'} className={tab === 'creditos' ? 'dash-tab on' : 'dash-tab'} onClick={() => setTab('creditos')}>Créditos</button>
                   </div>
@@ -220,9 +230,9 @@ export default function Home() {
                   {tab === 'creditos' && <Link className="link dash-tabs-link" to="/creditos">Ver créditos →</Link>}
                 </div>
                 <div className="dash-lines">
-                  {tab === 'ventas' && (sales.length === 0
+                  {tab === 'ventas' && (activeSales.length === 0
                     ? <p className="dash-empty">Sin ventas hoy todavía.</p>
-                    : sales.slice(0, 3).map((r) => (
+                    : activeSales.slice(0, 3).map((r) => (
                       <Link key={r.id} className="dash-line" to="/ventas">
                         <span className="dash-line-main"><strong>Ticket #{r.ticket_no}</strong> <small className="muted">· {timeLabel(r.created_at)}</small>{r.credit_amount > 0 && <small className="warn"> · Crédito {money(r.credit_amount)}</small>}</span>
                         <strong className="dash-line-amt">{money(r.total)}</strong>

@@ -31,8 +31,17 @@ const readAmr = (token: string): string[] => {
   try {
     const part = token.split('.')[1] ?? ''
     const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
-    const payload = JSON.parse(atob(b64)) as { amr?: unknown }
-    return Array.isArray(payload.amr) ? payload.amr.filter((x): x is string => typeof x === 'string') : []
+    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as { amr?: unknown }
+    if (!Array.isArray(payload.amr)) return []
+    // Formato real de Supabase: [{ method: 'password', timestamp: ... }].
+    // Se acepta también el formato RFC 8176 de cadenas: ['password'].
+    return payload.amr.flatMap((x) => {
+      if (typeof x === 'string') return [x]
+      if (typeof x === 'object' && x !== null && typeof (x as { method?: unknown }).method === 'string') {
+        return [(x as { method: string }).method]
+      }
+      return []
+    })
   } catch {
     return []
   }

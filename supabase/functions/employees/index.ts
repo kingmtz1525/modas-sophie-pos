@@ -110,7 +110,10 @@ Deno.serve(async (req) => {
     if (!target) return json({ ok: false, message: "Operación no permitida" }, 403, cors);
     if (fullName.length < 1 || fullName.length > 120) return json({ ok: false, message: "Escribe el nombre del empleado" }, 400, cors);
     if (!/^[^@\s]+@[^@\s]+$/.test(email) || email.length > 254) return json({ ok: false, message: "Correo no válido" }, 400, cors);
-    const { error: uError } = await admin.auth.admin.updateUserById(target, { email, user_metadata: { full_name: fullName } });
+    // email_confirm: true para que el correo nuevo aplique de inmediato;
+    // sin él Supabase deja el cambio pendiente de confirmación y el
+    // empleado sigue entrando con el correo viejo.
+    const { error: uError } = await admin.auth.admin.updateUserById(target, { email, email_confirm: true, user_metadata: { full_name: fullName } });
     if (uError) return json({ ok: false, message: /already|registered|exists/i.test(uError.message ?? "") ? "Ese correo ya está registrado" : "No se pudo actualizar al empleado" }, 400, cors);
     const { error: pError } = await asUser.from("profiles").update({ full_name: fullName }).eq("id", target);
     if (pError) return json({ ok: false, message: "No se pudo actualizar el nombre" }, 400, cors);

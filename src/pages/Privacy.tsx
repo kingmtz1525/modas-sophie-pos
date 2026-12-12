@@ -27,7 +27,7 @@ export default function Privacy() {
         <p>Puedes pedir la corrección o la eliminación de tus datos personales al dueño del negocio.</p>
 
         <h2>Contacto</h2>
-        <p>Para cualquier duda sobre este aviso, escribe a <a href="mailto:cesarmtz.1525@gmail.com">cesarmtz.1525@gmail.com</a>.</p>
+        <p>Para cualquier duda sobre este aviso, escribe a <a href="mailto:cesar.1525.mtz@gmail.com">cesar.1525.mtz@gmail.com</a>.</p>
 
         <a className="btn btn-ghost" href="/">Volver al inicio de sesión</a>
       </div>

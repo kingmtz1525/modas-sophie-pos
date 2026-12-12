@@ -25,7 +25,7 @@ function GoogleIcon() {
 }
 
 export default function Login() {
-  const { signInPassword, signInPin, notice, recovering, recoverPassword, resetPassword } = useAuth()
+  const { signInPassword, signInPin, notice, recovering, recoverPassword, resetPassword, signOut } = useAuth()
   useLogos() // los logos se cargan en un bloque aparte (AUD-14)
   const [device, setDevice] = useState(getDevice())
   const [mode, setMode] = useState<'pin' | 'password'>(device ? 'pin' : 'password')
@@ -170,6 +170,7 @@ export default function Login() {
                 <input type="password" autoComplete="new-password" required value={newPw2} onChange={(e) => setNewPw2(e.target.value)} />
               </Field>
               <Button type="submit" busy={busy} disabled={!navigator.onLine}>Guardar contraseña</Button>
+              <button type="button" className="link" onClick={() => void signOut()}>Cancelar y volver a entrar</button>
             </form>
           ) : forgot ? (
             <form onSubmit={submitForgot} className="stack">

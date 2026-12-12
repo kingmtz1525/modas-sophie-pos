@@ -4,6 +4,7 @@ import { clearBranchData, clearUserData, readJson, userKey, writeJson } from '..
 import { clearDevice, getDevice, saveDevice } from '../lib/device'
 import { writeErrorContext } from '../lib/errorLog'
 import { setupNativeOAuthReturn } from '../lib/nativeOAuth'
+import { amrHasPassword } from '../lib/amr'
 import type { Assignment, Branch, Business, Profile } from '../types'
 
 type Status = 'loading' | 'signedOut' | 'ready'
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reset = useCallback((keepData: boolean) => {
     if (!keepData) clearUserData()
     loadedFor.current = null
+    setRecovering(false)
     setProfile(null); setBusinesses([]); setBranches([]); setAssignments([])
     setWorkspace({ businessId: null, branchId: null })
     setStatus('signedOut')
@@ -192,8 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const part = token.split('.')[1] ?? ''
       const b64 = part.replace(/-/g, '+').replace(/_/g, '/')
       const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)))
-      const amr: unknown = payload.amr
-      return Array.isArray(amr) && amr.includes('password')
+      return amrHasPassword(payload.amr)
     } catch { return false }
   }, [])
 

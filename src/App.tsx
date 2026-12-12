@@ -30,7 +30,11 @@ const Caja = lazy(() => import('./pages/Caja'))
 const Sales = lazy(() => import('./pages/Sales'))
 
 function Gate() {
-  const { status } = useAuth()
+  const { status, recovering } = useAuth()
+  // Sesión de recuperación (enlace del correo): aunque ya haya sesión y el
+  // acceso cargue, primero se muestra el formulario de nueva contraseña.
+  // Sin esto el enlace metía directo a la app y el formulario era inalcanzable.
+  if (recovering) return <Login />
   if (status === 'loading') return <div className="splash"><span className="spinner" /></div>
   if (status === 'signedOut') return <Login />
   return <Shell />
