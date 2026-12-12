@@ -139,56 +139,72 @@ CREATE FUNCTION private.cash_totals(p_session uuid) RETURNS jsonb
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  s public.cash_sessions%rowtype;
-  v_cnt integer; v_tot numeric; v_cred numeric;
-  v_cash_sales numeric; v_cash_col numeric; v_cash_exch numeric; v_cash_ref numeric;
-  v_inc numeric; v_exp numeric; v_wd numeric; v_expected numeric; v_by jsonb;
-begin
-  select * into s from public.cash_sessions where id = p_session;
-  if not found then return null; end if;
-  select count(*), coalesce(sum(total), 0), coalesce(sum(credit_amount), 0)
-    into v_cnt, v_tot, v_cred from public.sales where session_id = p_session and status = 'completed';
-  select coalesce(sum(sp.amount), 0) into v_cash_sales
-    from public.sale_payments sp join public.sales sa on sa.id = sp.sale_id
-    join public.payment_methods pm on pm.id = sp.payment_method_id
-    where sa.session_id = p_session and sa.status = 'completed' and pm.kind = 'cash';
-  select coalesce(sum(cp.amount), 0) into v_cash_col
-    from public.credit_payments cp join public.payment_methods pm on pm.id = cp.payment_method_id
-    where cp.session_id = p_session and pm.kind = 'cash';
-  select coalesce(sum(p.amount), 0) into v_cash_exch
-    from public.sale_exchange_payments p join public.sale_exchanges e on e.id = p.exchange_id
-    join public.payment_methods pm on pm.id = p.payment_method_id
-    where e.session_id = p_session and pm.kind = 'cash';
-  select coalesce(sum(r.refund_amount), 0) into v_cash_ref
-    from public.sale_returns r join public.payment_methods pm on pm.id = r.refund_method_id
-    where r.session_id = p_session and pm.kind = 'cash';
-  select coalesce(sum(amount) filter (where movement_type = 'income'), 0),
-         coalesce(sum(amount) filter (where movement_type = 'expense'), 0),
-         coalesce(sum(amount) filter (where movement_type = 'withdrawal'), 0)
-    into v_inc, v_exp, v_wd from public.cash_movements where session_id = p_session;
-  v_expected := s.opening_amount + v_cash_sales + v_cash_col + v_cash_exch + v_inc - v_exp - v_wd - v_cash_ref;
-  select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'kind', t.kind, 'amount', t.amt) order by t.name), '[]'::jsonb)
-    into v_by from (
-      select pm.name, pm.kind, sum(x.amount) as amt from (
-        select sp.payment_method_id, sp.amount from public.sale_payments sp
-          join public.sales sa on sa.id = sp.sale_id where sa.session_id = p_session and sa.status = 'completed'
-        union all select cp.payment_method_id, cp.amount from public.credit_payments cp where cp.session_id = p_session
-        union all select p.payment_method_id, p.amount from public.sale_exchange_payments p
-          join public.sale_exchanges e on e.id = p.exchange_id where e.session_id = p_session
-        union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
-          where r.session_id = p_session and r.refund_amount > 0
-      ) x join public.payment_methods pm on pm.id = x.payment_method_id
-      group by pm.name, pm.kind) t;
-  return jsonb_build_object(
-    'session_id', p_session, 'status', s.status, 'opening', s.opening_amount,
-    'sales_count', v_cnt, 'sales_total', v_tot, 'credit_given', v_cred,
-    'cash_sales', v_cash_sales, 'cash_collections', v_cash_col,
-    'cash_exchanges', v_cash_exch, 'cash_refunds', v_cash_ref,
-    'income', v_inc, 'expense', v_exp, 'withdrawal', v_wd,
-    'expected', v_expected, 'by_method', v_by);
-end;
-$$;
+            declare
+              s public.cash_sessions%rowtype;
+                v_cnt integer; v_tot numeric; v_cred numeric;
+                  v_cash_sales numeric; v_cash_col numeric; v_cash_exch numeric; v_cash_ref numeric;
+                    v_inc numeric; v_exp numeric; v_wd numeric; v_expected numeric; v_by jsonb;
+                    begin
+                      select * into s from public.cash_sessions where id = p_session;
+                        if not found then return null; end if;
+                          select count(*), coalesce(sum(total), 0), coalesce(sum(credit_amount), 0)
+                              into v_cnt, v_tot, v_cred from public.sales where session_id = p_session and status = 'completed';
+                                select coalesce(sum(sp.amount), 0) into v_cash_sales
+                                    from public.sale_payments sp join public.sales sa on sa.id = sp.sale_id
+                                        join public.payment_methods pm on pm.id = sp.payment_method_id
+                                            where sa.session_id = p_session and pm.kind = 'cash';
+                                              select coalesce(sum(coalesce(cp.charged_amount, cp.amount)), 0) into v_cash_col
+                                                  from public.credit_payments cp join public.payment_methods pm on pm.id = cp.payment_method_id
+                                                      where cp.session_id = p_session and pm.kind = 'cash';
+                                                        select coalesce(sum(p.amount), 0) into v_cash_exch
+                                                            from public.sale_exchange_payments p join public.sale_exchanges e on e.id = p.exchange_id
+                                                                join public.payment_methods pm on pm.id = p.payment_method_id
+                                                                    where e.session_id = p_session and pm.kind = 'cash';
+                                                                      select coalesce(sum(r.refund_amount), 0) into v_cash_ref
+                                                                          from public.sale_returns r join public.payment_methods pm on pm.id = r.refund_method_id
+                                                                              where r.session_id = p_session and pm.kind = 'cash';
+                                                                                select coalesce(sum(amount) filter (where movement_type = 'income'), 0),
+                                                                                         coalesce(sum(amount) filter (where movement_type = 'expense'), 0),
+                                                                                                  coalesce(sum(amount) filter (where movement_type = 'withdrawal'), 0)
+                                                                                                      into v_inc, v_exp, v_wd from public.cash_movements where session_id = p_session;
+                                                                                                        v_expected := s.opening_amount + v_cash_sales + v_cash_col + v_cash_exch + v_inc - v_exp - v_wd - v_cash_ref;
+                                                                                                          select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'kind', t.kind, 'amount', t.amt) order by t.name), '[]'::jsonb)
+                                                                                                              into v_by from (
+                                                                                                                    select pm.name, pm.kind, sum(x.amount) as amt from (
+                                                                                                                            select sp.payment_method_id, sp.amount from public.sale_payments sp
+                                                                                                                                      join public.sales sa on sa.id = sp.sale_id where sa.session_id = p_session
+                                                                                                                                              union all select cp.payment_method_id, coalesce(cp.charged_amount, cp.amount) from public.credit_payments cp where cp.session_id = p_session
+                                                                                                                                                      union all select p.payment_method_id, p.amount from public.sale_exchange_payments p
+                                                                                                                                                                join public.sale_exchanges e on e.id = p.exchange_id where e.session_id = p_session
+                                                                                                                                                                        union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
+                                                                                                                                                                                  where r.session_id = p_session and r.refund_amount > 0
+                                                                                                                                                                                        ) x join public.payment_methods pm on pm.id = x.payment_method_id
+                                                                                                                                                                                              group by pm.name, pm.kind) t;
+                                                                                                                                                                                                return jsonb_build_object(
+                                                                                                                                                                                                    'session_id', p_session, 'status', s.status, 'opening', s.opening_amount,
+                                                                                                                                                                                                        'sales_count', v_cnt, 'sales_total', v_tot, 'credit_given', v_cred,
+                                                                                                                                                                                                            'cash_sales', v_cash_sales, 'cash_collections', v_cash_col,
+                                                                                                                                                                                                                'cash_exchanges', v_cash_exch, 'cash_refunds', v_cash_ref,
+                                                                                                                                                                                                                    'income', v_inc, 'expense', v_exp, 'withdrawal', v_wd,
+                                                                                                                                                                                                                        'expected', v_expected, 'by_method', v_by);
+                                                                                                                                                                                                                        end;
+                                                                                                                                                                                                                        $$;
+
+
+--
+-- Name: gross_up_surcharge(numeric, numeric, numeric, boolean); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.gross_up_surcharge(p_base numeric, p_fee_percent numeric, p_fee_fixed numeric, p_fee_iva boolean) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+                                               select case
+                                                   when p_fee_percent is null then 0::numeric
+                                                       when 1 - (p_fee_percent / 100) * (case when p_fee_iva is false then 1 else 1.16 end) <= 0 then 0::numeric
+                                                           else round(private.method_fee(p_base, p_fee_percent, p_fee_fixed, p_fee_iva)
+                                                                          / (1 - (p_fee_percent / 100) * (case when p_fee_iva is false then 1 else 1.16 end)), 2) end;
+                                                                          $$;
 
 
 --
@@ -253,10 +269,12 @@ CREATE FUNCTION private.has_password_session() RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path TO ''
     AS $$
-  select exists (
-    select 1 from jsonb_array_elements(coalesce((select auth.jwt()) -> 'amr', '[]'::jsonb)) a
-    where a ->> 'method' = 'password');
-$$;
+                                                                       select exists (
+                                                                           select 1
+                                                                                 from jsonb_array_elements(coalesce((select auth.jwt()) -> 'amr', '[]'::jsonb)) a
+                                                                                      where a = '"password"'::jsonb
+                                                                                              or a ->> 'method' = 'password');
+                                                                                              $$;
 
 
 --
@@ -292,92 +310,17 @@ $$;
 
 
 --
--- Name: process_return(uuid, jsonb, text, text, uuid); Type: FUNCTION; Schema: private; Owner: -
+-- Name: method_fee(numeric, numeric, numeric, boolean); Type: FUNCTION; Schema: private; Owner: -
 --
 
-CREATE FUNCTION private.process_return(p_sale_id uuid, p_items jsonb, p_kind text DEFAULT 'return'::text, p_reason text DEFAULT NULL::text, p_actor uuid DEFAULT NULL::uuid) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'private', 'public'
+CREATE FUNCTION private.method_fee(p_amount numeric, p_fee_percent numeric, p_fee_fixed numeric, p_fee_iva boolean) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
     AS $$
-            declare
-              v_sale record;
-                v_item jsonb;
-                  v_variant_id uuid;
-                    v_qty numeric;
-                      v_price numeric;
-                        v_cost numeric;
-                          v_item_total numeric := 0;
-                            v_return_id uuid;
-                              v_total_items int;
-                                v_variant record;
-                                  v_cancelled boolean := false;
-                                    v_err text;
-                                    begin
-                                      select * into v_sale from public.sales where id = p_sale_id for update;
-                                        if not found then
-                                            raise exception 'sale_not_found';
-                                              end if;
-                                                if p_kind = 'cancel' then
-                                                    v_cancelled := true;
-                                                      elsif p_kind not in ('return', 'cancel') then
-                                                          raise exception 'invalid_kind';
-                                                            end if;
-                                                              if v_sale.status in ('cancelled', 'void') then
-                                                                  raise exception 'sale_already_cancelled';
-                                                                    end if;
-                                                                      if not exists (select 1 from public.sale_items si where si.sale_id = p_sale_id) then
-                                                                          raise exception 'sale_without_items';
-                                                                            end if;
-                                                                              if v_sale.status <> 'completed' then
-                                                                                  raise exception 'sale_not_completed';
-                                                                                    end if;
-                                                                                      v_total_items := jsonb_array_length(p_items);
-                                                                                        if v_total_items is null or v_total_items = 0 then
-                                                                                            raise exception 'items_empty';
-                                                                                              end if;
-                                                                                                for v_item in select * from jsonb_array_elements(p_items)
-                                                                                                  loop
-                                                                                                      v_variant_id := (v_item ->> 'variant_id')::uuid;
-                                                                                                          v_qty := (v_item ->> 'quantity')::numeric;
-                                                                                                              select coalesce(sum(quantity), 0) into v_price from public.sale_items si where si.sale_id = p_sale_id and si.variant_id = v_variant_id;
-                                                                                                                  select coalesce(sum(quantity), 0) into v_cost from public.sale_returns sr join public.sale_return_items sri on sri.return_id = sr.id where sr.sale_id = p_sale_id and sri.variant_id = v_variant_id;
-                                                                                                                      if v_price - v_cost < v_qty then
-                                                                                                                            raise exception 'quantity_exceeds_sold';
-                                                                                                                                end if;
-                                                                                                                                  end loop;
-                                                                                                                                    insert into public.sale_returns (sale_id, kind, reason, actor_id) values (p_sale_id, p_kind, p_reason, p_actor) returning id into v_return_id;
-                                                                                                                                      for v_item in select * from jsonb_array_elements(p_items)
-                                                                                                                                        loop
-                                                                                                                                            v_variant_id := (v_item ->> 'variant_id')::uuid;
-                                                                                                                                                v_qty := (v_item ->> 'quantity')::numeric;
-                                                                                                                                                    select si.price, si.cost_price into v_price, v_cost from public.sale_items si where si.sale_id = p_sale_id and si.variant_id = v_variant_id limit 1;
-                                                                                                                                                        if v_price is null then
-                                                                                                                                                              raise exception 'variant_not_in_sale';
-                                                                                                                                                                  end if;
-                                                                                                                                                                      v_item_total := v_price * v_qty;
-                                                                                                                                                                          insert into public.sale_return_items (return_id, variant_id, quantity, price, cost_price) values (v_return_id, v_variant_id, v_qty, v_price, v_cost);
-                                                                                                                                                                              select * into v_variant from public.variants where id = v_variant_id for update;
-                                                                                                                                                                                  if found then
-                                                                                                                                                                                        update public.variants set stock = stock + v_qty where id = v_variant_id;
-                                                                                                                                                                                            end if;
-                                                                                                                                                                                                if v_cancelled then
-                                                                                                                                                                                                      update public.sales set total = 0, subtotal = 0, status = 'cancelled' where id = p_sale_id;
-                                                                                                                                                                                                          end if;
-                                                                                                                                                                                                            end loop;
-                                                                                                                                                                                                              if v_cancelled then
-                                                                                                                                                                                                                  update public.sales set total = 0, subtotal = 0, status = 'cancelled' where id = p_sale_id;
-                                                                                                                                                                                                                    end if;
-                                                                                                                                                                                                                      update public.sales set total = greatest(total - (select coalesce(sum(quantity * price), 0) from public.sale_return_items sri where sri.return_id = v_return_id), 0), subtotal = greatest(subtotal - (select coalesce(sum(quantity * price), 0) from public.sale_return_items sri where sri.return_id = v_return_id), 0) where id = p_sale_id;
-                                                                                                                                                                                                                        if v_cancelled then
-                                                                                                                                                                                                                            update public.sales set status = 'cancelled', total = 0, subtotal = 0 where id = p_sale_id;
-                                                                                                                                                                                                                              end if;
-                                                                                                                                                                                                                                return v_return_id;
-                                                                                                                                                                                                                                exception
-                                                                                                                                                                                                                                  when others then
-                                                                                                                                                                                                                                      get stacked diagnostics v_err = message_text;
-                                                                                                                                                                                                                                          raise exception 'process_return failed: %', v_err;
-                                                                                                                                                                                                                                          end;
-                                                                                                                                                                                                                                          $$;
+              select case when p_fee_percent is null then 0::numeric
+                  else round((p_amount * p_fee_percent / 100 + coalesce(p_fee_fixed, 0))
+                                 * (case when p_fee_iva is false then 1 else 1.16 end), 2) end;
+                                 $$;
 
 
 --
@@ -388,105 +331,102 @@ CREATE FUNCTION private.process_return(p_sale uuid, p_lines jsonb, p_kind text, 
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  v_uid uuid := (select auth.uid());
-  sl public.sales%rowtype; cr public.credits%rowtype; ss public.cash_sessions%rowtype; si public.sale_items%rowtype;
-  v_id uuid; v_f numeric; v_sumlt numeric; v_items jsonb := '[]'::jsonb; v_calc jsonb := '[]'::jsonb; v_it jsonb; r record;
-  v_qty integer; v_left integer; v_done numeric; v_item_total numeric; v_rem_val numeric; v_amt numeric;
-  v_total numeric := 0; v_red numeric := 0; v_refund numeric := 0; v_cap numeric; v_has_credit boolean;
-begin
-  if p_key is not null then
-    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
-    select id into v_id from public.sale_returns where created_by = v_uid and idempotency_key = p_key;
-    if found then return v_id; end if;
-  end if;
-  select * into sl from public.sales where id = p_sale for update;
-  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-  if p_reason is null or length(trim(p_reason)) < 3 or length(p_reason) > 300 then
-    raise exception 'Indica el motivo (mínimo 3 caracteres)';
-  end if;
-  select sum(line_total) into v_sumlt from public.sale_items where sale_id = p_sale;
-  v_f := sl.total / v_sumlt;
-
-  if p_lines is null then
-    for r in select i.id from public.sale_items i where i.sale_id = p_sale order by i.id loop
-      select qty_left into v_left from private.item_state(r.id);
-      if v_left > 0 then v_items := v_items || jsonb_build_object('item', r.id, 'qty', v_left); end if;
-    end loop;
-  else
-    if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
-      raise exception 'Artículos no válidos';
-    end if;
-    for v_it in select * from jsonb_array_elements(p_lines) loop
-      v_items := v_items || jsonb_build_object('item', (v_it->>'sale_item_id')::uuid, 'qty', (v_it->>'quantity')::integer);
-    end loop;
-  end if;
-  if jsonb_array_length(v_items) = 0 then raise exception 'No hay artículos por devolver'; end if;
-  if (select count(distinct e->>'item') from jsonb_array_elements(v_items) e) <> jsonb_array_length(v_items) then
-    raise exception 'Artículo repetido en la devolución';
-  end if;
-
-  for v_it in select * from jsonb_array_elements(v_items) loop
-    select * into si from public.sale_items i where i.id = (v_it->>'item')::uuid and i.sale_id = p_sale;
-    if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-    v_qty := (v_it->>'qty')::integer;
-    select qty_left, value_done into v_left, v_done from private.item_state(si.id);
-    if v_qty is null or v_qty < 1 or v_qty > v_left then raise exception 'Cantidad a devolver no válida'; end if;
-    v_item_total := round(si.line_total * v_f, 2);
-    v_rem_val := greatest(v_item_total - v_done, 0);
-    if v_qty = v_left then v_amt := v_rem_val;
-    else v_amt := least(round(v_qty * si.line_total * v_f / si.quantity, 2), v_rem_val); end if;
-    v_total := v_total + v_amt;
-    v_calc := v_calc || jsonb_build_object('item', si.id, 'qty', v_qty, 'amount', v_amt, 'variant', si.variant_id);
-  end loop;
-
-  select * into cr from public.credits where sale_id = p_sale for update;
-  v_has_credit := found;
-  if v_has_credit then v_red := least(v_total, cr.balance); end if;
-  v_refund := v_total - v_red;
-
-  if v_refund > 0 then
-    if p_method is null or not exists (select 1 from public.payment_methods m
-         where m.id = p_method and m.business_id = sl.business_id and m.is_active) then
-      raise exception 'Indica un método de reembolso válido';
-    end if;
-    select * into ss from public.cash_sessions where id = p_session for update;
-    if not found or ss.branch_id <> sl.branch_id or ss.status <> 'open' then
-      raise exception 'Se necesita una caja abierta de la sucursal para el reembolso';
-    end if;
-    v_cap := sl.paid_amount
-           + coalesce((select sum(cp.amount) from public.credit_payments cp where cp.sale_id = p_sale), 0)
-           - coalesce((select sum(rr.refund_amount) from public.sale_returns rr where rr.sale_id = p_sale), 0);
-    if v_refund > v_cap then raise exception 'El reembolso excede lo cobrado'; end if;
-  end if;
-
-  insert into public.sale_returns (business_id, branch_id, sale_id, kind, reason, total_value, credit_reduction,
-                                   refund_amount, refund_method_id, session_id, idempotency_key, created_by)
-    values (sl.business_id, sl.branch_id, sl.id, p_kind, trim(p_reason), v_total, v_red, v_refund,
-            case when v_refund > 0 then p_method end, case when v_refund > 0 then p_session end, p_key, v_uid)
-    returning id into v_id;
-
-  for v_it in select * from jsonb_array_elements(v_calc) loop
-    insert into public.sale_return_items (return_id, sale_item_id, business_id, branch_id, quantity, amount)
-      values (v_id, (v_it->>'item')::uuid, sl.business_id, sl.branch_id, (v_it->>'qty')::integer, (v_it->>'amount')::numeric);
-    if nullif(v_it->>'variant', '') is not null then
-      perform private.apply_stock_movement(sl.branch_id, (v_it->>'variant')::uuid, (v_it->>'qty')::integer,
-        case when p_kind = 'cancel' then 'sale_cancel_in' else 'sale_return_in' end,
-        left('Devolución venta #' || sl.ticket_no || ': ' || trim(p_reason), 300), null, v_uid, null);
-    end if;
-  end loop;
-
-  if v_has_credit and v_red > 0 then
-    update public.credits set balance = balance - v_red,
-      status = case when balance - v_red = 0 then 'paid' else 'open' end where id = cr.id;
-  end if;
-
-  perform private.audit(p_kind, 'sale_returns', v_id, sl.business_id, sl.branch_id,
-    jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'total_value', v_total,
-                       'credit_reduction', v_red, 'refund', v_refund, 'reason', trim(p_reason)));
-  return v_id;
-end;
-$$;
+            declare
+              v_uid uuid := (select auth.uid());
+                sl public.sales%rowtype; cr public.credits%rowtype; ss public.cash_sessions%rowtype; si public.sale_items%rowtype;
+                  v_id uuid; v_f numeric; v_sumlt numeric; v_items jsonb := '[]'::jsonb; v_calc jsonb := '[]'::jsonb; v_it jsonb; r record;
+                    v_qty integer; v_left integer; v_done numeric; v_item_total numeric; v_rem_val numeric; v_amt numeric;
+                      v_total numeric := 0; v_red numeric := 0; v_refund numeric := 0; v_cap numeric; v_has_credit boolean;
+                      begin
+                        if p_key is not null then
+                            perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+                                select id into v_id from public.sale_returns where created_by = v_uid and idempotency_key = p_key;
+                                    if found then return v_id; end if;
+                                      end if;
+                                        select * into sl from public.sales where id = p_sale for update;
+                                          if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                            if sl.status = 'cancelled' then raise exception 'La venta ya está cancelada'; end if;
+                                              if p_reason is null or length(trim(p_reason)) < 3 or length(p_reason) > 300 then
+                                                  raise exception 'Indica el motivo (mínimo 3 caracteres)';
+                                                    end if;
+                                                      select sum(line_total) into v_sumlt from public.sale_items where sale_id = p_sale;
+                                                        v_f := sl.total / nullif(v_sumlt, 0);
+                                                          if v_f is null then raise exception 'Venta sin artículos'; end if;
+                                                            if p_lines is null then
+                                                                for r in select i.id from public.sale_items i where i.sale_id = p_sale order by i.id loop
+                                                                      select qty_left into v_left from private.item_state(r.id);
+                                                                            if v_left > 0 then v_items := v_items || jsonb_build_object('item', r.id, 'qty', v_left); end if;
+                                                                                end loop;
+                                                                                  else
+                                                                                      if jsonb_typeof(p_lines) <> 'array' or jsonb_array_length(p_lines) not between 1 and 100 then
+                                                                                            raise exception 'Artículos no válidos';
+                                                                                                end if;
+                                                                                                    for v_it in select * from jsonb_array_elements(p_lines) loop
+                                                                                                          v_items := v_items || jsonb_build_object('item', (v_it->>'sale_item_id')::uuid, 'qty', (v_it->>'quantity')::integer);
+                                                                                                              end loop;
+                                                                                                                end if;
+                                                                                                                  if jsonb_array_length(v_items) = 0 then raise exception 'No hay artículos por devolver'; end if;
+                                                                                                                    if (select count(distinct e->>'item') from jsonb_array_elements(v_items) e) <> jsonb_array_length(v_items) then
+                                                                                                                        raise exception 'Artículo repetido en la devolución';
+                                                                                                                          end if;
+                                                                                                                            for v_it in select * from jsonb_array_elements(v_items) loop
+                                                                                                                                select * into si from public.sale_items i where i.id = (v_it->>'item')::uuid and i.sale_id = p_sale;
+                                                                                                                                    if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                                                                                                                        v_qty := (v_it->>'qty')::integer;
+                                                                                                                                            select qty_left, value_done into v_left, v_done from private.item_state(si.id);
+                                                                                                                                                if v_qty is null or v_qty < 1 or v_qty > v_left then raise exception 'Cantidad a devolver no válida'; end if;
+                                                                                                                                                    v_item_total := round(si.line_total * v_f, 2);
+                                                                                                                                                        v_rem_val := greatest(v_item_total - v_done, 0);
+                                                                                                                                                            if v_qty = v_left then v_amt := v_rem_val;
+                                                                                                                                                                else v_amt := least(round(v_qty * si.line_total * v_f / si.quantity, 2), v_rem_val); end if;
+                                                                                                                                                                    v_total := v_total + v_amt;
+                                                                                                                                                                        v_calc := v_calc || jsonb_build_object('item', si.id, 'qty', v_qty, 'amount', v_amt, 'variant', si.variant_id);
+                                                                                                                                                                          end loop;
+                                                                                                                                                                            select * into cr from public.credits where sale_id = p_sale for update;
+                                                                                                                                                                              v_has_credit := found;
+                                                                                                                                                                                if v_has_credit then v_red := least(v_total, cr.balance); end if;
+                                                                                                                                                                                  v_refund := v_total - v_red;
+                                                                                                                                                                                    if v_refund > 0 then
+                                                                                                                                                                                        if p_method is null or not exists (select 1 from public.payment_methods m
+                                                                                                                                                                                                 where m.id = p_method and m.business_id = sl.business_id and m.is_active) then
+                                                                                                                                                                                                       raise exception 'Indica un método de reembolso válido';
+                                                                                                                                                                                                           end if;
+                                                                                                                                                                                                               select * into ss from public.cash_sessions where id = p_session for update;
+                                                                                                                                                                                                                   if not found or ss.branch_id <> sl.branch_id or ss.status <> 'open' then
+                                                                                                                                                                                                                         raise exception 'Se necesita una caja abierta de la sucursal para el reembolso';
+                                                                                                                                                                                                                             end if;
+                                                                                                                                                                                                                                 v_cap := sl.paid_amount
+                                                                                                                                                                                                                                            + coalesce((select sum(cp.amount) from public.credit_payments cp where cp.sale_id = p_sale), 0)
+                                                                                                                                                                                                                                                       - coalesce((select sum(rr.refund_amount) from public.sale_returns rr where rr.sale_id = p_sale), 0);
+                                                                                                                                                                                                                                                           if v_refund > v_cap then raise exception 'El reembolso excede lo cobrado'; end if;
+                                                                                                                                                                                                                                                             end if;
+                                                                                                                                                                                                                                                               insert into public.sale_returns (business_id, branch_id, sale_id, kind, reason, total_value, credit_reduction,
+                                                                                                                                                                                                                                                                                                  refund_amount, refund_method_id, session_id, idempotency_key, created_by)
+                                                                                                                                                                                                                                                                                                      values (sl.business_id, sl.branch_id, sl.id, p_kind, trim(p_reason), v_total, v_red, v_refund,
+                                                                                                                                                                                                                                                                                                                  case when v_refund > 0 then p_method end, case when v_refund > 0 then p_session end, p_key, v_uid)
+                                                                                                                                                                                                                                                                                                                      returning id into v_id;
+                                                                                                                                                                                                                                                                                                                        for v_it in select * from jsonb_array_elements(v_calc) loop
+                                                                                                                                                                                                                                                                                                                            insert into public.sale_return_items (return_id, sale_item_id, business_id, branch_id, quantity, amount)
+                                                                                                                                                                                                                                                                                                                                  values (v_id, (v_it->>'item')::uuid, sl.business_id, sl.branch_id, (v_it->>'qty')::integer, (v_it->>'amount')::numeric);
+                                                                                                                                                                                                                                                                                                                                      if nullif(v_it->>'variant', '') is not null then
+                                                                                                                                                                                                                                                                                                                                            perform private.apply_stock_movement(sl.branch_id, (v_it->>'variant')::uuid, (v_it->>'qty')::integer,
+                                                                                                                                                                                                                                                                                                                                                    case when p_kind = 'cancel' then 'sale_cancel_in' else 'sale_return_in' end,
+                                                                                                                                                                                                                                                                                                                                                            left('Devolución venta #' || sl.ticket_no || ': ' || trim(p_reason), 300), null, v_uid, null);
+                                                                                                                                                                                                                                                                                                                                                                end if;
+                                                                                                                                                                                                                                                                                                                                                                  end loop;
+                                                                                                                                                                                                                                                                                                                                                                    if v_has_credit and v_red > 0 then
+                                                                                                                                                                                                                                                                                                                                                                        update public.credits set balance = balance - v_red,
+                                                                                                                                                                                                                                                                                                                                                                              status = case when balance - v_red = 0 then 'paid' else 'open' end where id = cr.id;
+                                                                                                                                                                                                                                                                                                                                                                                end if;
+                                                                                                                                                                                                                                                                                                                                                                                  perform private.audit(p_kind, 'sale_returns', v_id, sl.business_id, sl.branch_id,
+                                                                                                                                                                                                                                                                                                                                                                                      jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'total_value', v_total,
+                                                                                                                                                                                                                                                                                                                                                                                                             'credit_reduction', v_red, 'refund', v_refund, 'reason', trim(p_reason)));
+                                                                                                                                                                                                                                                                                                                                                                                                               if p_kind = 'cancel' then
+                                                                                                                                                                                                                                                                                                                                                                                                                   update public.sales set status = 'cancelled' where id = sl.id;
+                                                                                                                                                                                                                                                                                                                                                                                                                     end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                       return v_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                       end;
+                                                                                                                                                                                                                                                                                                                                                                                                                       $$;
 
 
 --
@@ -822,29 +762,34 @@ CREATE FUNCTION public.close_cash_session(p_session uuid, p_counted numeric) RET
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare v_uid uuid := (select auth.uid()); s public.cash_sessions%rowtype; t jsonb; v_expected numeric;
-begin
-  if p_counted is null or p_counted < 0 or p_counted > 1000000000 then raise exception 'Importe contado no válido'; end if;
-  select * into s from public.cash_sessions where id = p_session for update;
-  if not found or v_uid is null or s.status <> 'open' or not private.has_branch_access(s.branch_id)
-     or (s.cashier_id <> v_uid and not private.is_owner()) then
-    raise exception 'Operación no permitida' using errcode = '42501';
-  end if;
-  t := private.cash_totals(p_session);
-  v_expected := (t->>'expected')::numeric;
-  update public.cash_sessions
-    set status = 'closed', closed_at = now(), closed_by = v_uid,
-        expected_amount = v_expected, counted_amount = round(p_counted, 2),
-        difference = round(p_counted, 2) - v_expected
-    where id = p_session;
-  if not private.is_owner() then
-    t := t - 'expected';
-    return t || jsonb_build_object('status', 'closed', 'counted', round(p_counted, 2), 'difference', null);
-  end if;
-  return t || jsonb_build_object('status', 'closed', 'counted', round(p_counted, 2),
-                                 'difference', round(p_counted, 2) - v_expected);
-end;
-$$;
+            declare v_uid uuid := (select auth.uid()); s public.cash_sessions%rowtype; t jsonb; v_expected numeric;
+            begin
+              if p_counted is null or p_counted < 0 or p_counted > 1000000000 then raise exception 'Importe contado no válido'; end if;
+                select * into s from public.cash_sessions where id = p_session for update;
+                  if not found or v_uid is null or s.status <> 'open' or not private.has_branch_access(s.branch_id)
+                       or (s.cashier_id <> v_uid and not private.is_owner()) then
+                           raise exception 'Operación no permitida' using errcode = '42501';
+                             end if;
+                               t := private.cash_totals(p_session);
+                                 v_expected := (t->>'expected')::numeric;
+                                   update public.cash_sessions
+                                       set status = 'closed', closed_at = now(), closed_by = v_uid,
+                                               expected_amount = v_expected, counted_amount = round(p_counted, 2),
+                                                       difference = round(p_counted, 2) - v_expected
+                                                           where id = p_session;
+                                                             perform private.audit('close_cash_session', 'cash_sessions', p_session, s.business_id, s.branch_id,
+                                                                 jsonb_build_object('cashier_id', s.cashier_id, 'closed_by', v_uid,
+                                                                                        'closed_by_owner', s.cashier_id <> v_uid,
+                                                                                                               'expected', v_expected, 'counted', round(p_counted, 2),
+                                                                                                                                      'difference', round(p_counted, 2) - v_expected));
+                                                                                                                                        if not private.is_owner() then
+                                                                                                                                            t := t - 'expected';
+                                                                                                                                                return t || jsonb_build_object('status', 'closed', 'counted', round(p_counted, 2), 'difference', null);
+                                                                                                                                                  end if;
+                                                                                                                                                    return t || jsonb_build_object('status', 'closed', 'counted', round(p_counted, 2),
+                                                                                                                                                                                     'difference', round(p_counted, 2) - v_expected);
+                                                                                                                                                                                     end;
+                                                                                                                                                                                     $$;
 
 
 SET default_tablespace = '';
@@ -892,88 +837,170 @@ CREATE FUNCTION public.confirm_quiniela_payment(participant_id uuid) RETURNS pub
 
 
 --
--- Name: create_exchange(uuid, uuid, integer, uuid, uuid, jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: create_exchange(uuid, uuid, integer, uuid, uuid, jsonb, uuid, numeric, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.create_exchange(p_branch uuid, p_session uuid, p_ticket integer, p_original_variant uuid, p_new_variant uuid, p_payments jsonb DEFAULT '[]'::jsonb, p_key uuid DEFAULT NULL::uuid) RETURNS jsonb
+CREATE FUNCTION public.create_exchange(p_branch uuid, p_session uuid, p_ticket integer, p_original_variant uuid, p_new_variant uuid, p_payments jsonb DEFAULT '[]'::jsonb, p_key uuid DEFAULT NULL::uuid, p_surcharge numeric DEFAULT 0, p_owner_override boolean DEFAULT false) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $_$
-                                    declare
-                                      v_uid uuid := (select auth.uid()); v_biz uuid; v_allow boolean;
-                                        ss public.cash_sessions%rowtype; sl public.sales%rowtype; si public.sale_items%rowtype; ex public.sale_exchanges%rowtype;
-                                          v_f numeric; v_sumit numeric; v_left integer; v_orig numeric; v_new numeric; v_diff numeric;
-                                            v_ocost numeric := 0; v_ncost numeric := 0; v_okn boolean := true; v_nkn boolean := true;
-                                              v_pay jsonb; v_amt numeric; v_paid numeric := 0; v_msg text; v_status text; v_id uuid; v_found boolean := false;
-                                              begin
-                                                if v_uid is null or not private.has_branch_access(p_branch) then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                  select b.business_id, bz.allow_exchanges into v_biz, v_allow from public.branches b join public.businesses bz on bz.id = b.business_id where b.id = p_branch and b.is_active;
-                                                    if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                      if not v_allow then raise exception 'Los cambios de prendas no están habilitados para este negocio'; end if;
-                                                        if p_key is not null then
-                                                            perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
-                                                                select * into ex from public.sale_exchanges where cashier_id = v_uid and idempotency_key = p_key;
-                                                                    if found then return jsonb_build_object('exchange_id', ex.id, 'status', ex.status, 'difference', ex.difference, 'amount_due', ex.amount_due, 'message', ex.message); end if;
-                                                                      end if;
-                                                                        select * into ss from public.cash_sessions where id = p_session for update;
-                                                                          if not found or ss.branch_id <> p_branch or ss.cashier_id <> v_uid or ss.status <> 'open' then raise exception 'Caja no disponible'; end if;
-                                                                            if p_new_variant is null or p_original_variant is null or p_new_variant = p_original_variant then raise exception 'Elige una prenda distinta a la original'; end if;
-                                                                              select * into sl from public.sales where branch_id = p_branch and ticket_no = p_ticket for update;
-                                                                                if not found then raise exception 'No se encontró la venta indicada'; end if;
-                                                                                  if sl.status = 'cancelled' then raise exception 'La venta está cancelada'; end if;
-                                                                                    for si in select * from public.sale_items i where i.sale_id = sl.id and i.variant_id = p_original_variant order by i.id loop
-                                                                                        select qty_left into v_left from private.left_state(si.id);
-                                                                                            if v_left > 0 then v_found := true; exit; end if;
-                                                                                              end loop;
-                                                                                                if not v_found then raise exception 'La prenda no tiene unidades disponibles para cambio en esa venta'; end if;
-                                                                                                  select sum(line_total) into v_sumit from public.sale_items where sale_id = sl.id;
-                                                                                                    v_f := sl.total / nullif(v_sumit, 0);
-                                                                                                      if v_f is null then raise exception 'Venta sin artículos'; end if;
-                                                                                                        v_orig := round(si.line_total * v_f / si.quantity, 2);
-                                                                                                          select v.sale_price into v_new from public.product_variants v join public.products p on p.id = v.product_id where v.id = p_new_variant and v.business_id = v_biz and v.is_active and p.is_active;
-                                                                                                            if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                              v_diff := v_new - v_orig;
-                                                                                                                select c.unit_cost, c.cost_known into v_ocost, v_okn from public.sale_item_costs c where c.sale_item_id = si.id;
-                                                                                                                  select c.cost_price into v_ncost from public.variant_costs c where c.variant_id = p_new_variant and c.business_id = v_biz;
-                                                                                                                    if not found then v_ncost := 0; v_nkn := false; end if;
-                                                                                                                      if p_payments is null then p_payments := '[]'::jsonb; end if;
-                                                                                                                        if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
-                                                                                                                          if v_diff > 0 then
-                                                                                                                              v_status := 'more';
-                                                                                                                                  for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                        v_amt := (v_pay->>'amount')::numeric;
-                                                                                                                                              if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
-                                                                                                                                                    if not exists (select 1 from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then raise exception 'Método de pago no válido'; end if;
-                                                                                                                                                          v_paid := v_paid + round(v_amt, 2);
-                                                                                                                                                              end loop;
-                                                                                                                                                                  if v_paid < v_diff then raise exception 'La nueva prenda tiene un costo mayor. El cliente debe pagar $% de diferencia.', to_char(v_diff, 'FM999999990.00') using detail = 'amount_due:' || to_char(v_diff, 'FM999999990.00'); end if;
-                                                                                                                                                                      if v_paid > v_diff then raise exception 'El pago excede la diferencia de $%', to_char(v_diff, 'FM999999990.00'); end if;
-                                                                                                                                                                          v_msg := 'Cambio realizado correctamente. Se cobró la diferencia de $' || to_char(v_diff, 'FM999999990.00') || '.';
-                                                                                                                                                                            elsif v_diff = 0 then
-                                                                                                                                                                                v_status := 'same';
-                                                                                                                                                                                    v_msg := 'Cambio realizado correctamente. No hay diferencia por pagar.';
-                                                                                                                                                                                      else
-                                                                                                                                                                                          v_status := 'less';
-                                                                                                                                                                                              v_msg := 'Cambio realizado correctamente. No se devuelve dinero por la diferencia de precio.';
-                                                                                                                                                                                                end if;
-                                                                                                                                                                                                  insert into public.sale_exchanges (business_id, branch_id, sale_id, sale_item_id, original_variant_id, new_variant_id, session_id, cashier_id, original_value, new_value, difference, amount_due, status, message, idempotency_key) values (v_biz, p_branch, sl.id, si.id, p_original_variant, p_new_variant, p_session, v_uid, v_orig, v_new, v_diff, greatest(v_diff, 0), v_status, v_msg, p_key) returning id into v_id;
-                                                                                                                                                                                                    insert into public.exchange_costs (exchange_id, business_id, original_unit_cost, new_unit_cost, cost_known) values (v_id, v_biz, v_ocost, v_ncost, v_okn and v_nkn);
-                                                                                                                                                                                                      if v_status = 'more' then
-                                                                                                                                                                                                          for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                                                                                                insert into public.sale_exchange_payments (exchange_id, business_id, branch_id, payment_method_id, amount) values (v_id, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
-                                                                                                                                                                                                                    end loop;
-                                                                                                                                                                                                                      end if;
-                                                                                                                                                                                                                        if p_new_variant < p_original_variant then
-                                                                                                                                                                                                                            perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
-                                                                                                                                                                                                                                perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
-                                                                                                                                                                                                                                  else
-                                                                                                                                                                                                                                      perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
-                                                                                                                                                                                                                                          perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
-                                                                                                                                                                                                                                            end if;
-                                                                                                                                                                                                                                              perform private.audit('exchange', 'sale_exchanges', v_id, v_biz, p_branch, jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'original_variant', p_original_variant, 'new_variant', p_new_variant, 'difference', v_diff, 'status', v_status));
-                                                                                                                                                                                                                                                return jsonb_build_object('exchange_id', v_id, 'status', v_status, 'difference', v_diff, 'amount_due', greatest(v_diff, 0), 'message', v_msg);
-                                                                                                                                                                                                                                                end;
-                                                                                                                                                                                                                                                $_$;
+            declare
+              v_uid uuid := (select auth.uid()); v_biz uuid; v_allow boolean;
+                ss public.cash_sessions%rowtype; sl public.sales%rowtype; si public.sale_items%rowtype; ex public.sale_exchanges%rowtype;
+                  v_f numeric; v_sumlt numeric; v_left integer := 0; v_orig numeric; v_new numeric; v_diff numeric;
+                    v_ocost numeric := 0; v_ncost numeric := 0; v_okn boolean := true; v_nkn boolean := true;
+                      v_pay jsonb; v_amt numeric; v_paid numeric := 0; v_msg text; v_status text; v_id uuid; v_found boolean := false;
+                        v_surcharge numeric := round(coalesce(p_surcharge, 0), 2);
+                          v_fee numeric := 0; v_fee_pct numeric; v_fee_fix numeric; v_fee_iva boolean;
+                            v_fee_pays integer := 0; v_pay_fee_pct numeric; v_pay_fee_fix numeric; v_pay_fee_iva boolean;
+                            begin
+                              if v_uid is null or not private.has_branch_access(p_branch) then
+                                  raise exception 'Operación no permitida' using errcode = '42501';
+                                    end if;
+                                      select b.business_id, bz.allow_exchanges into v_biz, v_allow
+                                          from public.branches b join public.businesses bz on bz.id = b.business_id
+                                              where b.id = p_branch and b.is_active;
+                                                if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                                  if not v_allow then raise exception 'Los cambios de prendas no están habilitados para este negocio'; end if;
+
+                                                    if p_key is not null then
+                                                        perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+                                                            select * into ex from public.sale_exchanges where cashier_id = v_uid and idempotency_key = p_key;
+                                                                if found then
+                                                                      return jsonb_build_object('exchange_id', ex.id, 'status', ex.status, 'difference', ex.difference,
+                                                                                                      'amount_due', ex.amount_due, 'message', ex.message,
+                                                                                                                                      'surcharge', ex.surcharge_amount, 'charged', ex.charged_amount);
+                                                                                                                                          end if;
+                                                                                                                                            end if;
+
+                                                                                                                                              select * into ss from public.cash_sessions where id = p_session for update;
+                                                                                                                                                if not found or ss.branch_id <> p_branch or ss.cashier_id <> v_uid or ss.status <> 'open' then
+                                                                                                                                                    raise exception 'Caja no disponible';
+                                                                                                                                                      end if;
+                                                                                                                                                        if p_new_variant is null or p_original_variant is null or p_new_variant = p_original_variant then
+                                                                                                                                                            raise exception 'Elige una prenda distinta a la original';
+                                                                                                                                                              end if;
+
+                                                                                                                                                                select * into sl from public.sales where branch_id = p_branch and ticket_no = p_ticket for update;
+                                                                                                                                                                  if not found then raise exception 'No se encontró la venta indicada'; end if;
+                                                                                                                                                                    if sl.status = 'cancelled' then raise exception 'La venta está cancelada'; end if;
+
+                                                                                                                                                                      if ((now() at time zone 'America/Mexico_City')::date
+                                                                                                                                                                              - (sl.created_at at time zone 'America/Mexico_City')::date) > 7
+                                                                                                                                                                                   and not (coalesce(p_owner_override, false) and private.is_owner()) then
+                                                                                                                                                                                       raise exception 'Ya pasaron los 7 días para cambiar esta venta (fue el %). Solo el dueño puede autorizar el cambio.',
+                                                                                                                                                                                             to_char(sl.created_at at time zone 'America/Mexico_City', 'DD/MM/YYYY');
+                                                                                                                                                                                               end if;
+
+                                                                                                                                                                                                 for si in select * from public.sale_items i where i.sale_id = sl.id and i.variant_id = p_original_variant order by i.id loop
+                                                                                                                                                                                                     select qty_left into v_left from private.item_state(si.id);
+                                                                                                                                                                                                         if v_left > 0 then v_found := true; exit; end if;
+                                                                                                                                                                                                           end loop;
+                                                                                                                                                                                                             if not v_found then raise exception 'La prenda no tiene unidades disponibles para cambio en esa venta'; end if;
+
+                                                                                                                                                                                                               select sum(line_total) into v_sumlt from public.sale_items where sale_id = sl.id;
+                                                                                                                                                                                                                 v_f := sl.total / nullif(v_sumlt, 0);
+                                                                                                                                                                                                                   if v_f is null then raise exception 'Venta sin artículos'; end if;
+                                                                                                                                                                                                                     v_orig := round(si.line_total * v_f / si.quantity, 2);
+
+                                                                                                                                                                                                                       select v.sale_price into v_new from public.product_variants v join public.products p on p.id = v.product_id
+                                                                                                                                                                                                                           where v.id = p_new_variant and v.business_id = v_biz and v.is_active and p.is_active;
+                                                                                                                                                                                                                             if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                                                                                                                                                                                                               v_diff := v_new - v_orig;
+
+                                                                                                                                                                                                                                 select c.unit_cost, c.cost_known into v_ocost, v_okn from public.sale_item_costs c where c.sale_item_id = si.id;
+                                                                                                                                                                                                                                   select c.cost_price into v_ncost from public.variant_costs c where c.variant_id = p_new_variant and c.business_id = v_biz;
+                                                                                                                                                                                                                                     if not found then v_ncost := 0; v_nkn := false; end if;
+
+                                                                                                                                                                                                                                       if p_payments is null then p_payments := '[]'::jsonb; end if;
+                                                                                                                                                                                                                                         if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
+
+                                                                                                                                                                                                                                           if v_surcharge < 0 then raise exception 'Recargo no válido'; end if;
+                                                                                                                                                                                                                                             if v_diff > 0 then
+                                                                                                                                                                                                                                                 v_status := 'more';
+                                                                                                                                                                                                                                                     for v_pay in select * from jsonb_array_elements(p_payments) loop
+                                                                                                                                                                                                                                                           v_amt := (v_pay->>'amount')::numeric;
+                                                                                                                                                                                                                                                                 if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
+                                                                                                                                                                                                                                                                       select m.fee_percent, m.fee_fixed, m.fee_iva into v_fee_pct, v_fee_fix, v_fee_iva
+                                                                                                                                                                                                                                                                               from public.payment_methods m
+                                                                                                                                                                                                                                                                                       where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active;
+                                                                                                                                                                                                                                                                                             if not found then raise exception 'Método de pago no válido'; end if;
+                                                                                                                                                                                                                                                                                                   v_fee := v_fee + private.method_fee(round(v_amt, 2), v_fee_pct, v_fee_fix, v_fee_iva);
+                                                                                                                                                                                                                                                                                                         if v_fee_pct is not null then
+                                                                                                                                                                                                                                                                                                                 v_fee_pays := v_fee_pays + 1;
+                                                                                                                                                                                                                                                                                                                         v_pay_fee_pct := v_fee_pct; v_pay_fee_fix := v_fee_fix; v_pay_fee_iva := v_fee_iva;
+                                                                                                                                                                                                                                                                                                                               end if;
+                                                                                                                                                                                                                                                                                                                                     v_paid := v_paid + round(v_amt, 2);
+                                                                                                                                                                                                                                                                                                                                         end loop;
+                                                                                                                                                                                                                                                                                                                                             if v_surcharge > 0 then
+                                                                                                                                                                                                                                                                                                                                                   if jsonb_array_length(p_payments) <> 1 or v_fee_pays <> 1 then
+                                                                                                                                                                                                                                                                                                                                                           raise exception 'El recargo por tarjeta solo aplica cuando la diferencia se paga con un solo método con tarjeta';
+                                                                                                                                                                                                                                                                                                                                                                 end if;
+                                                                                                                                                                                                                                                                                                                                                                       if v_surcharge <> private.gross_up_surcharge(v_diff, v_pay_fee_pct, v_pay_fee_fix, v_pay_fee_iva) then
+                                                                                                                                                                                                                                                                                                                                                                               raise exception 'El recargo por tarjeta no es válido para este método e importe';
+                                                                                                                                                                                                                                                                                                                                                                                     end if;
+                                                                                                                                                                                                                                                                                                                                                                                         end if;
+                                                                                                                                                                                                                                                                                                                                                                                             if v_paid < v_diff + v_surcharge then
+                                                                                                                                                                                                                                                                                                                                                                                                   raise exception 'La nueva prenda tiene un costo mayor. El cliente debe pagar $% de diferencia.', to_char(v_diff, 'FM999999990.00')
+                                                                                                                                                                                                                                                                                                                                                                                                           using detail = 'amount_due=' || to_char(v_diff, 'FM999999990.00');
+                                                                                                                                                                                                                                                                                                                                                                                                               end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                   if v_paid > v_diff + v_surcharge then raise exception 'El pago excede la diferencia de $%', to_char(v_diff, 'FM999999990.00'); end if;
+                                                                                                                                                                                                                                                                                                                                                                                                                       v_msg := 'Cambio realizado correctamente. Se cobró la diferencia de $' || to_char(v_diff, 'FM999999990.00') || '.'
+                                                                                                                                                                                                                                                                                                                                                                                                                             || case when v_surcharge > 0
+                                                                                                                                                                                                                                                                                                                                                                                                                                        then ' Incluye comisión por pago con tarjeta de $' || to_char(v_surcharge, 'FM999999990.00')
+                                                                                                                                                                                                                                                                                                                                                                                                                                                        || ' (total cobrado $' || to_char(v_diff + v_surcharge, 'FM999999990.00') || ').'
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                   else '' end;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                     elsif v_surcharge > 0 then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                         raise exception 'No hay diferencia por cobrar: no aplica recargo por tarjeta';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                           elsif v_diff = 0 then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                               v_status := 'same';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   v_msg := 'Cambio realizado correctamente. No hay diferencia por pagar.';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     else
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         v_status := 'less';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             v_msg := 'Cambio realizado correctamente. No se devuelve dinero por la diferencia de precio.';
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               end if;
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 insert into public.sale_exchanges (business_id, branch_id, sale_id, sale_item_id, original_variant_id, new_variant_id,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       session_id, cashier_id, original_value, new_price, difference, amount_due, status, message, idempotency_key,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             surcharge_amount, fee_amount, charged_amount)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 values (v_biz, p_branch, sl.id, si.id, p_original_variant, p_new_variant, p_session, v_uid,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             v_orig, v_new, v_diff, greatest(v_diff, 0), v_status, v_msg, p_key,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         v_surcharge, round(v_fee, 2), greatest(v_diff, 0) + v_surcharge)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             returning id into v_id;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               insert into public.exchange_costs (exchange_id, business_id, original_unit_cost, new_unit_cost, cost_known)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   values (v_id, v_biz, v_ocost, v_ncost, v_okn and v_nkn);
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     if v_status = 'more' then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         for v_pay in select * from jsonb_array_elements(p_payments) loop
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               select m.fee_percent, m.fee_fixed, m.fee_iva into v_fee_pct, v_fee_fix, v_fee_iva
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             insert into public.sale_exchange_payments (exchange_id, business_id, branch_id, payment_method_id, amount,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       base_amount, surcharge_amount, fee_amount)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               values (v_id, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         round((v_pay->>'amount')::numeric, 2) - case when jsonb_array_length(p_payments) = 1 then v_surcharge else 0 end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   case when jsonb_array_length(p_payments) = 1 then v_surcharge else 0 end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             private.method_fee(round((v_pay->>'amount')::numeric, 2), v_fee_pct, v_fee_fix, v_fee_iva));
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 end loop;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   end if;
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     if p_new_variant < p_original_variant then
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               else
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   perform private.apply_stock_movement(p_branch, p_original_variant, 1, 'exchange_in', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       perform private.apply_stock_movement(p_branch, p_new_variant, -1, 'exchange_out', 'Cambio venta #' || sl.ticket_no, null, v_uid, null);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         end if;
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           perform private.audit('exchange', 'sale_exchanges', v_id, v_biz, p_branch,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               jsonb_build_object('sale_id', sl.id, 'ticket', sl.ticket_no, 'original_variant', p_original_variant,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      'new_variant', p_new_variant, 'difference', v_diff, 'status', v_status,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             'surcharge', v_surcharge, 'fee', round(v_fee, 2),
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    'owner_override', coalesce(p_owner_override, false) and private.is_owner()));
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      return jsonb_build_object('exchange_id', v_id, 'status', v_status, 'difference', v_diff,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  'amount_due', greatest(v_diff, 0), 'message', v_msg,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              'surcharge', v_surcharge, 'charged', greatest(v_diff, 0) + v_surcharge);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              end;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              $_$;
 
 
 --
@@ -1098,106 +1125,6 @@ CREATE FUNCTION public.create_purchase(p_branch uuid, p_supplier uuid, p_date da
                                                                                                                                                                                                                                                                                                                                       return v_id;
                                                                                                                                                                                                                                                                                                                                       end;
                                                                                                                                                                                                                                                                                                                                       $$;
-
-
---
--- Name: create_sale(uuid, uuid, jsonb, jsonb, uuid, numeric, text, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.create_sale(p_branch uuid, p_session uuid, p_items jsonb, p_payments jsonb, p_customer uuid DEFAULT NULL::uuid, p_discount numeric DEFAULT 0, p_note text DEFAULT ''::text, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-    declare
-      v_uid uuid := (select auth.uid());
-        v_biz uuid; s public.cash_sessions%rowtype; v_sale uuid; v_existing uuid;
-          v_item jsonb; v_pay jsonb; v_lines jsonb := '[]'::jsonb; v_line jsonb;
-            v_variant uuid; v_qty integer; v_price numeric; v_idisc numeric; v_desc text; v_cost numeric; v_known boolean;
-              v_gross numeric := 0; v_item_disc numeric := 0; v_lt numeric; v_discount numeric; v_total numeric;
-                v_paid numeric := 0; v_credit numeric; v_quick integer := 0; v_cnt integer;
-                  v_ticket integer; v_item_id uuid; v_can_discount boolean; v_method uuid; v_amt numeric;
-                    v_global numeric := coalesce(p_discount, 0);
-                    begin
-                      if v_uid is null or not private.has_branch_access(p_branch) then
-                          raise exception 'Operación no permitida' using errcode = '42501';
-                            end if;
-                              select business_id into v_biz from public.branches where id = p_branch and is_active;
-                                if v_biz is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                  if p_key is not null then
-                                      perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
-                                          select id into v_existing from public.sales where cashier_id = v_uid and idempotency_key = p_key;
-                                              if found then return v_existing; end if;
-                                                end if;
-                                                  select * into s from public.cash_sessions where id = p_session for update;
-                                                    if not found or s.branch_id <> p_branch or s.cashier_id <> v_uid or s.status <> 'open' then
-                                                        raise exception 'Caja no disponible';
-                                                          end if;
-                                                            if p_items is null or jsonb_typeof(p_items) <> 'array' then raise exception 'Artículos no válidos'; end if;
-                                                              v_cnt := jsonb_array_length(p_items);
-                                                                if v_cnt < 1 or v_cnt > 100 then raise exception 'La venta debe tener entre 1 y 100 artículos'; end if;
-                                                                  if p_payments is null then p_payments := '[]'; end if;
-                                                                    if jsonb_typeof(p_payments) <> 'array' or jsonb_array_length(p_payments) > 10 then raise exception 'Pagos no válidos'; end if;
-                                                                      if v_global < 0 then raise exception 'Descuento no válido'; end if;
-                                                                        v_can_discount := private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = p_branch and a.is_active and a.can_discount);
-                                                                          for v_item in select * from jsonb_array_elements(p_items) loop
-                                                                              v_qty := (v_item->>'quantity')::integer;
-                                                                                  if v_qty is null or v_qty < 1 or v_qty > 10000 then raise exception 'Cantidad no válida'; end if;
-                                                                                      v_idisc := coalesce((v_item->>'discount')::numeric, 0);
-                                                                                          if v_idisc < 0 then raise exception 'Descuento no válido'; end if;
-                                                                                              if v_idisc > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
-                                                                                                  v_variant := nullif(v_item->>'variant_id', '')::uuid;
-                                                                                                      if v_variant is not null then
-                                                                                                            select v.sale_price, left(p.name || case when v.size <> '' then ' ' || v.size else '' end || case when v.color <> '' then ' ' || v.color else '' end, 200) into v_price, v_desc from public.product_variants v join public.products p on p.id = v.product_id where v.id = v_variant and v.business_id = v_biz and v.is_active and p.is_active;
-                                                                                                                  if not found then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                        select c.cost_price, true into v_cost, v_known from public.variant_costs c where c.variant_id = v_variant and c.business_id = v_biz;
-                                                                                                                              if not found then v_cost := 0; v_known := false; end if;
-                                                                                                                                  else
-                                                                                                                                        v_price := (v_item->>'unit_price')::numeric;
-                                                                                                                                              if v_price is null or v_price < 0 or v_price > 100000000 then raise exception 'Precio no válido'; end if;
-                                                                                                                                                    v_desc := left(coalesce(nullif(trim(v_item->>'description'), ''), 'Venta rápida'), 200);
-                                                                                                                                                          v_cost := 0; v_known := false; v_quick := v_quick + 1;
-                                                                                                                                                              end if;
-                                                                                                                                                                  v_lt := round(v_qty * v_price - v_idisc, 2);
-                                                                                                                                                                      if v_lt < 0 then raise exception 'Descuento mayor al importe'; end if;
-                                                                                                                                                                          v_gross := v_gross + round(v_qty * v_price, 2);
-                                                                                                                                                                              v_item_disc := v_item_disc + v_idisc;
-                                                                                                                                                                                  v_lines := v_lines || jsonb_build_object('variant_id', v_variant, 'description', v_desc, 'quantity', v_qty, 'unit_price', v_price, 'discount', v_idisc, 'line_total', v_lt, 'unit_cost', v_cost, 'cost_known', v_known);
-                                                                                                                                                                                    end loop;
-                                                                                                                                                                                      if v_global > 0 and not v_can_discount then raise exception 'Descuento no autorizado'; end if;
-                                                                                                                                                                                        if v_global > v_gross - v_item_disc then raise exception 'Descuento mayor al importe'; end if;
-                                                                                                                                                                                          v_discount := v_item_disc + v_global;
-                                                                                                                                                                                            v_total := v_gross - v_discount;
-                                                                                                                                                                                              if v_total <= 0 then raise exception 'El total debe ser mayor a cero'; end if;
-                                                                                                                                                                                                for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                                                                                    v_amt := (v_pay->>'amount')::numeric;
-                                                                                                                                                                                                        if v_amt is null or v_amt <= 0 or v_amt > 100000000 then raise exception 'Importe de pago no válido'; end if;
-                                                                                                                                                                                                            if not exists (select 1 from public.payment_methods m where m.id = (v_pay->>'method_id')::uuid and m.business_id = v_biz and m.is_active) then raise exception 'Método no válido'; end if;
-                                                                                                                                                                                                                v_paid := v_paid + round(v_amt, 2);
-                                                                                                                                                                                                                  end loop;
-                                                                                                                                                                                                                    if v_paid > v_total then raise exception 'El pago excede el total'; end if;
-                                                                                                                                                                                                                      v_credit := v_total - v_paid;
-                                                                                                                                                                                                                        if p_customer is not null or v_credit > 0 then
-                                                                                                                                                                                                                            if p_customer is null or not exists (select 1 from public.customers c where c.id = p_customer and c.branch_id = p_branch and c.is_active) then raise exception 'Cliente no válido para esta venta'; end if;
-                                                                                                                                                                                                                              end if;
-                                                                                                                                                                                                                                insert into public.branch_counters (branch_id, last_ticket) values (p_branch, 1) on conflict (branch_id) do update set last_ticket = public.branch_counters.last_ticket + 1 returning last_ticket into v_ticket;
-                                                                                                                                                                                                                                  insert into public.sales (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no, kind, subtotal, discount, total, paid_amount, credit_amount, note, idempotency_key) values (v_biz, p_branch, p_session, v_uid, p_customer, v_ticket, case when v_quick = v_cnt then 'quick' else 'normal' end, v_gross, v_discount, v_total, v_paid, v_credit, coalesce(p_note, ''), p_key) returning id into v_sale;
-                                                                                                                                                                                                                                    for v_line in select * from jsonb_array_elements(v_lines) loop
-                                                                                                                                                                                                                                        insert into public.sale_items (sale_id, business_id, branch_id, variant_id, description, quantity, unit_price, discount, line_total) values (v_sale, v_biz, p_branch, nullif(v_line->>'variant_id', '')::uuid, v_line->>'description', (v_line->>'quantity')::integer, (v_line->>'unit_price')::numeric, (v_line->>'discount')::numeric, (v_line->>'line_total')::numeric) returning id into v_item_id;
-                                                                                                                                                                                                                                            insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known) values (v_item_id, v_biz, (v_line->>'unit_cost')::numeric, (v_line->>'cost_known')::boolean);
-                                                                                                                                                                                                                                                if nullif(v_line->>'variant_id', '') is not null then
-                                                                                                                                                                                                                                                      perform private.apply_stock_movement(p_branch, (v_line->>'variant_id')::uuid, -((v_line->>'quantity')::integer), 'sale_out', 'Venta #' || v_ticket, null, v_uid, null);
-                                                                                                                                                                                                                                                          end if;
-                                                                                                                                                                                                                                                            end loop;
-                                                                                                                                                                                                                                                              for v_pay in select * from jsonb_array_elements(p_payments) loop
-                                                                                                                                                                                                                                                                  insert into public.sale_payments (sale_id, business_id, branch_id, payment_method_id, amount) values (v_sale, v_biz, p_branch, (v_pay->>'method_id')::uuid, round((v_pay->>'amount')::numeric, 2));
-                                                                                                                                                                                                                                                                    end loop;
-                                                                                                                                                                                                                                                                      if v_credit > 0 then
-                                                                                                                                                                                                                                                                          insert into public.credits (sale_id, business_id, branch_id, customer_id, original_amount, balance) values (v_sale, v_biz, p_branch, p_customer, v_credit, v_credit);
-                                                                                                                                                                                                                                                                            end if;
-                                                                                                                                                                                                                                                                              perform private.audit('sale', 'sales', v_sale, v_biz, p_branch, jsonb_build_object('ticket', v_ticket, 'total', v_total, 'paid', v_paid, 'credit', v_credit, 'customer_id', p_customer, 'session_id', p_session));
-                                                                                                                                                                                                                                                                                return v_sale;
-                                                                                                                                                                                                                                                                                end;
-                                                                                                                                                                                                                                                                                $$;
 
 
 --
@@ -1455,28 +1382,26 @@ CREATE FUNCTION public.delete_variant(p_business uuid, p_variant uuid) RETURNS v
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  v_uid uuid := (select auth.uid()); v_sku text;
-begin
-  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-  select sku into v_sku from public.product_variants where id = p_variant and business_id = p_business;
-  if v_sku is null then raise exception 'Variante no encontrada'; end if;
-  -- Migración 0021: los movimientos de inventario ya no bloquean la eliminación
-  -- de la variante; solo las ventas, las compras, los traspasos y los cambios.
-  if exists (select 1 from public.sale_items where variant_id = p_variant)
-     or exists (select 1 from public.purchase_items where variant_id = p_variant)
-     or exists (select 1 from public.inventory_transfers where variant_id = p_variant)
-     or exists (select 1 from public.sale_exchanges where new_variant_id = p_variant or original_variant_id = p_variant) then
-    raise exception 'La variante tiene ventas, compras, traspasos o cambios y solo se puede desactivar';
-  end if;
-  delete from public.variant_costs where variant_id = p_variant;
-  delete from public.stock_levels where variant_id = p_variant;
-  delete from public.inventory_movements where variant_id = p_variant;
-  delete from public.product_variants where id = p_variant;
-  perform private.audit('delete', 'product_variants', p_variant, p_business, null,
-    jsonb_build_object('sku', v_sku));
-end;
-$$;
+            declare
+              v_uid uuid := (select auth.uid()); v_sku text;
+              begin
+                if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                  select sku into v_sku from public.product_variants where id = p_variant and business_id = p_business;
+                    if not found then raise exception 'Variante no encontrada'; end if;
+                      if exists (select 1 from public.sale_items where variant_id = p_variant)
+                           or exists (select 1 from public.purchase_items where variant_id = p_variant)
+                                or exists (select 1 from public.inventory_transfers where variant_id = p_variant)
+                                     or exists (select 1 from public.sale_exchanges where new_variant_id = p_variant or original_variant_id = p_variant) then
+                                         raise exception 'La variante tiene ventas, compras, traspasos o cambios y solo se puede desactivar';
+                                           end if;
+                                             delete from public.variant_costs where variant_id = p_variant;
+                                               delete from public.stock_levels where variant_id = p_variant;
+                                                 delete from public.inventory_movements where variant_id = p_variant;
+                                                   delete from public.product_variants where id = p_variant;
+                                                     perform private.audit('delete', 'product_variants', p_variant, p_business, null,
+                                                         jsonb_build_object('sku', v_sku));
+                                                         end;
+                                                         $$;
 
 
 --
@@ -1497,6 +1422,26 @@ CREATE FUNCTION public.enroll_device(p_label text DEFAULT ''::text) RETURNS json
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           return jsonb_build_object('device_id', v_id, 'secret', v_secret);
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           end;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           $$;
+
+
+--
+-- Name: exchange_sale_date(uuid, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.exchange_sale_date(p_branch uuid, p_ticket integer) RETURNS timestamp with time zone
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+                                                                                                                                                                                                     declare v_created timestamptz;
+                                                                                                                                                                                                     begin
+                                                                                                                                                                                                       if (select auth.uid()) is null or not private.has_branch_access(p_branch) then
+                                                                                                                                                                                                           raise exception 'Operación no permitida' using errcode = '42501';
+                                                                                                                                                                                                             end if;
+                                                                                                                                                                                                               select created_at into v_created from public.sales
+                                                                                                                                                                                                                   where branch_id = p_branch and ticket_no = p_ticket;
+                                                                                                                                                                                                                     return v_created;
+                                                                                                                                                                                                                     end;
+                                                                                                                                                                                                                     $$;
 
 
 --
@@ -1638,37 +1583,6 @@ $$;
 
 
 --
--- Name: owner_report(date, date, uuid); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.owner_report(p_start date, p_end date, p_store_id uuid DEFAULT NULL::uuid) RETURNS TABLE(total_sales numeric, total_returns numeric, total_cogs numeric, gross_profit numeric, total_discounts numeric, sales_count bigint, items_sold bigint, returns_count bigint, top_product_id uuid, top_product_name text, top_product_quantity numeric, sales_by_payment_method jsonb)
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public', 'private'
-    AS $$
-                          declare
-                            v_total_sales numeric := 0;
-                              v_total_returns numeric := 0;
-                                v_total_cogs numeric := 0;
-                                  v_total_discounts numeric := 0;
-                                    v_sales_count bigint := 0;
-                                      v_items_sold bigint := 0;
-                                        v_returns_count bigint := 0;
-                                          v_top_product_id uuid;
-                                            v_top_product_name text;
-                                              v_top_product_quantity numeric := 0;
-                                              begin
-                                                select coalesce(sum(s.total), 0), coalesce(count(*), 0), coalesce(sum(s.discount_total), 0) into v_total_sales, v_sales_count, v_total_discounts from public.sales s where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id);
-                                                  select coalesce(sum(sri.quantity * sri.price), 0), coalesce(count(distinct sr.id), 0) into v_total_returns, v_returns_count from public.sale_returns sr join public.sale_return_items sri on sri.return_id = sr.id join public.sales s on s.id = sr.sale_id where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id);
-                                                    select coalesce(sum(si.quantity * si.cost_price), 0) into v_total_cogs from public.sale_items si join public.sales s on s.id = si.sale_id where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id);
-                                                      select coalesce(sum(si.quantity), 0) into v_items_sold from public.sale_items si join public.sales s on s.id = si.sale_id where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id);
-                                                        select si.product_id, p.name, coalesce(sum(si.quantity), 0) into v_top_product_id, v_top_product_name, v_top_product_quantity from public.sale_items si join public.sales s on s.id = si.sale_id join public.products p on p.id = si.product_id where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id) group by si.product_id, p.name order by sum(si.quantity) desc limit 1;
-                                                          select jsonb_object_agg(spm.method, spm.total) into sales_by_payment_method from (select s.payment_method as method, coalesce(sum(s.total), 0) as total from public.sales s where s.status = 'completed' and s.sale_date >= p_start and s.sale_date <= p_end and (p_store_id is null or s.store_id = p_store_id) group by s.payment_method) spm;
-                                                            return query select v_total_sales, v_total_returns, v_total_cogs, v_total_sales - v_total_returns - v_total_cogs as gross_profit, v_total_discounts, v_sales_count, v_items_sold, v_returns_count, v_top_product_id, v_top_product_name, v_top_product_quantity, sales_by_payment_method;
-                                                            end;
-                                                            $$;
-
-
---
 -- Name: owner_report(timestamp with time zone, timestamp with time zone, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1676,116 +1590,109 @@ CREATE FUNCTION public.owner_report(p_from timestamp with time zone, p_to timest
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-declare
-  b record; v_rows jsonb := '[]'::jsonb; v_fd date; v_td date;
-  v_gross numeric; v_disc numeric; v_total numeric; v_paid numeric; v_credit numeric; v_cnt integer;
-  v_ret numeric; v_refunds numeric; v_cogs numeric; v_ret_cogs numeric; v_ex_due numeric; v_ex_delta numeric;
-  v_abonos numeric; v_exp numeric; v_pending numeric; v_diff numeric; v_unknown integer;
-  v_net numeric; v_cogs_net numeric; v_gp numeric; v_op numeric; v_methods jsonb; v_branches jsonb; v_cashiers jsonb;
-  t_sales numeric := 0; t_net numeric := 0; t_cogs numeric := 0; t_gp numeric := 0; t_exp numeric := 0;
-  t_op numeric := 0; t_pending numeric := 0; t_diff numeric := 0;
-begin
-  if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-  if p_from is null or p_to is null or p_to <= p_from then raise exception 'Rango de fechas no válido'; end if;
-  v_fd := (p_from at time zone p_tz)::date;
-  v_td := ((p_to - interval '1 microsecond') at time zone p_tz)::date;
-
-  for b in select id, name from public.businesses where p_business is null or id = p_business order by name loop
-    select coalesce(sum(s.subtotal), 0), coalesce(sum(s.discount), 0), coalesce(sum(s.total), 0),
-           coalesce(sum(s.paid_amount), 0), coalesce(sum(s.credit_amount), 0), count(*)
-      into v_gross, v_disc, v_total, v_paid, v_credit, v_cnt
-      from public.sales s
-      where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
-        and s.created_at >= p_from and s.created_at < p_to;
-    select coalesce(sum(r.total_value), 0), coalesce(sum(r.refund_amount), 0) into v_ret, v_refunds
-      from public.sale_returns r
-      where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
-        and r.created_at >= p_from and r.created_at < p_to;
-    select coalesce(sum(i.quantity * c.unit_cost), 0), count(*) filter (where not c.cost_known)
-      into v_cogs, v_unknown
-      from public.sale_items i join public.sale_item_costs c on c.sale_item_id = i.id
-      join public.sales s on s.id = i.sale_id
-      where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
-        and s.created_at >= p_from and s.created_at < p_to;
-    select coalesce(sum(ri.quantity * c.unit_cost), 0) into v_ret_cogs
-      from public.sale_return_items ri join public.sale_item_costs c on c.sale_item_id = ri.sale_item_id
-      join public.sale_returns r on r.id = ri.return_id
-      where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
-        and r.created_at >= p_from and r.created_at < p_to;
-    select coalesce(sum(e.amount_due), 0), coalesce(sum(ec.new_unit_cost - ec.original_unit_cost), 0)
-      into v_ex_due, v_ex_delta
-      from public.sale_exchanges e join public.exchange_costs ec on ec.exchange_id = e.id
-      where e.business_id = b.id and (p_branch is null or e.branch_id = p_branch)
-        and e.created_at >= p_from and e.created_at < p_to;
-    select coalesce(sum(cp.amount), 0) into v_abonos from public.credit_payments cp
-      where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch)
-        and cp.created_at >= p_from and cp.created_at < p_to;
-    select coalesce(sum(x.amount), 0) into v_exp from public.expenses x
-      where x.business_id = b.id and (p_branch is null or x.branch_id = p_branch)
-        and x.expense_date between v_fd and v_td;
-    select coalesce(sum(cr.balance), 0) into v_pending from public.credits cr
-      where cr.business_id = b.id and (p_branch is null or cr.branch_id = p_branch) and cr.status = 'open';
-    select coalesce(sum(cs.difference), 0) into v_diff from public.cash_sessions cs
-      where cs.business_id = b.id and (p_branch is null or cs.branch_id = p_branch)
-        and cs.status = 'closed' and cs.closed_at >= p_from and cs.closed_at < p_to;
-
-    v_net := v_total - v_ret + v_ex_due;
-    v_cogs_net := v_cogs - v_ret_cogs + v_ex_delta;
-    v_gp := v_net - v_cogs_net;
-    v_op := v_gp - v_exp;
-
-    select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'amount', t.amt) order by t.name), '[]'::jsonb)
-      into v_methods from (
-        select pm.name, sum(x.amount) as amt from (
-          select sp.payment_method_id, sp.amount from public.sale_payments sp join public.sales s on s.id = sp.sale_id
-            where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
-          union all select cp.payment_method_id, cp.amount from public.credit_payments cp
-            where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch) and cp.created_at >= p_from and cp.created_at < p_to
-          union all select ep.payment_method_id, ep.amount from public.sale_exchange_payments ep
-            where ep.business_id = b.id and (p_branch is null or ep.branch_id = p_branch) and ep.created_at >= p_from and ep.created_at < p_to
-          union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
-            where r.refund_amount > 0 and r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
-              and r.created_at >= p_from and r.created_at < p_to
-        ) x join public.payment_methods pm on pm.id = x.payment_method_id group by pm.name) t;
-
-    select coalesce(jsonb_agg(jsonb_build_object('branch_id', q.branch_id, 'branch', q.bname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.bname), '[]'::jsonb)
-      into v_branches from (
-        select s.branch_id, br.name as bname, count(*) as cnt, sum(s.total) as tot
-        from public.sales s join public.branches br on br.id = s.branch_id
-        where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
-        group by s.branch_id, br.name) q;
-    select coalesce(jsonb_agg(jsonb_build_object('cashier_id', q.cashier_id, 'cashier', q.cname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.cname), '[]'::jsonb)
-      into v_cashiers from (
-        select s.cashier_id, coalesce(nullif(p.full_name, ''), 'Sin nombre') as cname, count(*) as cnt, sum(s.total) as tot
-        from public.sales s join public.profiles p on p.id = s.cashier_id
-        where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
-        group by s.cashier_id, p.full_name) q;
-
-    v_rows := v_rows || jsonb_build_object(
-      'business_id', b.id, 'business', b.name,
-      'sales_count', v_cnt, 'sales_gross', v_gross, 'discounts', v_disc, 'sales_total', v_total,
-      'returns_value', v_ret, 'refunds_paid', v_refunds, 'exchange_collected', v_ex_due,
-      'net_sales', v_net, 'cogs', v_cogs_net, 'gross_profit_estimated', v_gp,
-      'expenses', v_exp, 'operating_profit_estimated', v_op,
-      'collected_at_sale', v_paid, 'credit_given', v_credit, 'credit_collections', v_abonos,
-      'credit_pending_now', v_pending, 'cash_difference', v_diff, 'lines_without_known_cost', v_unknown,
-      'by_method', v_methods, 'by_branch', v_branches, 'by_cashier', v_cashiers);
-    t_sales := t_sales + v_total; t_net := t_net + v_net; t_cogs := t_cogs + v_cogs_net; t_gp := t_gp + v_gp;
-    t_exp := t_exp + v_exp; t_op := t_op + v_op; t_pending := t_pending + v_pending; t_diff := t_diff + v_diff;
-  end loop;
-
-  select coalesce(jsonb_agg(e.value || jsonb_build_object(
-      'share_net_sales_pct', case when t_net = 0 then 0 else round((e.value->>'net_sales')::numeric / t_net * 100, 1) end,
-      'share_gross_profit_pct', case when t_gp = 0 then 0 else round((e.value->>'gross_profit_estimated')::numeric / t_gp * 100, 1) end)
-    order by e.ord), '[]'::jsonb)
-    into v_rows from jsonb_array_elements(v_rows) with ordinality as e(value, ord);
-
-  return jsonb_build_object('from', p_from, 'to', p_to, 'estimated', true, 'businesses', v_rows,
-    'combined', jsonb_build_object('sales_total', t_sales, 'net_sales', t_net, 'cogs', t_cogs,
-      'gross_profit_estimated', t_gp, 'expenses', t_exp, 'operating_profit_estimated', t_op,
-      'credit_pending_now', t_pending, 'cash_difference', t_diff));
-end;
-$$;
+            declare
+              b record; v_rows jsonb := '[]'::jsonb; v_fd date; v_td date;
+                v_gross numeric; v_disc numeric; v_total numeric; v_paid numeric; v_credit numeric; v_cnt integer;
+                  v_ret numeric; v_refunds numeric; v_cogs numeric; v_ret_cogs numeric; v_ex_due numeric; v_ex_delta numeric;
+                    v_abonos numeric; v_exp numeric; v_pending numeric; v_diff numeric; v_unknown integer;
+                      v_net numeric; v_cogs_net numeric; v_gp numeric; v_op numeric; v_methods jsonb; v_branches jsonb; v_cashiers jsonb;
+                        t_sales numeric := 0; t_net numeric := 0; t_cogs numeric := 0; t_gp numeric := 0; t_exp numeric := 0;
+                          t_op numeric := 0; t_pending numeric := 0; t_diff numeric := 0;
+                          begin
+                            if not private.is_owner() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                              if p_from is null or p_to is null or p_to <= p_from then raise exception 'Rango de fechas no válido'; end if;
+                                v_fd := (p_from at time zone p_tz)::date;
+                                  v_td := ((p_to - interval '1 microsecond') at time zone p_tz)::date;
+                                    for b in select id, name from public.businesses where p_business is null or id = p_business order by name loop
+                                        select coalesce(sum(s.subtotal), 0), coalesce(sum(s.discount), 0), coalesce(sum(s.total), 0),
+                                                   coalesce(sum(s.paid_amount), 0), coalesce(sum(s.credit_amount), 0), count(*)
+                                                         into v_gross, v_disc, v_total, v_paid, v_credit, v_cnt
+                                                               from public.sales s
+                                                                     where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
+                                                                             and s.created_at >= p_from and s.created_at < p_to;
+                                                                                 select coalesce(sum(r.total_value), 0), coalesce(sum(r.refund_amount), 0) into v_ret, v_refunds
+                                                                                       from public.sale_returns r
+                                                                                             where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+                                                                                                     and r.created_at >= p_from and r.created_at < p_to;
+                                                                                                         select coalesce(sum(i.quantity * c.unit_cost), 0), count(*) filter (where not c.cost_known)
+                                                                                                               into v_cogs, v_unknown
+                                                                                                                     from public.sale_items i join public.sale_item_costs c on c.sale_item_id = i.id
+                                                                                                                           join public.sales s on s.id = i.sale_id
+                                                                                                                                 where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch)
+                                                                                                                                         and s.created_at >= p_from and s.created_at < p_to;
+                                                                                                                                             select coalesce(sum(ri.quantity * c.unit_cost), 0) into v_ret_cogs
+                                                                                                                                                   from public.sale_return_items ri join public.sale_item_costs c on c.sale_item_id = ri.sale_item_id
+                                                                                                                                                         join public.sale_returns r on r.id = ri.return_id
+                                                                                                                                                               where r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+                                                                                                                                                                       and r.created_at >= p_from and r.created_at < p_to;
+                                                                                                                                                                           select coalesce(sum(e.amount_due), 0), coalesce(sum(ec.new_unit_cost - ec.original_unit_cost), 0)
+                                                                                                                                                                                 into v_ex_due, v_ex_delta
+                                                                                                                                                                                       from public.sale_exchanges e join public.exchange_costs ec on ec.exchange_id = e.id
+                                                                                                                                                                                             where e.business_id = b.id and (p_branch is null or e.branch_id = p_branch)
+                                                                                                                                                                                                     and e.created_at >= p_from and e.created_at < p_to;
+                                                                                                                                                                                                         select coalesce(sum(cp.amount), 0) into v_abonos from public.credit_payments cp
+                                                                                                                                                                                                               where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch)
+                                                                                                                                                                                                                       and cp.created_at >= p_from and cp.created_at < p_to;
+                                                                                                                                                                                                                           select coalesce(sum(x.amount), 0) into v_exp from public.expenses x
+                                                                                                                                                                                                                                 where x.business_id = b.id and (p_branch is null or x.branch_id = p_branch)
+                                                                                                                                                                                                                                         and x.expense_date between v_fd and v_td;
+                                                                                                                                                                                                                                             select coalesce(sum(cr.balance), 0) into v_pending from public.credits cr
+                                                                                                                                                                                                                                                   where cr.business_id = b.id and (p_branch is null or cr.branch_id = p_branch) and cr.status = 'open';
+                                                                                                                                                                                                                                                       select coalesce(sum(cs.difference), 0) into v_diff from public.cash_sessions cs
+                                                                                                                                                                                                                                                             where cs.business_id = b.id and (p_branch is null or cs.branch_id = p_branch)
+                                                                                                                                                                                                                                                                     and cs.status = 'closed' and cs.closed_at >= p_from and cs.closed_at < p_to;
+                                                                                                                                                                                                                                                                         v_net := v_total - v_ret + v_ex_due;
+                                                                                                                                                                                                                                                                             v_cogs_net := v_cogs - v_ret_cogs + v_ex_delta;
+                                                                                                                                                                                                                                                                                 v_gp := v_net - v_cogs_net;
+                                                                                                                                                                                                                                                                                     v_op := v_gp - v_exp;
+                                                                                                                                                                                                                                                                                         select coalesce(jsonb_agg(jsonb_build_object('method', t.name, 'amount', t.amt) order by t.name), '[]'::jsonb)
+                                                                                                                                                                                                                                                                                               into v_methods from (
+                                                                                                                                                                                                                                                                                                       select pm.name, sum(x.amount) as amt from (
+                                                                                                                                                                                                                                                                                                                 select sp.payment_method_id, sp.amount from public.sale_payments sp join public.sales s on s.id = sp.sale_id
+                                                                                                                                                                                                                                                                                                                             where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                       union all select cp.payment_method_id, coalesce(cp.charged_amount, cp.amount) from public.credit_payments cp
+                                                                                                                                                                                                                                                                                                                                                   where cp.business_id = b.id and (p_branch is null or cp.branch_id = p_branch) and cp.created_at >= p_from and cp.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                                             union all select ep.payment_method_id, ep.amount from public.sale_exchange_payments ep
+                                                                                                                                                                                                                                                                                                                                                                         where ep.business_id = b.id and (p_branch is null or ep.branch_id = p_branch) and ep.created_at >= p_from and ep.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                                                                   union all select r.refund_method_id, -r.refund_amount from public.sale_returns r
+                                                                                                                                                                                                                                                                                                                                                                                               where r.refund_amount > 0 and r.business_id = b.id and (p_branch is null or r.branch_id = p_branch)
+                                                                                                                                                                                                                                                                                                                                                                                                             and r.created_at >= p_from and r.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                                                                                                     ) x join public.payment_methods pm on pm.id = x.payment_method_id group by pm.name) t;
+                                                                                                                                                                                                                                                                                                                                                                                                                         select coalesce(jsonb_agg(jsonb_build_object('branch_id', q.branch_id, 'branch', q.bname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.bname), '[]'::jsonb)
+                                                                                                                                                                                                                                                                                                                                                                                                                               into v_branches from (
+                                                                                                                                                                                                                                                                                                                                                                                                                                       select s.branch_id, br.name as bname, count(*) as cnt, sum(s.total) as tot
+                                                                                                                                                                                                                                                                                                                                                                                                                                               from public.sales s join public.branches br on br.id = s.branch_id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                       where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                                                                                                                                               group by s.branch_id, br.name) q;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                   select coalesce(jsonb_agg(jsonb_build_object('cashier_id', q.cashier_id, 'cashier', q.cname, 'sales_count', q.cnt, 'sales_total', q.tot) order by q.cname), '[]'::jsonb)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                         into v_cashiers from (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 select s.cashier_id, coalesce(nullif(p.full_name, ''), 'Sin nombre') as cname, count(*) as cnt, sum(s.total) as tot
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         from public.sales s join public.profiles p on p.id = s.cashier_id
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 where s.business_id = b.id and (p_branch is null or s.branch_id = p_branch) and s.created_at >= p_from and s.created_at < p_to
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         group by s.cashier_id, p.full_name) q;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             v_rows := v_rows || jsonb_build_object(
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   'business_id', b.id, 'business', b.name,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         'sales_count', v_cnt, 'sales_gross', v_gross, 'discounts', v_disc, 'sales_total', v_total,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               'returns_value', v_ret, 'refunds_paid', v_refunds, 'exchange_collected', v_ex_due,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     'net_sales', v_net, 'cogs', v_cogs_net, 'gross_profit_estimated', v_gp,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           'expenses', v_exp, 'operating_profit_estimated', v_op,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 'collected_at_sale', v_paid, 'credit_given', v_credit, 'credit_collections', v_abonos,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       'credit_pending_now', v_pending, 'cash_difference', v_diff, 'lines_without_known_cost', v_unknown,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             'by_method', v_methods, 'by_branch', v_branches, 'by_cashier', v_cashiers);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 t_sales := t_sales + v_total; t_net := t_net + v_net; t_cogs := t_cogs + v_cogs_net; t_gp := t_gp + v_gp;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     t_exp := t_exp + v_exp; t_op := t_op + v_op; t_pending := t_pending + v_pending; t_diff := t_diff + v_diff;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       end loop;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         select coalesce(jsonb_agg(e.value || jsonb_build_object(
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               'share_net_sales_pct', case when t_net = 0 then 0 else round((e.value->>'net_sales')::numeric / t_net * 100, 1) end,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     'share_gross_profit_pct', case when t_gp = 0 then 0 else round((e.value->>'gross_profit_estimated')::numeric / t_gp * 100, 1) end)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         order by e.ord), '[]'::jsonb)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             into v_rows from jsonb_array_elements(v_rows) with ordinality as e(value, ord);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               return jsonb_build_object('from', p_from, 'to', p_to, 'estimated', true, 'businesses', v_rows,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   'combined', jsonb_build_object('sales_total', t_sales, 'net_sales', t_net, 'cogs', t_cogs,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         'gross_profit_estimated', t_gp, 'expenses', t_exp, 'operating_profit_estimated', t_op,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               'credit_pending_now', t_pending, 'cash_difference', t_diff));
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               end;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               $$;
 
 
 --
@@ -1955,41 +1862,54 @@ CREATE FUNCTION public.record_cash_movement(p_session uuid, p_type text, p_amoun
 
 
 --
--- Name: register_credit_payment(uuid, numeric, uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+-- Name: register_credit_payment(uuid, numeric, uuid, uuid, uuid, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.register_credit_payment(p_credit uuid, p_amount numeric, p_method uuid, p_session uuid, p_key uuid DEFAULT NULL::uuid) RETURNS uuid
+CREATE FUNCTION public.register_credit_payment(p_credit uuid, p_amount numeric, p_method uuid, p_session uuid, p_key uuid DEFAULT NULL::uuid, p_surcharge numeric DEFAULT 0) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
-                                                                                                                                                                                                                                                                                        declare
-                                                                                                                                                                                                                                                                                          v_uid uuid := (select auth.uid()); c public.credits%rowtype; s public.cash_sessions%rowtype;
-                                                                                                                                                                                                                                                                                            v_id uuid; v_amt numeric; v_new numeric;
-                                                                                                                                                                                                                                                                                            begin
-                                                                                                                                                                                                                                                                                              if v_uid is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                if p_key is not null then
-                                                                                                                                                                                                                                                                                                    perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
-                                                                                                                                                                                                                                                                                                        select id into v_id from public.credit_payments where cashier_id = v_uid and idempotency_key = p_key;
-                                                                                                                                                                                                                                                                                                            if found then return v_id; end if;
-                                                                                                                                                                                                                                                                                                              end if;
-                                                                                                                                                                                                                                                                                                                select * into c from public.credits where id = p_credit for update;
-                                                                                                                                                                                                                                                                                                                  if not found or not private.has_branch_access(c.branch_id) then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                                    if not (private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = c.branch_id and a.is_active and a.can_collect_payments)) then raise exception 'No tienes autorización para registrar abonos' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                                      -- AUD-36: el cliente del crédito debe seguir activo; si se desactivó, sus créditos quedan congelados (no se les puede abonar ni generar más).
-                                                                                                                                                                                                                                                                                                                        if not exists (select 1 from public.customers cu where cu.id = c.customer_id and cu.is_active) then raise exception 'El cliente está desactivado: no se pueden registrar abonos en sus créditos'; end if;
-                                                                                                                                                                                                                                                                                                                          select * into s from public.cash_sessions where id = p_session for update;
-                                                                                                                                                                                                                                                                                                                            if not found or s.branch_id <> c.branch_id or s.cashier_id <> v_uid or s.status <> 'open' then raise exception 'Caja no disponible'; end if;
-                                                                                                                                                                                                                                                                                                                              if not exists (select 1 from public.payment_methods m where m.id = p_method and m.business_id = c.business_id and m.is_active) then raise exception 'Método de pago no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                v_amt := round(coalesce(p_amount, 0), 2);
-                                                                                                                                                                                                                                                                                                                                  if v_amt <= 0 then raise exception 'Importe no válido'; end if;
-                                                                                                                                                                                                                                                                                                                                    if v_amt > c.balance then raise exception 'El abono excede el saldo'; end if;
-                                                                                                                                                                                                                                                                                                                                      v_new := c.balance - v_amt;
-                                                                                                                                                                                                                                                                                                                                        update public.credits set balance = v_new, status = case when v_new = 0 then 'paid' else 'open' end where id = c.id;
-                                                                                                                                                                                                                                                                                                                                          insert into public.credit_payments (credit_id, sale_id, business_id, branch_id, session_id, cashier_id, payment_method_id, amount, balance_before, balance_after, idempotency_key) values (c.id, c.sale_id, c.business_id, c.branch_id, p_session, v_uid, p_method, v_amt, c.balance, v_new, p_key) returning id into v_id;
-                                                                                                                                                                                                                                                                                                                                            perform private.audit('credit_payment', 'credit_payments', v_id, c.business_id, c.branch_id, jsonb_build_object('credit_id', c.id, 'sale_id', c.sale_id, 'amount', v_amt, 'balance_after', v_new));
-                                                                                                                                                                                                                                                                                                                                              return v_id;
-                                                                                                                                                                                                                                                                                                                                              end;
-                                                                                                                                                                                                                                                                                                                                              $$;
+                                                                                      declare
+                                                                                        v_uid uuid := (select auth.uid()); c public.credits%rowtype; s public.cash_sessions%rowtype;
+                                                                                          v_id uuid; v_amt numeric; v_new numeric;
+                                                                                            v_surcharge numeric := round(coalesce(p_surcharge, 0), 2);
+                                                                                              v_fee_pct numeric; v_fee_fix numeric; v_fee_iva boolean; v_fee numeric; v_expected numeric;
+                                                                                              begin
+                                                                                                if v_uid is null then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                                                                                  if p_key is not null then
+                                                                                                      perform pg_advisory_xact_lock(hashtextextended(v_uid::text || p_key::text, 0));
+                                                                                                          select id into v_id from public.credit_payments where cashier_id = v_uid and idempotency_key = p_key;
+                                                                                                              if found then return v_id; end if;
+                                                                                                                end if;
+                                                                                                                  select * into c from public.credits where id = p_credit for update;
+                                                                                                                    if not found or not private.has_branch_access(c.branch_id) then raise exception 'Operación no permitida' using errcode = '42501'; end if;
+                                                                                                                      if not (private.is_owner() or exists (select 1 from public.assignments a where a.user_id = v_uid and a.branch_id = c.branch_id and a.is_active and a.can_collect_payments)) then raise exception 'No tienes autorización para registrar abonos' using errcode = '42501'; end if;
+                                                                                                                        if not exists (select 1 from public.customers cu where cu.id = c.customer_id and cu.is_active) then raise exception 'El cliente está desactivado: no se pueden registrar abonos en sus créditos'; end if;
+                                                                                                                          select * into s from public.cash_sessions where id = p_session for update;
+                                                                                                                            if not found or s.branch_id <> c.branch_id or s.cashier_id <> v_uid or s.status <> 'open' then raise exception 'Caja no disponible'; end if;
+                                                                                                                              select m.fee_percent, m.fee_fixed, m.fee_iva into v_fee_pct, v_fee_fix, v_fee_iva
+                                                                                                                                  from public.payment_methods m where m.id = p_method and m.business_id = c.business_id and m.is_active;
+                                                                                                                                    if not found then raise exception 'Método de pago no válido'; end if;
+                                                                                                                                      v_amt := round(coalesce(p_amount, 0), 2);
+                                                                                                                                        if v_amt <= 0 then raise exception 'Importe no válido'; end if;
+                                                                                                                                          if v_amt > c.balance then raise exception 'El abono excede el saldo'; end if;
+                                                                                                                                            if v_surcharge < 0 then raise exception 'Recargo no válido'; end if;
+                                                                                                                                              v_expected := private.gross_up_surcharge(v_amt, v_fee_pct, v_fee_fix, v_fee_iva);
+                                                                                                                                                if v_surcharge <> 0 and v_surcharge <> v_expected then
+                                                                                                                                                    raise exception 'El recargo por tarjeta no es válido para este método e importe';
+                                                                                                                                                      end if;
+                                                                                                                                                        v_fee := private.method_fee(v_amt + v_surcharge, v_fee_pct, v_fee_fix, v_fee_iva);
+                                                                                                                                                          v_new := c.balance - v_amt;
+                                                                                                                                                            update public.credits set balance = v_new, status = case when v_new = 0 then 'paid' else 'open' end where id = c.id;
+                                                                                                                                                              insert into public.credit_payments (credit_id, sale_id, business_id, branch_id, session_id, cashier_id, payment_method_id, amount, balance_before, balance_after, idempotency_key, charged_amount, surcharge_amount, fee_amount)
+                                                                                                                                                                  values (c.id, c.sale_id, c.business_id, c.branch_id, p_session, v_uid, p_method, v_amt, c.balance, v_new, p_key, v_amt + v_surcharge, v_surcharge, v_fee)
+                                                                                                                                                                      returning id into v_id;
+                                                                                                                                                                        perform private.audit('credit_payment', 'credit_payments', v_id, c.business_id, c.branch_id,
+                                                                                                                                                                            jsonb_build_object('credit_id', c.id, 'sale_id', c.sale_id, 'amount', v_amt, 'balance_after', v_new,
+                                                                                                                                                                                                   'surcharge', v_surcharge, 'fee', v_fee, 'charged', v_amt + v_surcharge));
+                                                                                                                                                                                                     return v_id;
+                                                                                                                                                                                                     end;
+                                                                                                                                                                                                     $$;
 
 
 --
@@ -2150,24 +2070,6 @@ CREATE FUNCTION public.transfer_stock(p_from uuid, p_to uuid, p_variant uuid, p_
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               return v_id;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               end;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               $$;
-
-
---
--- Name: unlock_my_pin(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.unlock_my_pin() RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  declare v_uid uuid := (select auth.uid());
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  begin
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    if v_uid is null or not private.has_password_session() then raise exception 'Operación no permitida' using errcode = '42501'; end if;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      update public.employee_pins set failed_attempts = 0, locked_until = null, disabled = false where user_id = v_uid;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        perform private.audit('unlock_pin', 'employee_pins', v_uid, null, null, '{}'::jsonb);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          return;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          end;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          $$;
 
 
 --
@@ -2806,7 +2708,11 @@ CREATE TABLE public.credit_payments (
     balance_after numeric(12,2) NOT NULL,
     idempotency_key uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    charged_amount numeric(12,2),
+    surcharge_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    fee_amount numeric(12,2) DEFAULT 0 NOT NULL,
     CONSTRAINT credit_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT credit_payments_charged_check CHECK (((charged_amount IS NULL) OR (charged_amount = (amount + surcharge_amount)))),
     CONSTRAINT credit_payments_check CHECK ((balance_after = (balance_before - amount)))
 );
 
@@ -3642,7 +3548,11 @@ CREATE TABLE public.sale_exchange_payments (
     payment_method_id uuid NOT NULL,
     amount numeric(12,2) NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT sale_exchange_payments_amount_check CHECK ((amount > (0)::numeric))
+    base_amount numeric(12,2),
+    surcharge_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    fee_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT sale_exchange_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT sale_exchange_payments_charged_check CHECK (((base_amount IS NULL) OR (amount = (base_amount + surcharge_amount))))
 );
 
 
@@ -3668,7 +3578,11 @@ CREATE TABLE public.sale_exchanges (
     message text NOT NULL,
     idempotency_key uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    charged_amount numeric(12,2),
+    surcharge_amount numeric(12,2) DEFAULT 0 NOT NULL,
+    fee_amount numeric(12,2) DEFAULT 0 NOT NULL,
     CONSTRAINT sale_exchanges_amount_due_check CHECK ((amount_due >= (0)::numeric)),
+    CONSTRAINT sale_exchanges_charged_check CHECK (((charged_amount IS NULL) OR (charged_amount = (amount_due + surcharge_amount)))),
     CONSTRAINT sale_exchanges_check CHECK ((original_variant_id <> new_variant_id)),
     CONSTRAINT sale_exchanges_check1 CHECK ((difference = (new_price - original_value))),
     CONSTRAINT sale_exchanges_check2 CHECK ((amount_due = GREATEST(difference, (0)::numeric))),
