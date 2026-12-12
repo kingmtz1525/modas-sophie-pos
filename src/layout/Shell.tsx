@@ -67,9 +67,9 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
               return (
                 <button key={b.id} className={active ? 'biz-item on' : 'biz-item'}
                   onClick={() => { selectWorkspace(b.id); if (n <= 1) onClose() }}>
-                  {isTechTheme(b)
-                    ? <span className="biz-ico"><Icon name="phone-case" size={22} /></span>
-                    : <img src={businessMark(b)} alt={b.name} className="biz-logo" />}
+                  {businessMark(b)
+                    ? <img src={businessMark(b)} alt={b.name} className="biz-logo" />
+                    : <span className="biz-ico"><Icon name={isTechTheme(b) ? 'phone-case' : 'store'} size={22} /></span>}
                   <span className="biz-main grow">
                     <strong>{b.name}</strong>
                     <small className="muted">{n === 1 ? '1 sucursal' : `${n} sucursales`}</small>
