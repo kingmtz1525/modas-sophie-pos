@@ -5626,10 +5626,10 @@ CREATE INDEX purchases_supplier_idx ON public.purchases USING btree (supplier_id
 
 
 --
--- Name: quiniela_matches_espn_idx; Type: INDEX; Schema: public; Owner: -
+-- Name: quiniela_matches_round_espn_idx; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX quiniela_matches_espn_idx ON public.quiniela_matches USING btree (espn_event_id);
+CREATE UNIQUE INDEX quiniela_matches_round_espn_idx ON public.quiniela_matches USING btree (round_id, espn_event_id);
 
 
 --
