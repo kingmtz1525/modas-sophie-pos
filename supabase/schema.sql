@@ -2352,6 +2352,7 @@ CREATE TABLE public.checador_bases (
     lat numeric(9,6),
     lng numeric(9,6),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    radius_m integer DEFAULT 100 NOT NULL,
     CONSTRAINT checador_bases_lat_check CHECK (((lat IS NULL) OR ((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric)))),
     CONSTRAINT checador_bases_lng_check CHECK (((lng IS NULL) OR ((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))),
     CONSTRAINT checador_bases_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
@@ -2415,6 +2416,7 @@ CREATE TABLE public.checador_checkpoints (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     bearing_deg numeric,
     line_length_m numeric,
+    tolerance_min integer DEFAULT 3 NOT NULL,
     CONSTRAINT checador_checkpoints_direction_check CHECK ((direction = ANY (ARRAY['salida'::text, 'retorno'::text]))),
     CONSTRAINT checador_checkpoints_lat_check CHECK (((lat IS NULL) OR ((lat >= ('-90'::integer)::numeric) AND (lat <= (90)::numeric)))),
     CONSTRAINT checador_checkpoints_lng_check CHECK (((lng IS NULL) OR ((lng >= ('-180'::integer)::numeric) AND (lng <= (180)::numeric)))),
@@ -2446,6 +2448,22 @@ CREATE TABLE public.checador_departures (
 
 
 --
+-- Name: checador_driver_changes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.checador_driver_changes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    unit_id uuid NOT NULL,
+    from_driver_id uuid,
+    to_driver_id uuid,
+    kind text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checador_driver_changes_kind_check CHECK ((kind = ANY (ARRAY['suplente'::text, 'definitivo'::text, 'regreso'::text])))
+);
+
+
+--
 -- Name: checador_drivers; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2457,6 +2475,11 @@ CREATE TABLE public.checador_drivers (
     license text DEFAULT ''::text NOT NULL,
     status text DEFAULT 'activo'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    license_type text DEFAULT ''::text NOT NULL,
+    license_expiry date,
+    has_tarjeton boolean DEFAULT false NOT NULL,
+    tarjeton_folio text DEFAULT ''::text NOT NULL,
+    tarjeton_expiry date,
     CONSTRAINT checador_drivers_license_check CHECK ((length(license) <= 40)),
     CONSTRAINT checador_drivers_name_check CHECK (((length(name) >= 1) AND (length(name) <= 80))),
     CONSTRAINT checador_drivers_phone_check CHECK ((length(phone) <= 20)),
@@ -2649,6 +2672,15 @@ CREATE TABLE public.checador_units (
     driver_id uuid,
     notes text DEFAULT ''::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    route_id uuid,
+    model text DEFAULT ''::text NOT NULL,
+    substitute_driver_id uuid,
+    substitute_since date,
+    concession_number text DEFAULT ''::text NOT NULL,
+    concession_expiry date,
+    insurance_policy text DEFAULT ''::text NOT NULL,
+    insurance_expiry date,
+    circulation_expiry date,
     CONSTRAINT checador_units_brand_check CHECK ((length(brand) <= 60)),
     CONSTRAINT checador_units_notes_check CHECK ((length(notes) <= 300)),
     CONSTRAINT checador_units_number_check CHECK (((length(unit_number) >= 1) AND (length(unit_number) <= 20))),
@@ -4044,6 +4076,14 @@ ALTER TABLE ONLY public.checador_departures
 
 ALTER TABLE ONLY public.checador_departures
     ADD CONSTRAINT checador_departures_unique UNIQUE (item_id, round_index);
+
+
+--
+-- Name: checador_driver_changes checador_driver_changes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_driver_changes
+    ADD CONSTRAINT checador_driver_changes_pkey PRIMARY KEY (id);
 
 
 --
@@ -6265,6 +6305,38 @@ ALTER TABLE ONLY public.checador_departures
 
 
 --
+-- Name: checador_driver_changes checador_driver_changes_from_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_driver_changes
+    ADD CONSTRAINT checador_driver_changes_from_driver_id_fkey FOREIGN KEY (from_driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_driver_changes checador_driver_changes_to_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_driver_changes
+    ADD CONSTRAINT checador_driver_changes_to_driver_id_fkey FOREIGN KEY (to_driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_driver_changes checador_driver_changes_unit_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_driver_changes
+    ADD CONSTRAINT checador_driver_changes_unit_id_fkey FOREIGN KEY (unit_id) REFERENCES public.checador_units(id) ON DELETE CASCADE;
+
+
+--
+-- Name: checador_driver_changes checador_driver_changes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_driver_changes
+    ADD CONSTRAINT checador_driver_changes_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id);
+
+
+--
 -- Name: checador_drivers checador_drivers_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6422,6 +6494,22 @@ ALTER TABLE ONLY public.checador_routes
 
 ALTER TABLE ONLY public.checador_units
     ADD CONSTRAINT checador_units_driver_id_fkey FOREIGN KEY (driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_units checador_units_route_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_route_id_fkey FOREIGN KEY (route_id) REFERENCES public.checador_routes(id) ON DELETE SET NULL;
+
+
+--
+-- Name: checador_units checador_units_substitute_driver_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.checador_units
+    ADD CONSTRAINT checador_units_substitute_driver_id_fkey FOREIGN KEY (substitute_driver_id) REFERENCES public.checador_drivers(id) ON DELETE SET NULL;
 
 
 --
@@ -7662,6 +7750,19 @@ CREATE POLICY checador_departures_read ON public.checador_departures FOR SELECT 
 --
 
 CREATE POLICY checador_departures_write ON public.checador_departures TO authenticated USING (public.checador_can_edit_route(route_id)) WITH CHECK (public.checador_can_edit_route(route_id));
+
+
+--
+-- Name: checador_driver_changes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.checador_driver_changes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: checador_driver_changes checador_driver_changes_owner; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY checador_driver_changes_owner ON public.checador_driver_changes TO authenticated USING (public.checador_is_owner()) WITH CHECK (public.checador_is_owner());
 
 
 --
