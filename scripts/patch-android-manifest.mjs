@@ -87,6 +87,22 @@ for (const permission of PERMISSIONS) {
   console.log(`Permiso ${permission} agregado a ${MANIFEST}.`)
 }
 
+// Meta-data que pide el plugin ML Kit de escaneo (@capacitor-mlkit/
+// barcode-scanning) dentro de <application>: declara la dependencia del
+// modelo de códigos de barras para que Play Services lo tenga listo.
+const MLKIT_META = '        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />\n'
+if (patched.includes('com.google.mlkit.vision.DEPENDENCIES')) {
+  console.log('El meta-data de ML Kit ya está en el manifiesto.')
+} else {
+  const appEnd = patched.indexOf('</application>')
+  if (appEnd === -1) {
+    console.error('No se encontró </application> en el AndroidManifest.')
+    process.exit(1)
+  }
+  patched = patched.slice(0, appEnd) + MLKIT_META + patched.slice(appEnd)
+  console.log(`Meta-data de ML Kit agregado a ${MANIFEST}.`)
+}
+
 if (patched !== xml) writeFileSync(MANIFEST, patched, 'utf8')
 
 // versionCode creciente por fecha: la plantilla de Capacitor siempre

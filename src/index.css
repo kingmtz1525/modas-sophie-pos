@@ -1184,6 +1184,14 @@ html, body { overflow-x: clip; }
    completa sobre todo lo demás, marco guía y botones grandes. Sin
    color-mix: la tablet vieja no lo entiende y aquí no hace falta. */
 .scan-overlay { position: fixed; inset: 0; z-index: 70; background: #000; color: #fff; overflow: hidden; }
+/* Escáner nativo ML Kit (APK): la cámara va detrás del WebView, así que
+   todo el fondo debe ser transparente y solo se ve nuestro overlay
+   (título, marco, estado y botones). La clase la pone BarcodeScanner en
+   body al arrancar el escaneo nativo y la quita al cerrar. */
+html:has(body.barcode-scanner-active) { background: transparent; }
+body.barcode-scanner-active { visibility: hidden; background: transparent; }
+body.barcode-scanner-active .scan-overlay { visibility: visible; }
+.scan-overlay-native { background: transparent; }
 .scan-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan-video-hidden { visibility: hidden; }
 .scan-video::-webkit-media-controls,
