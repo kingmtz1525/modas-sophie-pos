@@ -4,6 +4,8 @@
  * (flujo nativo PKCE en la APK "Sophie POS Web", ver src/lib/nativeOAuth.ts)
  * y el permiso de cámara para el lector de código de barras de SOPHIE PHONE
  * (getUserMedia en el WebView lo exige; sin él, la cámara nunca abre).
+ * También sube versionCode/versionName en android/app/build.gradle a un
+ * valor creciente por fecha, para que instalar encima sí actualice.
  *
  * Lo usa el workflow de GitHub Actions DESPUÉS de `npx cap sync android`,
  * porque `android/` no vive en el repo: se regenera en cada build y el
@@ -16,6 +18,7 @@
  * Si no encuentra MainActivity, termina con exit 1 y un mensaje claro.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const SCHEME = 'com.modassophie.pos.webview'
 const MANIFEST = process.argv[2] ?? 'android/app/src/main/AndroidManifest.xml'
@@ -85,3 +88,33 @@ for (const permission of PERMISSIONS) {
 }
 
 if (patched !== xml) writeFileSync(MANIFEST, patched, 'utf8')
+
+// versionCode creciente por fecha: la plantilla de Capacitor siempre
+// compila con versionCode 1, y al instalar encima una APK con el mismo
+// versionCode Android puede no actualizar el binario (sospecha de que el
+// teléfono de Cesar seguía con la APK vieja sin MODIFY_AUDIO_SETTINGS
+// aunque "instaló" la nueva, 2026-12-16). Segundos desde epoch cabe en el
+// máximo de Android (2,100,000,000) hasta 2036. versionName legible con
+// la fecha/hora de compilación para poder confirmar en Ajustes qué APK
+// quedó instalada.
+const BUILD_GRADLE = join(dirname(MANIFEST), '..', '..', 'build.gradle')
+let gradle
+try {
+  gradle = readFileSync(BUILD_GRADLE, 'utf8')
+} catch {
+  console.error(`No se encontró el build.gradle de la app en ${BUILD_GRADLE}. ¿Se ejecutó 'npx cap sync android' antes?`)
+  process.exit(1)
+}
+const now = new Date()
+const pad = (n) => String(n).padStart(2, '0')
+const versionCode = Math.floor(now.getTime() / 1000)
+const versionName = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}.${pad(now.getHours())}${pad(now.getMinutes())}`
+if (!/versionCode\s*=?\s*\d+/.test(gradle) || !/versionName\s*=?\s*["'][^"']*["']/.test(gradle)) {
+  console.error(`No se encontraron versionCode/versionName en ${BUILD_GRADLE}; no se puede subir la versión de la APK.`)
+  process.exit(1)
+}
+const patchedGradle = gradle
+  .replace(/versionCode\s*=?\s*\d+/, `versionCode ${versionCode}`)
+  .replace(/versionName\s*=?\s*["'][^"']*["']/, `versionName "${versionName}"`)
+writeFileSync(BUILD_GRADLE, patchedGradle, 'utf8')
+console.log(`Versión de la APK subida en ${BUILD_GRADLE}: versionCode ${versionCode}, versionName ${versionName}.`)

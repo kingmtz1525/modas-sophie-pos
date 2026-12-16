@@ -146,20 +146,26 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
       // Capacitor; Reintentar relanza este arranque y repite la petición.
       // Si el plugin no existe (APK vieja) o falla, se cae al intento de
       // siempre con getUserMedia para no romper nada.
+      // Detalle técnico corto al final del aviso, para diagnosticar con la
+      // captura de Cesar qué paso está negando la cámara.
+      let permDetail = 'n/a'
+      const withDetail = (msg: string, cameraDetail: string) =>
+        `${msg} (detalle: permiso=${permDetail}, cámara=${cameraDetail})`
       if (Capacitor.isNativePlatform()) {
         try {
           const { Camera } = await import('@capacitor/camera')
           const perm = await Camera.requestPermissions({ permissions: ['camera'] })
+          permDetail = perm.camera
           if (!alive) return
           if (perm.camera !== 'granted') {
-            setError(permissionError)
+            setError(withDetail(permissionError, 'sin intentar'))
             return
           }
-        } catch { /* sin plugin: se intenta getUserMedia igual */ }
+        } catch { permDetail = 'error' /* sin plugin: se intenta getUserMedia igual */ }
         if (!alive) return
       }
       if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Este navegador no permite usar la cámara. Escribe el código a mano o usa el lector físico.')
+        setError(withDetail('Este navegador no permite usar la cámara. Escribe el código a mano o usa el lector físico.', 'no disponible'))
         return
       }
       try {
@@ -170,11 +176,12 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
       } catch (e) {
         if (!alive) return
         const name = e instanceof Error ? e.name : ''
-        setError(name === 'NotAllowedError' || name === 'SecurityError'
+        setError(withDetail(name === 'NotAllowedError' || name === 'SecurityError'
           ? permissionError
           : name === 'NotFoundError' || name === 'OverconstrainedError'
             ? 'No se encontró una cámara en este teléfono. Escribe el código a mano.'
-            : 'No se pudo abrir la cámara. Cierra otras apps que la estén usando y vuelve a intentar.')
+            : 'No se pudo abrir la cámara. Cierra otras apps que la estén usando y vuelve a intentar.',
+        name || 'error desconocido'))
         return
       }
       if (!alive) { stream.getTracks().forEach((t) => t.stop()); return }
@@ -189,7 +196,7 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
       setReady(true)
       if (!(await startNative(video))) {
         try { await startZxing(video, stream) } catch {
-          if (alive) setError('No se pudo iniciar el lector en este navegador. Escribe el código a mano.')
+          if (alive) setError(withDetail('No se pudo iniciar el lector en este navegador. Escribe el código a mano.', 'lector no inició'))
         }
       }
     }
