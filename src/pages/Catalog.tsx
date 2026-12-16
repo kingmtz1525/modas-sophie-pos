@@ -122,6 +122,7 @@ export default function Catalog() {
   const [stock, setStock] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [q, setQ] = useState('')
+  const [searchScanning, setSearchScanning] = useState(false)
   const [inactive, setInactive] = useState(false)
   // Al llegar desde Inicio (tarjeta "Por reponer" o "Ver inventario") el filtro
   // de stock bajo ya viene activo en el estado de navegación.
@@ -215,8 +216,19 @@ export default function Catalog() {
         <Icon name="search" size={19} />
         <input placeholder="Buscar producto, SKU o talla" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar producto por nombre, SKU o talla" />
         {q && <button type="button" className="icon-btn" aria-label="Limpiar búsqueda" onClick={() => setQ('')}><Icon name="x" size={18} /></button>}
-        <Icon name="barcode" size={19} />
+        {isTechTheme(business) && (
+          <button type="button" className="icon-btn" aria-label="Escanear código de barras con la cámara" onClick={() => setSearchScanning(true)}>
+            <Icon name="barcode" size={19} />
+          </button>
+        )}
       </div>
+      {searchScanning && isTechTheme(business) && (
+        <Suspense fallback={null}>
+          <BarcodeScanner title="Escanear código" hint="Apunta la cámara al código de barras del artículo"
+            onScan={(code) => { setQ(code); setSearchScanning(false) }}
+            onClose={() => setSearchScanning(false)} />
+        </Suspense>
+      )}
       <div className="cat-chips">
         <button type="button" className={!lowOnly && !outOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => { setLowOnly(false); setOutOnly(false) }}>Todos</button>
         <button type="button" className={lowOnly ? 'cat-chip on' : 'cat-chip'} onClick={() => { setLowOnly(!lowOnly); setOutOnly(false) }}><span className="chip-dot amber" aria-hidden="true" />Stock bajo <span className="chip-count">{lowCount}</span></button>
