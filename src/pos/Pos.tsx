@@ -1,7 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
-import { businessLogo, useLogos } from '../lib/theme'
+import { businessLogo, isTechTheme, useLogos } from '../lib/theme'
+import type { ScanStatus } from '../ui/BarcodeScanner'
+
+// El lector con cámara se carga aparte, solo al abrirlo (y solo existe en
+// SOPHIE PHONE: en Modas Sophie ni el botón aparece).
+const BarcodeScanner = lazy(() => import('../ui/BarcodeScanner'))
 import { colorHex, colorLabel } from '../lib/colors'
 import { norm } from '../lib/fetchAll'
 import { productIcon } from '../lib/productIcon'
@@ -44,6 +49,11 @@ export default function Pos() {
   }, [carts, profile, branch, err])
   const [q, setQ] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
+  // Lector de código de barras con cámara: solo el negocio de accesorios
+  // (mismo criterio que el tema tech). En Modas Sophie no hay botón.
+  const scanEnabled = isTechTheme(business)
+  const [scanning, setScanning] = useState(false)
+  const [scanStatus, setScanStatus] = useState<ScanStatus | null>(null)
   const [cat, setCat] = useState('') // '' = todas las categorías
   const [pick, setPick] = useState<ProdGroup | null>(null)
   const [quick, setQuick] = useState(false)
@@ -180,15 +190,32 @@ export default function Pos() {
   // Agregar al carrito con tope de existencias (AUD-05): el servidor ya lo
   // bloquea al cobrar, pero aquí se avisa antes de que el cajero venda de más.
   const stockOf = (variantId: string | null) => (variantId ? data.stock[variantId] ?? 0 : null)
+  const addLine = (c: Cart, v: VariantRow): Cart => {
+    const i = c.lines.findIndex((l) => l.variantId === v.id)
+    if (i >= 0) { const lines = [...c.lines]; lines[i] = { ...lines[i], qty: lines[i].qty + 1 }; return { ...c, lines } }
+    return { ...c, lines: [...c.lines, { id: crypto.randomUUID(), variantId: v.id, description: v.label, unitPrice: v.sale_price, qty: 1, discount: 0 }] }
+  }
   const add = (v: VariantRow) => {
     const st = data.stock[v.id] ?? 0
     const current = cart.lines.find((l) => l.variantId === v.id)?.qty ?? 0
     if (current + 1 > st) return err(`Solo hay ${st} disp. de ${v.label}`)
-    setCart((c) => {
-      const i = c.lines.findIndex((l) => l.variantId === v.id)
-      if (i >= 0) { const lines = [...c.lines]; lines[i] = { ...lines[i], qty: lines[i].qty + 1 }; return { ...c, lines } }
-      return { ...c, lines: [...c.lines, { id: crypto.randomUUID(), variantId: v.id, description: v.label, unitPrice: v.sale_price, qty: 1, discount: 0 }] }
-    })
+    setCart((c) => addLine(c, v))
+  }
+  // Escaneo seguido: las lecturas llegan sin re-render de por medio, así que
+  // el carrito activo se espeja en una ref que se actualiza al instante con
+  // cada artículo agregado; el tope de existencias es el mismo de add().
+  const cartRef = useRef(cart)
+  useEffect(() => { cartRef.current = cart }, [cart])
+  const onScanCode = (code: string) => {
+    const v = data.rows.find((r) => r.sku && norm(r.sku) === norm(code))
+    if (!v) { setScanStatus({ kind: 'err', text: `Código no encontrado: ${code}` }); return }
+    const st = data.stock[v.id] ?? 0
+    const current = cartRef.current.lines.find((l) => l.variantId === v.id)?.qty ?? 0
+    if (st <= 0) { setScanStatus({ kind: 'err', text: `Sin existencias: ${v.label}` }); return }
+    if (current + 1 > st) { setScanStatus({ kind: 'err', text: `Solo hay ${st} disp. de ${v.label}` }); return }
+    cartRef.current = addLine(cartRef.current, v)
+    setCart((c) => addLine(c, v))
+    setScanStatus({ kind: 'ok', text: `✓ ${v.label} · ${money(v.sale_price)}${current + 1 > 1 ? ` · van ${current + 1}` : ''}` })
   }
   // Cambiar la cantidad de una línea, sin pasar de las existencias.
   const setQty = (id: string, qty: number) => {
@@ -339,13 +366,21 @@ export default function Pos() {
             ))}
           </div>
         )}
-        <div className="input-icon search-box pos-search">
-          <Icon name="search" size={18} />
-          <input ref={searchRef} inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
-            onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
-          {q !== '' && (
-            <button type="button" className="pos-search-clear" aria-label="Limpiar búsqueda"
-              onClick={() => { setQ(''); setCat(''); searchRef.current?.focus() }}>✕</button>
+        <div className="pos-search-row">
+          <div className="input-icon search-box pos-search">
+            <Icon name="search" size={18} />
+            <input ref={searchRef} inputMode="search" enterKeyHint="search" placeholder="Buscar producto" value={q} aria-label="Buscar producto por nombre o SKU"
+              onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() === '') setCat('') }} onKeyDown={onSearchKey} />
+            {q !== '' && (
+              <button type="button" className="pos-search-clear" aria-label="Limpiar búsqueda"
+                onClick={() => { setQ(''); setCat(''); searchRef.current?.focus() }}>✕</button>
+            )}
+          </div>
+          {scanEnabled && (
+            <button type="button" className="scan-open-btn" aria-label="Escanear código de barras con la cámara"
+              onClick={() => { setScanStatus(null); setScanning(true) }}>
+              <Icon name="barcode" size={24} />
+            </button>
           )}
         </div>
         {matchCats.length > 0 && (
@@ -482,7 +517,7 @@ export default function Pos() {
           un modal abierto: con z-index por encima del overlay tapaba el
           botón del modal (p. ej. "Guardar nombre" al renombrar) y no se
           podía usar. */}
-      {cart.lines.length > 0 && !paying && !pick && !quick && !renaming && !ticket && (
+      {cart.lines.length > 0 && !paying && !pick && !quick && !renaming && !ticket && !scanning && (
         <button type="button" className="btn btn-primary pos-fab" disabled={total <= 0} onClick={() => setPaying(true)}>
           {payCredit ? `A crédito · ${money(total)}` : `Cobrar · ${money(total)}`}
         </button>
@@ -520,6 +555,13 @@ export default function Pos() {
         </Modal>
       )}
       {ticket && <Ticket saleId={ticket.saleId} customerName={ticket.customerName} smsPhone={ticket.smsPhone} onClose={() => setTicket(null)} />}
+      {scanning && scanEnabled && (
+        <Suspense fallback={null}>
+          <BarcodeScanner title={`Escanear código · ${business?.name ?? ''}`} status={scanStatus}
+            hint="Apunta al código de cada artículo; se agregan a la venta uno tras otro"
+            onScan={onScanCode} onClose={() => setScanning(false)} />
+        </Suspense>
+      )}
     </div>
   )
 }

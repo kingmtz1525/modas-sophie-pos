@@ -1,6 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
+import { isTechTheme } from '../lib/theme'
+
+// El lector con cámara se carga aparte, solo al abrirlo (y solo existe en
+// SOPHIE PHONE: en Modas Sophie los campos SKU quedan como siempre).
+const BarcodeScanner = lazy(() => import('../ui/BarcodeScanner'))
 import { supabase } from '../lib/supabase'
 import { fetchAll, norm } from '../lib/fetchAll'
 import { bustCatalogCache } from '../lib/catalogCache'
@@ -72,6 +77,39 @@ function buildVariants(rows: VRow[]): { variants: Record<string, unknown>[] } | 
     variants.push({ sku: sku || null, size: r.size.trim(), color: r.color.trim(), sale_price: price, cost, min_stock: min, quantity: qty })
   }
   return { variants }
+}
+
+/**
+ * Campo SKU con botón de escaneo con cámara (solo SOPHIE PHONE, vía
+ * scanEnabled). Al leer un código se rellena el campo y el lector se cierra.
+ * Sin scanEnabled es el campo de siempre, sin botón ni rastro.
+ */
+function SkuField({ label, hint, value, onChange, scanEnabled, placeholder = 'Opcional', ariaLabel, compact }: {
+  label?: string; hint?: string; value: string; onChange: (v: string) => void
+  scanEnabled: boolean; placeholder?: string; ariaLabel?: string; compact?: boolean
+}) {
+  const [scanning, setScanning] = useState(false)
+  const row = (
+    <div className="sku-field-row">
+      <input className={compact ? 'var-sku-input' : undefined} maxLength={60} placeholder={placeholder}
+        aria-label={ariaLabel} value={value} onChange={(e) => onChange(e.target.value)} />
+      {scanEnabled && (
+        <button type="button" className={compact ? 'sku-scan-btn sm' : 'sku-scan-btn'}
+          aria-label="Escanear código de barras con la cámara"
+          onClick={(e) => { e.preventDefault(); setScanning(true) }}>
+          <Icon name="barcode" size={compact ? 20 : 22} />
+        </button>
+      )}
+      {scanning && scanEnabled && (
+        <Suspense fallback={null}>
+          <BarcodeScanner title="Escanear código" hint="Apunta la cámara al código de barras del artículo"
+            onScan={(code) => { onChange(code.slice(0, 60)); setScanning(false) }}
+            onClose={() => setScanning(false)} />
+        </Suspense>
+      )}
+    </div>
+  )
+  return label ? <Field label={label} hint={hint}>{row}</Field> : row
 }
 
 export default function Catalog() {
@@ -259,7 +297,7 @@ export default function Catalog() {
       )}
       {editing && (
         <ProductModal id={editing === 'new' ? null : editing} cats={cats} prods={prods} vars={vars} costs={costs} stock={stock} businessId={business.id}
-          onClose={() => setEditing(null)} reload={load} />
+          scanEnabled={isTechTheme(business)} onClose={() => setEditing(null)} reload={load} />
       )}
       {catsOpen && <CategoriesModal cats={cats} counts={catCounts} businessId={business.id} onClose={() => setCatsOpen(false)} reload={load} />}
       {catPickOpen && (
@@ -285,9 +323,9 @@ export default function Catalog() {
 
 /** Ventana de variantes del producto: crear varias de golpe con chips (tallas × colores)
     o una por una, con la lista en filas compactas y Guardar fijo abajo. */
-function VariantsScreen({ rows, setRows, productName, branchName, defaults, doneLabel, busy, onDone, onClose }: {
+function VariantsScreen({ rows, setRows, productName, branchName, defaults, doneLabel, busy, scanEnabled, onDone, onClose }: {
   rows: VRow[]; setRows: (r: VRow[]) => void; productName: string; branchName: string | null
-  defaults: { price: string; cost: string; min: string }; doneLabel: string; busy?: boolean; onDone: () => void; onClose: () => void
+  defaults: { price: string; cost: string; min: string }; doneLabel: string; busy?: boolean; scanEnabled: boolean; onDone: () => void; onClose: () => void
 }) {
   const { err } = useUi()
   // Modo "Una por una": formulario sencillo de una variante.
@@ -464,7 +502,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
               <Field label="Stock"><input inputMode="numeric" placeholder="0" value={qty} disabled={!branchName} onChange={(e) => setQty(e.target.value)} /></Field>
               <Field label="Stock mín."><input inputMode="numeric" placeholder={defaults.min || '0'} value={min} onChange={(e) => setMin(e.target.value)} /></Field>
             </div>
-            <Field label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva."><input maxLength={60} placeholder="Opcional" value={sku} onChange={(e) => setSku(e.target.value)} /></Field>
+            <SkuField label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva." value={sku} onChange={setSku} scanEnabled={scanEnabled} />
             <div className="row">
               <Button onClick={save}>{editIndex === null ? 'Agregar variante' : 'Guardar cambios'}</Button>
               {editIndex !== null && <Button variant="ghost" onClick={reset}>Cancelar</Button>}
@@ -493,7 +531,7 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
                 <div className="var-main">
                   <strong>{label}</strong>
                   <small className="var-sub">{money(parseMoney(r.price || defaults.price) || 0)}</small>
-                  <input className="var-sku-input" maxLength={60} placeholder="SKU (opcional)" aria-label={`SKU de ${label}`} value={r.sku} onChange={(e) => setRowSku(i, e.target.value)} />
+                  <SkuField compact placeholder="SKU (opcional)" ariaLabel={`SKU de ${label}`} value={r.sku} onChange={(v) => setRowSku(i, v)} scanEnabled={scanEnabled} />
                 </div>
                 <div className="var-actions">
                   <div className="stepper sm">
@@ -516,9 +554,9 @@ function VariantsScreen({ rows, setRows, productName, branchName, defaults, done
   )
 }
 
-function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose, reload }: {
+function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEnabled, onClose, reload }: {
   id: string | null; cats: Cat[]; prods: Prod[]; vars: Var[]; costs: Record<string, number>; stock: Record<string, number>
-  businessId: string; onClose: () => void; reload: () => Promise<void>
+  businessId: string; scanEnabled: boolean; onClose: () => void; reload: () => Promise<void>
 }) {
   const { branch } = useAuth()
   const { err, ok, confirm } = useUi()
@@ -679,12 +717,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
                 <Icon name="chevron" size={18} />
               </button>
               {!hasVariants && (
-                <Field label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva.">
-                  <div className="input-icon">
-                    <Icon name="barcode" size={18} />
-                    <input maxLength={60} placeholder="Opcional" value={sku} onChange={(e) => setSku(e.target.value)} />
-                  </div>
-                </Field>
+                <SkuField label="SKU o código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva." value={sku} onChange={setSku} scanEnabled={scanEnabled} />
               )}
               <button className={more ? 'link more-link open' : 'link more-link'} type="button" onClick={() => setMore(!more)}>{more ? 'Ocultar datos adicionales' : 'Más datos: marca, modelos, descripción'}<span className="more-chev"><Icon name="chevron" size={16} /></span></button>
               {more && moreFields}
@@ -741,19 +774,19 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, onClose
       {variantsOpen && (
         <VariantsScreen rows={rows} setRows={setRows} productName={name.trim()} branchName={branch?.name ?? null}
           defaults={currentId ? { price: '', cost: '', min: '' } : { price, cost, min }}
-          doneLabel={currentId ? 'Guardar variantes en el producto' : 'Listo'} busy={busy}
+          doneLabel={currentId ? 'Guardar variantes en el producto' : 'Listo'} busy={busy} scanEnabled={scanEnabled}
           onDone={currentId ? addVariants : () => setVariantsOpen(false)} onClose={() => setVariantsOpen(false)} />
       )}
       {variantId && currentId && (
-        <VariantModal productId={currentId} businessId={businessId} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} onClose={() => setVariantId(null)} reload={reload} />
+        <VariantModal productId={currentId} businessId={businessId} variant={vars.find((v) => v.id === variantId) ?? null} cost={costs[variantId]} scanEnabled={scanEnabled} onClose={() => setVariantId(null)} reload={reload} />
       )}
       {moving && <MoveModal row={moving} onClose={() => setMoving(null)} reload={reload} />}
     </Modal>
   )
 }
 
-function VariantModal({ productId, businessId, variant, cost, onClose, reload }: {
-  productId: string; businessId: string; variant: Var | null; cost: number | undefined; onClose: () => void; reload: () => Promise<void>
+function VariantModal({ productId, businessId, variant, cost, scanEnabled, onClose, reload }: {
+  productId: string; businessId: string; variant: Var | null; cost: number | undefined; scanEnabled: boolean; onClose: () => void; reload: () => Promise<void>
 }) {
   const { profile, isOwner } = useAuth()
   const { err, ok, confirm } = useUi()
@@ -861,9 +894,7 @@ function VariantModal({ productId, businessId, variant, cost, onClose, reload }:
         )}
         <div className="row row-2">
           <Field label="Existencia mínima"><input inputMode="numeric" placeholder="0" value={min} onChange={(e) => setMin(e.target.value)} /></Field>
-          <Field label="SKU / código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva.">
-            <input value={sku} maxLength={60} placeholder="Opcional" onChange={(e) => setSku(e.target.value)} />
-          </Field>
+          <SkuField label="SKU / código de barras (opcional)" hint="Solo si quieres ponerle código; si lo dejas vacío, no lleva." value={sku} onChange={setSku} scanEnabled={scanEnabled} />
         </div>
       </div>
       <div className="modal-foot variant-foot">

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Agrega al AndroidManifest el intent-filter del deep link de Google
- * (flujo nativo PKCE en la APK "Sophie POS Web", ver src/lib/nativeOAuth.ts).
+ * (flujo nativo PKCE en la APK "Sophie POS Web", ver src/lib/nativeOAuth.ts)
+ * y el permiso de cámara para el lector de código de barras de SOPHIE PHONE
+ * (getUserMedia en el WebView lo exige; sin él, la cámara nunca abre).
  *
  * Lo usa el workflow de GitHub Actions DESPUÉS de `npx cap sync android`,
  * porque `android/` no vive en el repo: se regenera en cada build y el
@@ -49,11 +51,25 @@ if (activityStart === -1 || activityEnd === -1) {
 const blockEnd = activityEnd + '</activity>'.length
 const block = xml.slice(activityStart, blockEnd)
 
+let patched = xml
 if (block.includes(`android:scheme="${SCHEME}"`)) {
-  console.log(`El deep link ${SCHEME}:// ya está en MainActivity, no se cambió nada.`)
-  process.exit(0)
+  console.log(`El deep link ${SCHEME}:// ya está en MainActivity.`)
+} else {
+  patched = xml.slice(0, activityEnd) + INTENT_FILTER + xml.slice(activityEnd)
+  console.log(`Intent-filter del deep link ${SCHEME}://auth/callback agregado a MainActivity en ${MANIFEST}.`)
 }
 
-const patched = xml.slice(0, activityEnd) + INTENT_FILTER + xml.slice(activityEnd)
-writeFileSync(MANIFEST, patched, 'utf8')
-console.log(`Intent-filter del deep link ${SCHEME}://auth/callback agregado a MainActivity en ${MANIFEST}.`)
+const CAMERA_PERMISSION = '    <uses-permission android:name="android.permission.CAMERA" />\n'
+if (patched.includes('android.permission.CAMERA')) {
+  console.log('El permiso de cámara ya está en el manifiesto.')
+} else {
+  const appStart = patched.indexOf('<application')
+  if (appStart === -1) {
+    console.error('No se encontró <application> en el AndroidManifest.')
+    process.exit(1)
+  }
+  patched = patched.slice(0, appStart) + CAMERA_PERMISSION + patched.slice(appStart)
+  console.log(`Permiso de cámara agregado a ${MANIFEST}.`)
+}
+
+if (patched !== xml) writeFileSync(MANIFEST, patched, 'utf8')
