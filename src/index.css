@@ -1185,6 +1185,12 @@ html, body { overflow-x: clip; }
    color-mix: la tablet vieja no lo entiende y aquí no hace falta. */
 .scan-overlay { position: fixed; inset: 0; z-index: 70; background: #000; color: #fff; overflow: hidden; }
 .scan-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scan-video-hidden { visibility: hidden; }
+.scan-video::-webkit-media-controls,
+.scan-video::-webkit-media-controls-enclosure,
+.scan-video::-webkit-media-controls-panel,
+.scan-video::-webkit-media-controls-play-button,
+.scan-video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
 .scan-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: calc(.8rem + env(safe-area-inset-top)) 1rem 1.6rem; background: linear-gradient(to bottom, rgba(0, 0, 0, .65), rgba(0, 0, 0, 0)); }
 .scan-top strong { font-size: 1.15rem; font-weight: 800; letter-spacing: -.01em; min-width: 0; overflow-wrap: break-word; }
 .scan-close { flex-shrink: 0; width: 52px; height: 52px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .45); background: rgba(0, 0, 0, .45); color: #fff; display: grid; place-items: center; cursor: pointer; }

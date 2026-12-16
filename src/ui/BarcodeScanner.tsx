@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { Icon, useBodyScrollLock } from './ui'
 import { registerBackAction } from '../lib/backStack'
 import { cleanScannedCode, shouldAcceptScan, type LastScan } from '../lib/barcode'
@@ -43,6 +44,9 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
   useEffect(() => { onScanRef.current = onScan; onCloseRef.current = onClose })
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  // Cada "Reintentar" sube el intento y relanza el arranque de la cámara
+  // sin cerrar el lector (p. ej. tras dar el permiso en Ajustes).
+  const [attempt, setAttempt] = useState(0)
   const [torchOn, setTorchOn] = useState(false)
   const [hasTorch, setHasTorch] = useState(false)
   const trackRef = useRef<MediaStreamTrack | null>(null)
@@ -128,6 +132,10 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
     }
 
     const start = async () => {
+      setError(null)
+      setReady(false)
+      setTorchOn(false)
+      setHasTorch(false)
       if (!navigator.mediaDevices?.getUserMedia) {
         setError('Este navegador no permite usar la cámara. Escribe el código a mano o usa el lector físico.')
         return
@@ -141,7 +149,9 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
         if (!alive) return
         const name = e instanceof Error ? e.name : ''
         setError(name === 'NotAllowedError' || name === 'SecurityError'
-          ? 'No diste permiso para usar la cámara. Actívalo en los ajustes del navegador y vuelve a intentar.'
+          ? Capacitor.isNativePlatform()
+            ? 'No diste permiso para usar la cámara. Actívalo en Ajustes del teléfono > Apps > Sophie POS > Permisos > Cámara y toca Reintentar.'
+            : 'No diste permiso para usar la cámara. Actívalo en los ajustes del navegador (permiso de cámara para este sitio) y toca Reintentar.'
           : name === 'NotFoundError' || name === 'OverconstrainedError'
             ? 'No se encontró una cámara en este teléfono. Escribe el código a mano.'
             : 'No se pudo abrir la cámara. Cierra otras apps que la estén usando y vuelve a intentar.')
@@ -173,7 +183,7 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
       trackRef.current = null
       if (audio) void audio.close().catch(() => undefined)
     }
-  }, [])
+  }, [attempt])
 
   const toggleTorch = async () => {
     const track = trackRef.current
@@ -186,7 +196,9 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
 
   return (
     <div className="scan-overlay" role="dialog" aria-modal="true" aria-label={title}>
-      <video ref={videoRef} className="scan-video" autoPlay playsInline muted />
+      {/* Oculto hasta que haya stream: sin él, el WebView pinta un botón
+          de play gigante sobre el video vacío. */}
+      <video ref={videoRef} className={ready && !error ? 'scan-video' : 'scan-video scan-video-hidden'} autoPlay playsInline muted />
       <div className="scan-top">
         <strong>{title}</strong>
         <button type="button" className="scan-close" aria-label="Cerrar lector" onClick={onClose}><Icon name="x" size={24} /></button>
@@ -202,7 +214,10 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
         {error ? (
           <div className="scan-error" role="alert">
             <p>{error}</p>
-            <button type="button" className="btn btn-primary scan-done" onClick={onClose}>Cerrar</button>
+            <div className="scan-actions">
+              <button type="button" className="btn btn-ghost scan-done" onClick={onClose}>Cerrar</button>
+              <button type="button" className="btn btn-primary scan-done" onClick={() => setAttempt((a) => a + 1)}>Reintentar</button>
+            </div>
           </div>
         ) : (
           <>
