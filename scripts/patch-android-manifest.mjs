@@ -59,17 +59,29 @@ if (block.includes(`android:scheme="${SCHEME}"`)) {
   console.log(`Intent-filter del deep link ${SCHEME}://auth/callback agregado a MainActivity en ${MANIFEST}.`)
 }
 
-const CAMERA_PERMISSION = '    <uses-permission android:name="android.permission.CAMERA" />\n'
-if (patched.includes('android.permission.CAMERA')) {
-  console.log('El permiso de cámara ya está en el manifiesto.')
-} else {
+// Capacitor (BridgeWebChromeClient.onPermissionRequest) solo concede la
+// captura de video al WebView si el manifiesto declara CAMERA **y**
+// MODIFY_AUDIO_SETTINGS; con solo CAMERA deniega getUserMedia aunque el
+// usuario haya activado el permiso en Ajustes (comprobado en teléfono
+// 2026-12-16). Por eso van los dos.
+const PERMISSIONS = [
+  'android.permission.CAMERA',
+  'android.permission.MODIFY_AUDIO_SETTINGS',
+]
+for (const permission of PERMISSIONS) {
+  if (patched.includes(permission)) {
+    console.log(`El permiso ${permission} ya está en el manifiesto.`)
+    continue
+  }
   const appStart = patched.indexOf('<application')
   if (appStart === -1) {
     console.error('No se encontró <application> en el AndroidManifest.')
     process.exit(1)
   }
-  patched = patched.slice(0, appStart) + CAMERA_PERMISSION + patched.slice(appStart)
-  console.log(`Permiso de cámara agregado a ${MANIFEST}.`)
+  patched = patched.slice(0, appStart)
+    + `    <uses-permission android:name="${permission}" />\n`
+    + patched.slice(appStart)
+  console.log(`Permiso ${permission} agregado a ${MANIFEST}.`)
 }
 
 if (patched !== xml) writeFileSync(MANIFEST, patched, 'utf8')
