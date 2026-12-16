@@ -131,11 +131,33 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
       if (!alive) stopZxing()
     }
 
+    const permissionError = Capacitor.isNativePlatform()
+      ? 'No diste permiso para usar la cámara. Actívalo en Ajustes del teléfono > Apps > Sophie POS > Permisos > Cámara y toca Reintentar.'
+      : 'No diste permiso para usar la cámara. Actívalo en los ajustes del navegador (permiso de cámara para este sitio) y toca Reintentar.'
+
     const start = async () => {
       setError(null)
       setReady(false)
       setTorchOn(false)
       setHasTorch(false)
+      // En la APK el WebView niega getUserMedia (NotAllowedError) aunque el
+      // permiso de Android ya esté activado en Ajustes, si la app nunca lo
+      // pidió en tiempo de ejecución. Se pide primero con el plugin de
+      // Capacitor; Reintentar relanza este arranque y repite la petición.
+      // Si el plugin no existe (APK vieja) o falla, se cae al intento de
+      // siempre con getUserMedia para no romper nada.
+      if (Capacitor.isNativePlatform()) {
+        try {
+          const { Camera } = await import('@capacitor/camera')
+          const perm = await Camera.requestPermissions({ permissions: ['camera'] })
+          if (!alive) return
+          if (perm.camera !== 'granted') {
+            setError(permissionError)
+            return
+          }
+        } catch { /* sin plugin: se intenta getUserMedia igual */ }
+        if (!alive) return
+      }
       if (!navigator.mediaDevices?.getUserMedia) {
         setError('Este navegador no permite usar la cámara. Escribe el código a mano o usa el lector físico.')
         return
@@ -149,9 +171,7 @@ export default function BarcodeScanner({ title = 'Escanear código', hint, statu
         if (!alive) return
         const name = e instanceof Error ? e.name : ''
         setError(name === 'NotAllowedError' || name === 'SecurityError'
-          ? Capacitor.isNativePlatform()
-            ? 'No diste permiso para usar la cámara. Actívalo en Ajustes del teléfono > Apps > Sophie POS > Permisos > Cámara y toca Reintentar.'
-            : 'No diste permiso para usar la cámara. Actívalo en los ajustes del navegador (permiso de cámara para este sitio) y toca Reintentar.'
+          ? permissionError
           : name === 'NotFoundError' || name === 'OverconstrainedError'
             ? 'No se encontró una cámara en este teléfono. Escribe el código a mano.'
             : 'No se pudo abrir la cámara. Cierra otras apps que la estén usando y vuelve a intentar.')
