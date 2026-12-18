@@ -212,6 +212,8 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .side-close { display: none; }
 @media (max-width: 999px) { .side-close { display: inline-flex; } }
 .side-logo { height: 40px; width: auto; max-width: 150px; object-fit: contain; }
+/* Negocio sin imagen de logo (Sophie Accesorios): su nombre en texto. */
+.side-brand-text { font-size: 1rem; font-weight: 800; letter-spacing: .02em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who { display: flex; flex-direction: column; gap: .3rem; min-width: 0; flex: 1; } .who strong { font-size: 1.02rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .role-chip { align-self: flex-start; background: var(--accent-soft, var(--tonal)); color: var(--accent); font-size: .78rem; font-weight: 800; padding: .25rem .7rem; border-radius: 999px; }
 .sidebar nav { display: flex; flex-direction: column; gap: .15rem; flex: 1; }
@@ -229,6 +231,7 @@ html.no-scroll, body.no-scroll { overflow: hidden; }
 .appbar .icon-btn { color: var(--ink); flex-shrink: 0; } .appbar .icon-btn:active { background: rgba(0, 0, 0, .08); }
 .appbar-title { flex: 1 1 auto; min-width: 0; font-size: 1.1rem; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: .25rem; }
 .appbar-logo { height: 36px; width: auto; max-width: 100%; object-fit: contain; vertical-align: middle; }
+.appbar-brand-text { font-size: 1.05rem; font-weight: 800; letter-spacing: .04em; color: var(--accent); }
 .ws-chip { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; max-width: min(52vw, 300px); min-height: 40px; padding: 0 .55rem; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: .82rem; font-weight: 700; cursor: pointer; }
 .ws-chip:active { background: rgba(0, 0, 0, .06); }
 .ws-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ws-chip.static { cursor: default; }
@@ -658,6 +661,7 @@ button.inv-row:active { transform: scale(.995); }
 /* Distintivo sutil del negocio: emblema pequeño fijo al extremo derecho de la
    fila de carritos (ver .cart-tabs-row), sin fila propia sobre el buscador. */
 .pos-logo { height: 26px; width: auto; max-width: 96px; object-fit: contain; opacity: .85; flex-shrink: 0; }
+.pos-brand-text { font-size: .82rem; font-weight: 800; letter-spacing: .03em; color: var(--accent); white-space: nowrap; flex-shrink: 0; }
 /* Catálogo compacto: menos aire entre buscador, categorías y resultados. */
 .pos .pos-catalog { gap: .5rem; }
 /* Buscador en píldora limpia a todo el ancho, con la lupa dentro a la

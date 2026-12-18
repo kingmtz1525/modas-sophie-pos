@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
-import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
+import { isTechTheme, isSophieAccesorios, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
 import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
 import { setupCapacitorBackButton } from '../lib/capacitorBack'
 import { NAV, SECTIONS, titleFor, visibleItems } from './nav'
@@ -70,7 +70,7 @@ function WorkspaceSheet({ onClose }: { onClose: () => void }) {
                   onClick={() => { selectWorkspace(b.id); if (n <= 1) onClose() }}>
                   {businessMark(b)
                     ? <img src={businessMark(b)} alt={b.name} className="biz-logo" />
-                    : <span className="biz-ico"><Icon name={isTechTheme(b) ? 'phone-case' : 'store'} size={22} /></span>}
+                    : <span className="biz-ico"><Icon name={isSophieAccesorios(b) ? 'truck' : isTechTheme(b) ? 'phone-case' : 'store'} size={22} /></span>}
                   <span className="biz-main grow">
                     <strong>{b.name}</strong>
                     <small className="muted">{n === 1 ? '1 sucursal' : `${n} sucursales`}</small>
@@ -251,7 +251,9 @@ export default function Shell() {
         }}>
         <div className="side-head">
           <div className="side-brand">
-            <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
+            {businessLogo(business)
+              ? <img src={businessLogo(business)} className="side-logo" alt={business?.name ?? 'Modas Sophie'} />
+              : <span className="side-brand-text">{business?.name ?? 'Modas Sophie'}</span>}
             <div className="who">
               <strong>{profile?.display_name?.trim() || profile?.full_name || 'Usuario'}</strong>
             </div>
@@ -284,7 +286,9 @@ export default function Shell() {
             ? <button className="icon-btn menu-btn" onClick={() => setDrawer(true)} aria-label="Abrir menú"><Icon name="menu" /></button>
             : <button className="icon-btn" onClick={goBack} aria-label="Atrás"><Icon name="back" /></button>}
           {isMain
-            ? <div className="appbar-title"><img src={businessLogo(business)} className="appbar-logo" alt={business?.name ?? 'Modas Sophie'} /></div>
+            ? <div className="appbar-title">{businessLogo(business)
+                ? <img src={businessLogo(business)} className="appbar-logo" alt={business?.name ?? 'Modas Sophie'} />
+                : <span className="appbar-brand-text">{business?.name ?? 'Modas Sophie'}</span>}</div>
             : <div className="appbar-title">{titleFor(location.pathname)}</div>}
           {place && (canSwitch
             ? <button className="ws-chip" onClick={() => setSheet(true)} aria-label="Cambiar de negocio o sucursal" title={place}><Icon name="store" size={14} />{business?.name && <span className="ws-business">{business.name}</span>}{business?.name && branch?.name && <span className="ws-sep" aria-hidden="true">·</span>}<span className="ws-branch">{branch?.name}</span></button>

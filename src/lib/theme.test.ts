@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTechTheme } from './theme'
+import { businessLogo, businessMark, isSophieAccesorios, isTechTheme } from './theme'
 import type { Business } from '../types'
 
 const biz = (name: string, slug: string): Business => ({
@@ -13,5 +13,17 @@ describe('tema por negocio', () => {
     expect(isTechTheme(biz('SOPHIE PHONE', 'sophie-phone'))).toBe(true)
     expect(isTechTheme(biz('SOPHIE ACCESORIOS', 'sophie-accesorios'))).toBe(true)
     expect(isTechTheme(null)).toBe(false)
+  })
+
+  it('Sophie Accesorios no usa el logo de Sophie Phone: nombre en texto', () => {
+    const accesorios = biz('SOPHIE ACCESORIOS', 'sophie-accesorios')
+    expect(isSophieAccesorios(accesorios)).toBe(true)
+    expect(isSophieAccesorios(biz('Sophie Accesorios', 'otro-slug'))).toBe(true)
+    expect(isSophieAccesorios(biz('SOPHIE PHONE', 'sophie-phone'))).toBe(false)
+    expect(isSophieAccesorios(biz('MODAS SOPHIE', 'modas-sophie'))).toBe(false)
+    expect(isSophieAccesorios(null)).toBe(false)
+    // Sin imagen propia: el encabezado cae al nombre en texto.
+    expect(businessLogo(accesorios)).toBeUndefined()
+    expect(businessMark(accesorios)).toBeUndefined()
   })
 })

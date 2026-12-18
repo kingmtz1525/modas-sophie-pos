@@ -31,21 +31,32 @@ export function useLogos() {
   }, [])
 }
 
+const normName = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+/** Sophie Accesorios (accesorios para micros) comparte el tema tech con
+ * Sophie Phone, pero NO su logo: todavía no tiene imagen propia, así que
+ * se muestra su nombre en texto en vez de la imagen de Sophie Phone. */
+export const isSophieAccesorios = (b: Business | null | undefined): boolean =>
+  !!b && (b.slug === 'sophie-accesorios' || normName(b.name) === 'sophie accesorios')
+
 /** Logo según el tema: el de Sophie Phone para el futurista, el de Modas Sophie para el boutique. */
 export const logoForTheme = (tech: boolean): string | undefined =>
   tech ? logoCache.accesorios : logoCache.sophie
 
-/** Logo del negocio: el de Sophie Phone para el tema futurista, el de Modas Sophie para el resto. */
-export const businessLogo = (b: Business | null | undefined): string | undefined => logoForTheme(isTechTheme(b))
+/** Logo del negocio: imagen solo si el negocio tiene una propia (Modas
+ * Sophie y Sophie Phone); Sophie Accesorios devuelve undefined y las
+ * pantallas muestran su nombre en texto. */
+export const businessLogo = (b: Business | null | undefined): string | undefined =>
+  isSophieAccesorios(b) ? undefined : logoForTheme(isTechTheme(b))
 
 /** Marca pequeña para el menú de negocios: solo el icono del teléfono para
  * Sophie Phone (sin el texto, que se repetiría con el nombre de la
- * tarjeta) y el logo de Modas Sophie para el resto. */
+ * tarjeta), el logo de Modas Sophie para el boutique y ninguna imagen
+ * para Sophie Accesorios (cae al icono genérico). */
 export const businessMark = (b: Business | null | undefined): string | undefined =>
-  isTechTheme(b) ? logoCache.accesoriosIcon : logoCache.sophie
-
-const normName = (s: string) =>
-  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+  isSophieAccesorios(b) ? undefined
+    : isTechTheme(b) ? logoCache.accesoriosIcon : logoCache.sophie
 
 /** Tema futurista y elegante para todo negocio que no sea Modas Sophie.
  * Se decide por el nombre (y el slug) del negocio, NO por su color guardado:

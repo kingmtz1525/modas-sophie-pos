@@ -348,7 +348,9 @@ export default function Pos() {
             <button type="button" className="cart-tab cart-tab-add" onClick={createCart}>+ Nuevo</button>
           )}
         </div>
-        <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
+        {businessLogo(business)
+          ? <img src={businessLogo(business)} alt={business?.name ?? 'Modas Sophie'} className="pos-logo" />
+          : <span className="pos-brand-text">{business?.name ?? 'Modas Sophie'}</span>}
       </div>
       <section className="pos-catalog stack">
         {data.offline && (
