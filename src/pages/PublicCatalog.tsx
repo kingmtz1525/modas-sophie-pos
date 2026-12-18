@@ -14,6 +14,10 @@ import {
   ONLINE_HOLD_HOURS, isValidCustomerName, isValidMxPhone, normalizeMxPhone,
   suggestedDeposit, whatsappConfirmedOrderMessage,
 } from '../lib/onlineOrders'
+import {
+  deliveryError, deliveryFeeLabel, deliveryNeedsAddress, emptyDeliveryChoice,
+  orderBreakdown, type DeliveryChoice,
+} from '../lib/delivery'
 import { errText } from '../lib/errors'
 import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
 
@@ -82,7 +86,10 @@ function Shop({ slug }: { slug: string }) {
   const [customerPhone, setCustomerPhone] = useState('')
   const [placing, setPlacing] = useState(false)
   const [orderError, setOrderError] = useState('')
-  const [placed, setPlaced] = useState<{ folio: string; total: number; lines: ShopCartLine[] } | null>(null)
+  const [delivery, setDelivery] = useState<DeliveryChoice>(emptyDeliveryChoice())
+  const [placed, setPlaced] = useState<{
+    folio: string; total: number; subtotal: number; lines: ShopCartLine[]; delivery: DeliveryChoice
+  } | null>(null)
 
   // Tema del negocio desde el slug, antes de que llegue el catálogo, para
   // que la tienda no parpadee de rosa a azul (o al revés).
@@ -102,6 +109,13 @@ function Shop({ slug }: { slug: string }) {
     applyTheme(tech, tech ? '#0369a1' : '#C81D66')
     document.title = `${parsed.business.name} · Tienda en línea`
     setCart((lines) => reconcileShopCart(lines, parsed.products))
+    setDelivery((prev) => {
+      if (prev.zoneId && parsed.delivery_zones.some((z) => z.id === prev.zoneId)) return prev
+      const first = parsed.delivery_zones[0]
+      return first
+        ? { ...prev, method: first.method, zoneId: first.id, zoneName: first.name, fee: first.fee }
+        : prev
+    })
     setState({ kind: 'ready', data: parsed })
   }, [slug])
   useEffect(() => { void load() }, [load])
@@ -113,7 +127,9 @@ function Shop({ slug }: { slug: string }) {
     [data, q, category],
   )
   const count = cartCount(cart)
-  const total = cartTotal(cart)
+  const subtotal = cartTotal(cart)
+  const breakdown = orderBreakdown(subtotal, delivery.fee)
+  const total = breakdown.total
   const logo = logoForTheme(slug !== 'modas-sophie')
 
   const add = (product: PublicProduct) => {
@@ -136,6 +152,8 @@ function Shop({ slug }: { slug: string }) {
       setOrderError('Escribe tu WhatsApp a 10 dígitos para poder confirmarte el pedido.')
       return
     }
+    const dError = deliveryError(delivery)
+    if (dError) { setOrderError(dError); return }
     setPlacing(true)
     setOrderError('')
     const { data: created, error } = await supabase.rpc('create_online_order', {
@@ -143,6 +161,10 @@ function Shop({ slug }: { slug: string }) {
       p_name: customerName.trim(),
       p_phone: normalizeMxPhone(customerPhone),
       p_items: cart.map((l) => ({ variant_id: l.variantId, qty: l.qty })),
+      p_delivery: {
+        method: delivery.method, zone_id: delivery.zoneId,
+        address: delivery.address.trim(), reference: delivery.reference.trim(),
+      },
     })
     setPlacing(false)
     if (error || !created) {
@@ -152,9 +174,15 @@ function Shop({ slug }: { slug: string }) {
       void load()
       return
     }
-    const folio = String((created as { folio?: unknown }).folio ?? '')
-    const orderTotal = Number((created as { total?: unknown }).total) || total
-    setPlaced({ folio, total: orderTotal, lines: cart })
+    const createdRow = created as { folio?: unknown; total?: unknown; subtotal?: unknown; delivery_fee?: unknown }
+    const folio = String(createdRow.folio ?? '')
+    const orderTotal = Number(createdRow.total) || total
+    const orderSubtotal = Number(createdRow.subtotal) || subtotal
+    const orderFee = Number(createdRow.delivery_fee ?? delivery.fee) || 0
+    setPlaced({
+      folio, total: orderTotal, subtotal: orderSubtotal, lines: cart,
+      delivery: { ...delivery, fee: orderFee },
+    })
     setCart([])
   }
 
@@ -270,9 +298,22 @@ function Shop({ slug }: { slug: string }) {
             <div className="stack">
               <p>
                 Tu pedido <strong>{placed.folio}</strong> quedó apartado por{' '}
-                {ONLINE_HOLD_HOURS} horas. Total {money(placed.total)}; anticipo
-                sugerido (50%) {money(suggestedDeposit(placed.total))}.
+                {ONLINE_HOLD_HOURS} horas.
               </p>
+              <div className="stack order-items">
+                <div className="order-item"><span>Productos</span><strong>{money(placed.subtotal)}</strong></div>
+                <div className="order-item">
+                  <span>Envío · {placed.delivery.zoneName || 'Punto acordado'}</span>
+                  <strong>{deliveryFeeLabel(placed.delivery.method, placed.delivery.fee)}</strong>
+                </div>
+                <div className="shop-total"><span>Total</span><strong>{money(placed.total)}</strong></div>
+                <p className="muted">
+                  Anticipo sugerido (50%): {money(suggestedDeposit(placed.total))}.
+                  {placed.delivery.method === 'paqueteria' && placed.delivery.fee === 0
+                    ? ' El costo de paquetería te lo confirmamos por WhatsApp.'
+                    : ''}
+                </p>
+              </div>
               <p className="muted">
                 Mándanos el pedido por WhatsApp para confirmar la entrega y el
                 anticipo. Sin anticipo, el apartado se libera solo al vencer.
@@ -281,6 +322,7 @@ function Shop({ slug }: { slug: string }) {
                 href={whatsappUrl(whatsappConfirmedOrderMessage({
                   businessName: data.business.name, folio: placed.folio,
                   lines: placed.lines, total: placed.total, customerName,
+                  delivery: placed.delivery, subtotal: placed.subtotal,
                 }))}>
                 Mandar mi pedido por WhatsApp
               </a>
@@ -323,9 +365,49 @@ function Shop({ slug }: { slug: string }) {
                   </div>
                 )
               })}
-              <div className="shop-total">
-                <span>Total</span>
-                <strong>{money(total)}</strong>
+              <div className="online-section stack">
+                <strong>¿Cómo quieres recibirlo?</strong>
+                {data.delivery_zones.length === 0 ? (
+                  <p className="muted">La entrega se acuerda por WhatsApp al confirmar tu pedido.</p>
+                ) : (
+                  <div className="delivery-options" role="radiogroup" aria-label="Forma de entrega">
+                    {data.delivery_zones.map((z) => (
+                      <button key={z.id} type="button" role="radio"
+                        aria-checked={delivery.zoneId === z.id}
+                        className={delivery.zoneId === z.id ? 'delivery-option on' : 'delivery-option'}
+                        onClick={() => setDelivery((prev) => ({
+                          ...prev, method: z.method, zoneId: z.id, zoneName: z.name, fee: z.fee,
+                        }))}>
+                        <span>{z.name}</span>
+                        <strong>{deliveryFeeLabel(z.method, z.fee)}</strong>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {deliveryNeedsAddress(delivery.method) && (
+                  <>
+                    <label className="field">
+                      <span>Dirección de entrega</span>
+                      <input maxLength={300} placeholder="Calle, número, colonia y ciudad"
+                        value={delivery.address} autoComplete="street-address"
+                        onChange={(e) => setDelivery((prev) => ({ ...prev, address: e.target.value }))} />
+                    </label>
+                    <label className="field">
+                      <span>Referencia (opcional)</span>
+                      <input maxLength={200} placeholder="Ej. casa azul, entre dos calles"
+                        value={delivery.reference}
+                        onChange={(e) => setDelivery((prev) => ({ ...prev, reference: e.target.value }))} />
+                    </label>
+                  </>
+                )}
+              </div>
+              <div className="stack order-items">
+                <div className="order-item"><span>Productos</span><strong>{money(breakdown.subtotal)}</strong></div>
+                <div className="order-item">
+                  <span>Envío</span>
+                  <strong>{deliveryFeeLabel(delivery.method, breakdown.deliveryFee)}</strong>
+                </div>
+                <div className="shop-total"><span>Total</span><strong>{money(total)}</strong></div>
               </div>
               <label className="field">
                 <span>Tu nombre</span>
@@ -345,8 +427,10 @@ function Shop({ slug }: { slug: string }) {
               </Button>
               <p className="fine">
                 Al confirmar, tu pedido se aparta {ONLINE_HOLD_HOURS} horas.
-                Anticipo sugerido (50%): {money(suggestedDeposit(total))}.
-                La entrega y el pago se confirman por WhatsApp.
+                Anticipo sugerido (50% del total): {money(suggestedDeposit(total))}.
+                {delivery.method === 'paqueteria' && delivery.fee === 0
+                  ? ' El costo de paquetería se confirma por WhatsApp antes de enviar.'
+                  : ' El pago se confirma por WhatsApp.'}
               </p>
             </div>
           )}

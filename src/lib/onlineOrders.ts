@@ -1,5 +1,9 @@
 import { money, round2 } from './money'
 import { publicVariantLabel, type ShopCartLine } from './publicCatalog'
+import {
+  breakdownLines, deliverySummary, orderBreakdown, trackingLabel,
+  type DeliveryChoice, type DeliveryMethod,
+} from './delivery'
 
 /**
  * Lógica pura de pedidos y apartados en línea (fase 2): estados, saldo,
@@ -58,6 +62,17 @@ export interface OnlineOrder {
   customer_name: string
   customer_phone: string
   status: OnlineOrderStatus
+  subtotal: number
+  delivery_method: DeliveryMethod
+  delivery_zone_id: string | null
+  delivery_zone_name: string
+  delivery_fee: number
+  delivery_address: string
+  delivery_reference: string
+  carrier: string
+  tracking_number: string
+  customer_orders_count: number
+  customer_total_spent: number
   total: number
   paid: number
   balance: number
@@ -107,12 +122,25 @@ export function parseOnlineOrders(raw: unknown): OnlineOrder[] {
         created_at: typeof p.created_at === 'string' ? p.created_at : '',
       })
     }
+    const deliveryFee = Math.max(0, round2(Number(o.delivery_fee) || 0))
     out.push({
       id: o.id,
       folio: o.folio,
       customer_name: typeof o.customer_name === 'string' ? o.customer_name : '',
       customer_phone: typeof o.customer_phone === 'string' ? o.customer_phone : '',
       status,
+      subtotal: round2(Number(o.subtotal) || total - deliveryFee),
+      delivery_method: (['punto', 'domicilio', 'paqueteria'].includes(o.delivery_method as string)
+        ? o.delivery_method : 'punto') as DeliveryMethod,
+      delivery_zone_id: typeof o.delivery_zone_id === 'string' ? o.delivery_zone_id : null,
+      delivery_zone_name: typeof o.delivery_zone_name === 'string' ? o.delivery_zone_name : '',
+      delivery_fee: deliveryFee,
+      delivery_address: typeof o.delivery_address === 'string' ? o.delivery_address : '',
+      delivery_reference: typeof o.delivery_reference === 'string' ? o.delivery_reference : '',
+      carrier: typeof o.carrier === 'string' ? o.carrier : '',
+      tracking_number: typeof o.tracking_number === 'string' ? o.tracking_number : '',
+      customer_orders_count: Math.max(0, Math.floor(Number(o.customer_orders_count) || 0)),
+      customer_total_spent: Math.max(0, round2(Number(o.customer_total_spent) || 0)),
       total,
       paid,
       balance: round2(total - paid),
@@ -195,20 +223,32 @@ export function whatsappConfirmedOrderMessage(opts: {
   lines: ShopCartLine[]
   total: number
   customerName: string
+  delivery?: DeliveryChoice
+  subtotal?: number
 }): string {
   const rows = opts.lines.map((l) => {
     const label = publicVariantLabel(l.size, l.color)
     return `• ${l.productName}${label ? ` (${label})` : ''} x${l.qty} — ${money(l.price * l.qty)}`
   })
+  const deliveryRows = opts.delivery ? [
+    '',
+    `Entrega: ${deliverySummary({ method: opts.delivery.method, zoneName: opts.delivery.zoneName, fee: opts.delivery.fee })}`,
+    ...(opts.delivery.address.trim()
+      ? [`Dirección: ${opts.delivery.address.trim()}${opts.delivery.reference.trim() ? ` (${opts.delivery.reference.trim()})` : ''}`]
+      : []),
+    ...breakdownLines(
+      orderBreakdown(opts.subtotal ?? opts.total - opts.delivery.fee, opts.delivery.fee),
+      opts.delivery.method),
+  ] : [`Total: ${money(opts.total)}`]
   return [
     `Hola, ${opts.businessName}. Acabo de hacer este pedido en línea (folio ${opts.folio}):`,
     '',
     ...rows,
     '',
-    `Total: ${money(opts.total)}`,
+    ...deliveryRows,
     `Anticipo sugerido (50%): ${money(suggestedDeposit(opts.total))}`,
     '',
-    `Mi nombre es ${opts.customerName.trim()}. ¿Me confirmas el pedido y me dices cómo te mando el anticipo y cómo sería la entrega? Gracias.`,
+    `Mi nombre es ${opts.customerName.trim()}. ¿Me confirmas el pedido y me dices cómo te mando el anticipo? Gracias.`,
   ].join('\n')
 }
 
@@ -229,12 +269,15 @@ export function adminWhatsappMessage(
     case 'anticipo':
       return `${hi} De tu pedido ${order.folio} llevas abonado ${money(order.paid)} ` +
         `y el saldo es ${saldo}. ¿Me mandas el comprobante cuando hagas el siguiente abono? Gracias.`
-    case 'envio':
+    case 'envio': {
+      const tracking = trackingLabel(order.carrier, order.tracking_number)
       return `${hi} Tu pedido ${order.folio} ya va en camino. ` +
+        (tracking ? `${tracking}. ` : '') +
         (orderBalance(order) > 0
           ? `Al recibirlo quedaría un saldo de ${saldo}.`
           : 'Ya está pagado completo.') +
         ' Cualquier duda me escribes por aquí.'
+    }
     case 'entrega':
       return `${hi} Tu pedido ${order.folio} ya está listo para entrega. ` +
         (orderBalance(order) > 0

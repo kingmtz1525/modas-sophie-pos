@@ -10,7 +10,12 @@ import {
   type AdminWhatsAppKind, type OnlineOrder, type OnlineOrderStatus,
   type OnlinePaymentMethod,
 } from '../lib/onlineOrders'
-import { Button, EmptyState, Modal, useUi } from '../ui/ui'
+import {
+  DELIVERY_METHODS, DELIVERY_METHOD_LABEL, customerHistoryLabel,
+  deliveryFeeLabel, deliverySummary, parseDeliveryZones, trackingLabel,
+  type DeliveryMethod, type DeliveryZone,
+} from '../lib/delivery'
+import { Button, EmptyState, Modal, SwitchToggle, useUi } from '../ui/ui'
 
 /**
  * Pedidos en línea (fase 2): bandeja de pedidos de la tienda pública.
@@ -27,12 +32,13 @@ const FILTER_LABEL: Record<Filter, string> = {
 }
 
 export default function OnlineOrders() {
-  const { business } = useAuth()
+  const { business, isOwner } = useAuth()
   const { ok, err, confirm } = useUi()
   const [orders, setOrders] = useState<OnlineOrder[] | null>(null)
   const [filter, setFilter] = useState<Filter>('activos')
   const [openId, setOpenId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [zonesOpen, setZonesOpen] = useState(false)
 
   const load = useCallback(async () => {
     if (!business) return
@@ -96,6 +102,11 @@ export default function OnlineOrders() {
 
   return (
     <div className="stack-lg">
+      {isOwner && (
+        <div className="catalog-shop-actions">
+          <Button variant="ghost" onClick={() => setZonesOpen(true)}>Zonas de entrega</Button>
+        </div>
+      )}
       <div className="cat-chips" role="group" aria-label="Filtrar pedidos por estado">
         {(['activos', ...ONLINE_ORDER_STATUSES] as Filter[]).map((f) => (
           <button key={f} type="button" aria-pressed={filter === f}
@@ -125,6 +136,10 @@ export default function OnlineOrders() {
               onOpen={() => setOpenId(o.id)} />
           ))}
         </div>
+      )}
+
+      {zonesOpen && (
+        <DeliveryZones businessId={business.id} onClose={() => setZonesOpen(false)} />
       )}
 
       {open && (
@@ -163,6 +178,15 @@ function OrderCard({ order, businessName, onOpen }: {
         <span className="muted order-card-items">
           {order.items.map((i) => `${i.product_name}${i.variant_label ? ` (${i.variant_label})` : ''} x${i.qty}`).join(' · ')}
         </span>
+        <span className="muted order-card-items">
+          Entrega: {deliverySummary({ method: order.delivery_method, zoneName: order.delivery_zone_name, fee: order.delivery_fee })}
+          {order.delivery_address ? ` · ${order.delivery_address}` : ''}
+        </span>
+        {customerHistoryLabel(order.customer_orders_count, order.customer_total_spent) && (
+          <span className="order-history">
+            {customerHistoryLabel(order.customer_orders_count, order.customer_total_spent)}
+          </span>
+        )}
         <span className="order-card-money">
           <span>Total <strong>{money(order.total)}</strong></span>
           <span>Pagado <strong>{money(order.paid)}</strong></span>
@@ -193,6 +217,11 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
   const [method, setMethod] = useState<OnlinePaymentMethod>('transferencia')
   const [note, setNote] = useState('')
   const [paying, setPaying] = useState(false)
+  const [fee, setFee] = useState(String(order.delivery_fee))
+  const [carrier, setCarrier] = useState(order.carrier)
+  const [tracking, setTracking] = useState(order.tracking_number)
+  const [address, setAddress] = useState(order.delivery_address)
+  const [savingDelivery, setSavingDelivery] = useState(false)
   const actions = allowedOrderActions(order.status)
   const hold = holdRemainingLabel(order.expires_at, order.paid)
   const balance = orderBalance(order)
@@ -213,6 +242,20 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
     onChanged()
   }
 
+  const saveDelivery = async () => {
+    const value = parseMoney(fee)
+    if (!Number.isFinite(value) || value < 0) { err('Escribe el costo de envío (puede ser 0).'); return }
+    setSavingDelivery(true)
+    const { error } = await supabase.rpc('update_online_order_delivery', {
+      p_order: order.id, p_fee: value, p_carrier: carrier.trim(),
+      p_tracking: tracking.trim(), p_address: address.trim(),
+    })
+    setSavingDelivery(false)
+    if (error) { err(errText(error)); return }
+    ok(`Entrega del pedido ${order.folio} actualizada`)
+    onChanged()
+  }
+
   const waButtons: { kind: AdminWhatsAppKind; label: string }[] = [
     ...(order.status === 'nuevo' ? [{ kind: 'confirmar' as const, label: 'Confirmar pedido' }] : []),
     ...(balance > 0 && actions.pay ? [{ kind: 'anticipo' as const, label: 'Pedir abono' }] : []),
@@ -229,6 +272,11 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
         </div>
         <p>
           <strong>{order.customer_name}</strong> · {order.customer_phone}
+          {customerHistoryLabel(order.customer_orders_count, order.customer_total_spent) && (
+            <><br /><span className="order-history">
+              {customerHistoryLabel(order.customer_orders_count, order.customer_total_spent)}
+            </span></>
+          )}
           {hold && <><br /><span className="order-hold">{hold}</span></>}
           {order.notes && <><br /><span className="muted">{order.notes}</span></>}
         </p>
@@ -244,9 +292,55 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
               <strong>x{i.qty} · {money(i.unit_price * i.qty)}</strong>
             </div>
           ))}
+          <div className="order-item"><span>Productos</span><strong>{money(order.subtotal)}</strong></div>
+          <div className="order-item">
+            <span>Envío · {order.delivery_zone_name || DELIVERY_METHOD_LABEL[order.delivery_method]}</span>
+            <strong>{deliveryFeeLabel(order.delivery_method, order.delivery_fee)}</strong>
+          </div>
           <div className="shop-total"><span>Total</span><strong>{money(order.total)}</strong></div>
           <div className="order-item"><span>Pagado</span><strong>{money(order.paid)}</strong></div>
           <div className="order-item"><span>Saldo</span><strong>{money(balance)}</strong></div>
+        </div>
+
+        <div className="online-section stack">
+          <strong>Entrega</strong>
+          <p className="muted">
+            {deliverySummary({ method: order.delivery_method, zoneName: order.delivery_zone_name, fee: order.delivery_fee })}
+            {order.delivery_address ? <><br />{order.delivery_address}
+              {order.delivery_reference ? ` (${order.delivery_reference})` : ''}</> : null}
+            {trackingLabel(order.carrier, order.tracking_number)
+              ? <><br />{trackingLabel(order.carrier, order.tracking_number)}</> : null}
+          </p>
+          {(actions.pay || order.status === 'enviado') && (
+            <>
+              <div className="order-pay-grid">
+                <label className="field">
+                  <span>Costo de envío</span>
+                  <input inputMode="decimal" value={fee} onChange={(e) => setFee(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Paquetería</span>
+                  <input maxLength={80} placeholder="Ej. Estafeta" value={carrier}
+                    onChange={(e) => setCarrier(e.target.value)} />
+                </label>
+              </div>
+              <label className="field">
+                <span>Número de guía</span>
+                <input maxLength={80} value={tracking} onChange={(e) => setTracking(e.target.value)} />
+              </label>
+              <label className="field">
+                <span>Dirección de entrega</span>
+                <input maxLength={300} value={address} onChange={(e) => setAddress(e.target.value)} />
+              </label>
+              <Button variant="ghost" busy={savingDelivery} onClick={() => void saveDelivery()}>
+                Guardar entrega
+              </Button>
+              <p className="fine">
+                Al cambiar el costo se recalcula el total y el saldo. En paquetería,
+                captura aquí el costo real cuando lo sepas.
+              </p>
+            </>
+          )}
         </div>
 
         {order.payments.length > 0 && (
@@ -330,6 +424,117 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
               </p>
             )}
           </div>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Zonas de entrega del negocio (solo dueño): costos que César fija. */
+function DeliveryZones({ businessId, onClose }: { businessId: string; onClose: () => void }) {
+  const { ok, err, confirm } = useUi()
+  const [zones, setZones] = useState<DeliveryZone[] | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('delivery_zones')
+      .select('id,name,method,fee,is_active,sort_order')
+      .eq('business_id', businessId)
+    if (error) { err(errText(error)); setZones([]); return }
+    setZones(parseDeliveryZones(data))
+  }, [businessId, err])
+  useEffect(() => { void load() }, [load])
+
+  const save = async (zone: DeliveryZone) => {
+    setBusyId(zone.id)
+    const { error } = await supabase.rpc('save_delivery_zone', {
+      p_business: businessId,
+      p_id: zone.id.startsWith('new-') ? null : zone.id,
+      p_name: zone.name.trim(), p_method: zone.method, p_fee: zone.fee,
+      p_active: zone.is_active, p_sort: zone.sort_order,
+    })
+    setBusyId(null)
+    if (error) { err(errText(error)); return }
+    ok(`Zona "${zone.name.trim()}" guardada`)
+    void load()
+  }
+
+  const remove = async (zone: DeliveryZone) => {
+    if (zone.id.startsWith('new-')) {
+      setZones((prev) => (prev ?? []).filter((z) => z.id !== zone.id))
+      return
+    }
+    if (!await confirm(
+      `¿Quitar la zona "${zone.name}"? Si ya se usó en pedidos, solo se desactiva.`,
+      { confirmText: 'Quitar zona', danger: true })) return
+    setBusyId(zone.id)
+    const { data, error } = await supabase.rpc('delete_delivery_zone', {
+      p_business: businessId, p_id: zone.id,
+    })
+    setBusyId(null)
+    if (error) { err(errText(error)); return }
+    ok((data as { deactivated?: unknown } | null)?.deactivated
+      ? `Zona "${zone.name}" desactivada (ya se usó en pedidos)`
+      : `Zona "${zone.name}" eliminada`)
+    void load()
+  }
+
+  const patch = (id: string, changes: Partial<DeliveryZone>) =>
+    setZones((prev) => (prev ?? []).map((z) => (z.id === id ? { ...z, ...changes } : z)))
+
+  return (
+    <Modal title="Zonas de entrega" onClose={onClose}>
+      <div className="stack">
+        <p className="muted">
+          Estos costos se suman al pedido en la tienda. Las zonas nacen en $0:
+          ajusta cada costo a lo que tú cobras. La paquetería en $0 se muestra
+          como "costo por confirmar" y lo capturas en cada pedido.
+        </p>
+        {zones === null ? (
+          <div className="stack" aria-hidden="true">
+            {[0, 1].map((i) => <div key={i} className="card"><span className="skel skel-b" /></div>)}
+          </div>
+        ) : (
+          <>
+            {zones.map((z) => (
+              <div key={z.id} className="online-section stack">
+                <label className="field">
+                  <span>Nombre de la zona</span>
+                  <input maxLength={80} value={z.name}
+                    onChange={(e) => patch(z.id, { name: e.target.value })} />
+                </label>
+                <div className="order-pay-grid">
+                  <label className="field">
+                    <span>Tipo de entrega</span>
+                    <select value={z.method}
+                      onChange={(e) => patch(z.id, { method: e.target.value as DeliveryMethod })}>
+                      {DELIVERY_METHODS.map((m) => (
+                        <option key={m} value={m}>{DELIVERY_METHOD_LABEL[m]}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>Costo de envío</span>
+                    <input inputMode="decimal" value={String(z.fee)}
+                      onChange={(e) => patch(z.id, { fee: parseMoney(e.target.value) || 0 })} />
+                  </label>
+                </div>
+                <SwitchToggle label="Activa en la tienda" checked={z.is_active}
+                  onChange={(v) => patch(z.id, { is_active: v })} />
+                <div className="order-wa-row">
+                  <Button busy={busyId === z.id} onClick={() => void save(z)}>Guardar zona</Button>
+                  <Button variant="danger" disabled={busyId === z.id}
+                    onClick={() => void remove(z)}>Quitar</Button>
+                </div>
+              </div>
+            ))}
+            <Button variant="ghost" onClick={() => setZones((prev) => [...(prev ?? []), {
+              id: `new-${Date.now()}`, name: '', method: 'domicilio', fee: 0,
+              is_active: true, sort_order: (prev?.length ?? 0) + 1,
+            }])}>
+              Agregar zona nueva
+            </Button>
+          </>
         )}
       </div>
     </Modal>

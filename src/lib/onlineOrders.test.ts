@@ -8,7 +8,11 @@ import {
 
 const order = (patch: Partial<OnlineOrder> = {}): OnlineOrder => ({
   id: 'o1', folio: 'MS-ABC234', customer_name: 'Ana María', customer_phone: '7711234567',
-  status: 'nuevo', total: 500, paid: 0, balance: 500, expires_at: null,
+  status: 'nuevo', subtotal: 500, delivery_method: 'punto', delivery_zone_id: null,
+  delivery_zone_name: 'Punto acordado', delivery_fee: 0, delivery_address: '',
+  delivery_reference: '', carrier: '', tracking_number: '',
+  customer_orders_count: 1, customer_total_spent: 0,
+  total: 500, paid: 0, balance: 500, expires_at: null,
   sale_id: null, notes: '', created_at: '2026-12-18T12:00:00Z',
   items: [{ product_name: 'Blusa', variant_label: 'M · ROSA', qty: 1, unit_price: 500 }],
   payments: [], ...patch,

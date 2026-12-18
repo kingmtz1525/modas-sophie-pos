@@ -1,5 +1,6 @@
 import { norm } from './fetchAll'
 import { money, round2 } from './money'
+import { parseDeliveryZones, type DeliveryZone } from './delivery'
 
 /**
  * Lógica pura de la tienda pública en línea (fase 1): tipos de lo que
@@ -40,6 +41,8 @@ export interface PublicCatalogData {
   business: { name: string; slug: string }
   categories: string[]
   products: PublicProduct[]
+  /** Zonas de entrega activas con su costo (fase 3); [] si aún no hay. */
+  delivery_zones: DeliveryZone[]
 }
 
 export interface ShopCartLine {
@@ -99,7 +102,10 @@ export function parsePublicCatalog(raw: unknown): PublicCatalogData | null {
       variants,
     })
   }
-  return { business: { name: biz.name, slug: biz.slug }, categories, products }
+  return {
+    business: { name: biz.name, slug: biz.slug }, categories, products,
+    delivery_zones: parseDeliveryZones(r.delivery_zones),
+  }
 }
 
 /** Destacados primero y luego por nombre (la RPC ya ordena así; esto lo asegura). */
