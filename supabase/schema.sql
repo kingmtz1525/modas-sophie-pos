@@ -192,6 +192,20 @@ CREATE FUNCTION private.cash_totals(p_session uuid) RETURNS jsonb
 
 
 --
+-- Name: coupon_discount(text, numeric, numeric); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.coupon_discount(p_kind text, p_value numeric, p_subtotal numeric) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  select least(round(p_subtotal, 2),
+    case when p_kind = 'percent' then round(p_subtotal * p_value / 100, 2)
+         else round(p_value, 2) end)
+$$;
+
+
+--
 -- Name: gross_up_surcharge(numeric, numeric, numeric, boolean); Type: FUNCTION; Schema: private; Owner: -
 --
 
@@ -321,6 +335,37 @@ CREATE FUNCTION private.method_fee(p_amount numeric, p_fee_percent numeric, p_fe
                   else round((p_amount * p_fee_percent / 100 + coalesce(p_fee_fixed, 0))
                                  * (case when p_fee_iva is false then 1 else 1.16 end), 2) end;
                                  $$;
+
+
+--
+-- Name: online_stock_move(uuid, uuid, integer, text, text); Type: FUNCTION; Schema: private; Owner: -
+--
+
+CREATE FUNCTION private.online_stock_move(p_branch uuid, p_variant uuid, p_delta integer, p_type text, p_note text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_biz uuid; v_qty integer; v_new integer;
+begin
+  select business_id into v_biz from public.branches where id = p_branch;
+  insert into public.stock_levels (branch_id, variant_id, business_id, quantity)
+    values (p_branch, p_variant, v_biz, 0)
+    on conflict (branch_id, variant_id) do nothing;
+  select quantity into v_qty from public.stock_levels
+    where branch_id = p_branch and variant_id = p_variant for update;
+  v_new := v_qty + p_delta;
+  if v_new < 0 then
+    raise exception 'Existencias insuficientes' using errcode = '23514';
+  end if;
+  update public.stock_levels set quantity = v_new, updated_at = now()
+    where branch_id = p_branch and variant_id = p_variant;
+  insert into public.inventory_movements
+    (business_id, branch_id, variant_id, movement_type, quantity_delta,
+     quantity_after, note, created_by)
+  values (v_biz, p_branch, p_variant, p_type, p_delta, v_new,
+          coalesce(p_note, ''), (select auth.uid()));
+end;
+$$;
 
 
 --
@@ -1004,6 +1049,247 @@ CREATE FUNCTION public.create_exchange(p_branch uuid, p_session uuid, p_ticket i
 
 
 --
+-- Name: create_online_order(text, text, text, jsonb, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.create_online_order(p_slug text, p_name text, p_phone text, p_items jsonb, p_delivery jsonb DEFAULT '{}'::jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  -- Configuración por defecto de la fase 2.
+  c_hold_hours constant integer := 24;
+  c_max_lines constant integer := 20;
+  c_max_qty_line constant integer := 10;
+  c_max_open_new constant integer := 3;
+  v_biz public.businesses%rowtype;
+  v_name text := trim(coalesce(p_name, ''));
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_item jsonb; v_variant uuid; v_qty integer;
+  v_price numeric; v_pname text; v_label text;
+  v_total numeric := 0; v_subtotal numeric := 0; v_order uuid;
+  v_method text := coalesce(nullif(trim(p_delivery->>'method'), ''), 'punto');
+  v_zone public.delivery_zones%rowtype; v_fee numeric := 0;
+  v_address text := left(trim(coalesce(p_delivery->>'address', '')), 300);
+  v_reference text := left(trim(coalesce(p_delivery->>'reference', '')), 200); v_folio text; v_prefix text;
+  v_stock integer; v_left integer; alloc record; v_try integer;
+  v_coupon_code text := upper(trim(coalesce(p_delivery->>'coupon_code', '')));
+  v_coupon public.coupons%rowtype; v_discount numeric := 0;
+  v_free_from numeric;
+  v_mode text; v_closes timestamptz; v_branch uuid;
+  v_lines jsonb := '[]'::jsonb;
+begin
+  perform public.release_expired_online_orders();
+  select * into v_biz from public.businesses
+    where slug = lower(trim(coalesce(p_slug, ''))) and is_active;
+  if not found then raise exception 'Esta tienda no está disponible'; end if;
+  if length(v_name) < 2 or length(v_name) > 80 then
+    raise exception 'Escribe tu nombre para hacer el pedido';
+  end if;
+  if length(v_phone) = 12 and left(v_phone, 2) = '52' then v_phone := right(v_phone, 10); end if;
+  if length(v_phone) <> 10 then
+    raise exception 'Escribe tu WhatsApp a 10 dígitos';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array'
+     or jsonb_array_length(p_items) < 1 or jsonb_array_length(p_items) > c_max_lines then
+    raise exception 'Tu pedido no es válido, revisa los productos';
+  end if;
+
+  -- Un solo pedido a la vez por teléfono+negocio: el límite anti-abuso y el
+  -- descuento de stock quedan serializados.
+  -- Entrega: el costo sale de la zona en el servidor, nunca del cliente.
+  -- Sin p_delivery (tienda vieja en caché) queda punto acordado sin costo.
+  if v_method not in ('punto','domicilio','paqueteria') then
+    raise exception 'Elige cómo quieres recibir tu pedido';
+  end if;
+  if nullif(trim(coalesce(p_delivery->>'zone_id', '')), '') is not null then
+    begin
+      select * into v_zone from public.delivery_zones
+        where id = (p_delivery->>'zone_id')::uuid
+          and business_id = v_biz.id and is_active;
+    exception when others then
+      raise exception 'Elige cómo quieres recibir tu pedido';
+    end;
+    if not found or v_zone.method <> v_method then
+      raise exception 'Elige cómo quieres recibir tu pedido';
+    end if;
+    v_fee := v_zone.fee;
+  elsif v_method <> 'punto' then
+    raise exception 'Elige cómo quieres recibir tu pedido';
+  end if;
+  if v_method in ('domicilio','paqueteria') and length(v_address) < 10 then
+    raise exception 'Escribe tu dirección completa (calle, número y colonia) para la entrega';
+  end if;
+  if v_method = 'punto' then v_address := ''; v_reference := ''; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(v_biz.id::text || v_phone, 0));
+  if (select count(*) from public.online_orders
+      where business_id = v_biz.id and customer_phone = v_phone and status = 'nuevo')
+     >= c_max_open_new then
+    raise exception 'Ya tienes % pedidos en espera de anticipo. Confirma uno por WhatsApp antes de hacer otro.', c_max_open_new;
+  end if;
+
+  -- Valida líneas y junta el detalle con precio del servidor.
+  for v_item in select * from jsonb_array_elements(p_items) loop
+    begin
+      v_variant := (v_item->>'variant_id')::uuid;
+      v_qty := (v_item->>'qty')::integer;
+    exception when others then
+      raise exception 'Tu pedido no es válido, revisa los productos';
+    end;
+    if v_qty is null or v_qty < 1 or v_qty > c_max_qty_line then
+      raise exception 'Cantidad no válida en tu pedido';
+    end if;
+    if exists (select 1 from jsonb_array_elements(v_lines) l
+               where (l->>'variant_id')::uuid = v_variant) then
+      raise exception 'Tu pedido trae un producto repetido, revisa las cantidades';
+    end if;
+    select coalesce(p.online_price, v.sale_price), p.name,
+           trim(both ' ·' from concat_ws(' · ', nullif(v.size, ''), nullif(v.color, ''))),
+           p.sale_mode, p.preorder_closes_at
+      into v_price, v_pname, v_label, v_mode, v_closes
+      from public.product_variants v
+      join public.products p on p.id = v.product_id
+      where v.id = v_variant and v.business_id = v_biz.id
+        and v.is_active and p.is_active and p.online_published;
+    if not found then
+      raise exception 'Un producto de tu pedido ya no está disponible en línea';
+    end if;
+    if v_mode = 'preventa' and v_closes is not null and v_closes <= now() then
+      raise exception 'La preventa de % ya cerró. Quítalo de tu pedido e inténtalo otra vez.',
+        v_pname;
+    end if;
+    v_subtotal := v_subtotal + round(v_price * v_qty, 2);
+    v_lines := v_lines || jsonb_build_object(
+      'variant_id', v_variant, 'qty', v_qty, 'unit_price', v_price,
+      'product_name', v_pname, 'variant_label', v_label,
+      'is_preorder', v_mode = 'preventa');
+  end loop;
+  if v_subtotal <= 0 then raise exception 'Tu pedido no es válido, revisa los productos'; end if;
+
+  -- Cupón: se revalida en el servidor con lock y consume un uso aquí
+  -- mismo; si el pedido se cancela o vence, el uso se devuelve.
+  if v_coupon_code <> '' then
+    select * into v_coupon from public.coupons
+      where business_id = v_biz.id and code = v_coupon_code for update;
+    if not found or not v_coupon.is_active then
+      raise exception 'Ese cupón no existe o ya no está activo. Quítalo e inténtalo otra vez.';
+    end if;
+    if v_coupon.expires_at is not null and v_coupon.expires_at < now() then
+      raise exception 'Ese cupón ya venció. Quítalo e inténtalo otra vez.';
+    end if;
+    if v_coupon.max_uses is not null and v_coupon.used_count >= v_coupon.max_uses then
+      raise exception 'Ese cupón ya se agotó. Quítalo e inténtalo otra vez.';
+    end if;
+    if v_subtotal < v_coupon.min_subtotal then
+      raise exception 'Ese cupón aplica en compras desde $% de productos.',
+        trim(to_char(v_coupon.min_subtotal, 'FM999999990.00'));
+    end if;
+    v_discount := private.coupon_discount(v_coupon.kind, v_coupon.value, v_subtotal);
+    update public.coupons set used_count = used_count + 1 where id = v_coupon.id;
+  end if;
+
+  -- Envío gratis a domicilio desde el umbral que fijó el dueño
+  -- (productos menos descuento). Paquetería y punto no cambian.
+  select free_shipping_from into v_free_from
+    from public.business_payment_info where business_id = v_biz.id;
+  if v_method = 'domicilio' and v_free_from is not null
+     and v_subtotal - v_discount >= v_free_from then
+    v_fee := 0;
+  end if;
+  v_total := v_subtotal - v_discount + v_fee;
+
+  -- Folio único por negocio, sin caracteres que se confundan al dictarlo.
+  v_prefix := case v_biz.slug when 'modas-sophie' then 'MS'
+                              when 'sophie-phone' then 'SP' else 'PD' end;
+  for v_try in 1..20 loop
+    v_folio := v_prefix || '-' || (
+      select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
+        1 + floor(random() * 32)::integer, 1), '')
+      from generate_series(1, 6));
+    exit when not exists (select 1 from public.online_orders
+                          where business_id = v_biz.id and folio = v_folio);
+  end loop;
+
+  insert into public.online_orders
+    (business_id, folio, customer_name, customer_phone, status, subtotal,
+     delivery_method, delivery_zone_id, delivery_fee, delivery_address,
+     delivery_reference, coupon_code, discount, total, expires_at)
+  values (v_biz.id, v_folio, v_name, v_phone, 'nuevo', v_subtotal,
+          v_method, v_zone.id, v_fee, v_address, v_reference,
+          v_coupon_code, v_discount, v_total,
+          now() + make_interval(hours => c_hold_hours))
+  returning id into v_order;
+
+  -- Reserva: bloquea las filas de stock y descuenta, Principal primero y
+  -- luego la sucursal con más existencia.
+  for v_item in select * from jsonb_array_elements(v_lines) loop
+    v_variant := (v_item->>'variant_id')::uuid;
+    v_left := (v_item->>'qty')::integer;
+    if coalesce((v_item->>'is_preorder')::boolean, false) then
+      -- Preventa: sin stock que apartar; el renglón queda en Principal
+      -- marcado is_preorder y cuenta para la meta mientras el pedido
+      -- no se cancele.
+      select id into v_branch from public.branches
+        where business_id = v_biz.id and is_active
+        order by (name = 'Principal') desc, created_at limit 1;
+      if v_branch is null then
+        raise exception 'Esta tienda no está disponible';
+      end if;
+      insert into public.online_order_items
+        (order_id, business_id, branch_id, variant_id, product_name,
+         variant_label, qty, unit_price, is_preorder)
+      values (v_order, v_biz.id, v_branch, v_variant,
+              v_item->>'product_name', v_item->>'variant_label', v_left,
+              (v_item->>'unit_price')::numeric, true);
+      continue;
+    end if;
+    perform 1 from public.stock_levels
+      where variant_id = v_variant and business_id = v_biz.id
+      order by branch_id for update;
+    select coalesce(sum(quantity), 0) into v_stock from public.stock_levels
+      where variant_id = v_variant and business_id = v_biz.id;
+    if v_stock < v_left then
+      raise exception 'Ya no hay existencias suficientes de %. Actualiza el catálogo e inténtalo otra vez.',
+        v_item->>'product_name';
+    end if;
+    for alloc in
+      select s.branch_id, s.quantity
+      from public.stock_levels s
+      join public.branches b on b.id = s.branch_id and b.is_active
+      where s.variant_id = v_variant and s.business_id = v_biz.id and s.quantity > 0
+      order by (b.name = 'Principal') desc, s.quantity desc
+    loop
+      exit when v_left <= 0;
+      v_qty := least(v_left, alloc.quantity);
+      perform private.online_stock_move(alloc.branch_id, v_variant, -v_qty,
+        'online_reserve_out', 'Pedido en línea ' || v_folio);
+      insert into public.online_order_items
+        (order_id, business_id, branch_id, variant_id, product_name, variant_label, qty, unit_price)
+      values (v_order, v_biz.id, alloc.branch_id, v_variant,
+              v_item->>'product_name', v_item->>'variant_label', v_qty,
+              (v_item->>'unit_price')::numeric);
+      v_left := v_left - v_qty;
+    end loop;
+    if v_left > 0 then
+      raise exception 'Ya no hay existencias suficientes de %. Actualiza el catálogo e inténtalo otra vez.',
+        v_item->>'product_name';
+    end if;
+  end loop;
+
+  return jsonb_build_object(
+    'id', v_order, 'folio', v_folio, 'subtotal', v_subtotal,
+    'delivery_fee', v_fee, 'coupon_code', v_coupon_code,
+    'discount', v_discount, 'total', v_total,
+    'has_preorder', coalesce((
+      select bool_or((l->>'is_preorder')::boolean)
+      from jsonb_array_elements(v_lines) l), false),
+    'expires_at', now() + make_interval(hours => c_hold_hours));
+end;
+$_$;
+
+
+--
 -- Name: create_product(uuid, uuid, text, text, uuid, text, text[], text, jsonb, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1264,6 +1550,36 @@ CREATE FUNCTION public.delete_category(p_business uuid, p_category uuid) RETURNS
 
 
 --
+-- Name: delete_coupon(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.delete_coupon(p_business uuid, p_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare c public.coupons%rowtype; v_used boolean;
+begin
+  if (select auth.uid()) is null or not private.is_owner()
+     or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  select * into c from public.coupons
+    where id = p_id and business_id = p_business for update;
+  if not found then raise exception 'Ese cupón ya no existe'; end if;
+  v_used := c.used_count > 0 or exists (
+    select 1 from public.online_orders
+    where business_id = p_business and coupon_code = c.code);
+  if v_used then
+    update public.coupons set is_active = false where id = c.id;
+    return jsonb_build_object('deleted', false, 'deactivated', true);
+  end if;
+  delete from public.coupons where id = c.id;
+  return jsonb_build_object('deleted', true, 'deactivated', false);
+end;
+$$;
+
+
+--
 -- Name: delete_customer(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1283,6 +1599,35 @@ CREATE FUNCTION public.delete_customer(p_business uuid, p_customer uuid) RETURNS
                                                                                                                                                                                                                                                                                                                                                                                           perform private.audit('delete', 'customers', p_customer, p_business, v_branch, jsonb_build_object('name', v_name));
                                                                                                                                                                                                                                                                                                                                                                                           end;
                                                                                                                                                                                                                                                                                                                                                                                           $$;
+
+
+--
+-- Name: delete_delivery_zone(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.delete_delivery_zone(p_business uuid, p_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_used boolean;
+begin
+  if (select auth.uid()) is null or not private.is_owner()
+     or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  select exists (select 1 from public.online_orders where delivery_zone_id = p_id)
+    into v_used;
+  if v_used then
+    update public.delivery_zones set is_active = false
+      where id = p_id and business_id = p_business;
+    if not found then raise exception 'Esa zona ya no existe'; end if;
+    return jsonb_build_object('deleted', false, 'deactivated', true);
+  end if;
+  delete from public.delivery_zones where id = p_id and business_id = p_business;
+  if not found then raise exception 'Esa zona ya no existe'; end if;
+  return jsonb_build_object('deleted', true, 'deactivated', false);
+end;
+$$;
 
 
 --
@@ -1503,6 +1848,191 @@ CREATE FUNCTION public.finance_shares_household(p_owner_id uuid, p_min_role text
 
 
 --
+-- Name: get_order_status(text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_order_status(p_folio text, p_phone text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  v_folio text := upper(trim(coalesce(p_folio, '')));
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g');
+  v_result jsonb;
+begin
+  perform public.release_expired_online_orders();
+  if length(v_phone) = 12 and v_phone like '52%' then
+    v_phone := substr(v_phone, 3);
+  end if;
+  if v_folio = '' or v_phone !~ '^[0-9]{10}$' then
+    return null;
+  end if;
+  select jsonb_build_object(
+    'business_name', b.name,
+    'business_slug', b.slug,
+    'folio', o.folio,
+    'status', o.status,
+    'items', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'product_name', i.product_name, 'variant_label', i.variant_label,
+        'qty', i.qty, 'unit_price', i.unit_price, 'is_preorder', i.is_preorder)
+        order by i.product_name, i.variant_label)
+      from (
+        select product_name, variant_label, sum(qty) as qty, unit_price, is_preorder
+        from public.online_order_items
+        where order_id = o.id
+        group by product_name, variant_label, unit_price, is_preorder
+      ) i
+    ), '[]'::jsonb),
+    'has_preorder', exists (
+      select 1 from public.online_order_items pi
+      where pi.order_id = o.id and pi.is_preorder),
+    'subtotal', o.subtotal,
+    'coupon_code', o.coupon_code,
+    'discount', o.discount,
+    'delivery_fee', o.delivery_fee,
+    'total', o.total,
+    'paid', coalesce(p.paid, 0),
+    'balance', o.total - coalesce(p.paid, 0),
+    'delivery_method', o.delivery_method,
+    'delivery_zone_name', coalesce(z.name, ''),
+    'carrier', o.carrier,
+    'tracking_number', o.tracking_number,
+    'expires_at', case when coalesce(p.paid, 0) > 0 then null else o.expires_at end,
+    'created_at', o.created_at
+  ) into v_result
+  from public.online_orders o
+  join public.businesses b on b.id = o.business_id
+  left join public.delivery_zones z on z.id = o.delivery_zone_id
+  left join (
+    select order_id, sum(amount) as paid
+    from public.online_order_payments
+    group by order_id
+  ) p on p.order_id = o.id
+  where upper(o.folio) = v_folio and o.customer_phone = v_phone;
+  return v_result;
+end;
+$_$;
+
+
+--
+-- Name: get_public_catalog(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.get_public_catalog(p_slug text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_result jsonb;
+begin
+  perform public.release_expired_online_orders();
+  with biz as (
+    select b.id, b.name, b.slug
+    from public.businesses b
+    where b.slug = lower(trim(coalesce(p_slug, ''))) and b.is_active
+  ),
+  vars as (
+    select v.id, v.product_id, v.size, v.color, p.sale_mode,
+           coalesce(p.online_price, v.sale_price) as price,
+           coalesce(sum(s.quantity), 0)::integer as stock
+    from biz b
+    join public.products p
+      on p.business_id = b.id and p.online_published and p.is_active
+    join public.product_variants v
+      on v.product_id = p.id and v.business_id = b.id and v.is_active
+    left join public.stock_levels s on s.variant_id = v.id
+    group by v.id, v.product_id, v.size, v.color, p.sale_mode, p.online_price, v.sale_price
+    -- Preventa se muestra aunque no haya existencia; normal exige stock.
+    having p.sale_mode = 'preventa' or coalesce(sum(s.quantity), 0) > 0
+  ),
+  prods as (
+    select p.id, p.name, p.brand, p.description, p.compatible_models,
+           p.image_url, p.online_featured, c.name as category,
+           p.sale_mode, p.preorder_goal, p.preorder_closes_at,
+           coalesce(res.reserved, 0) as preorder_reserved,
+           (p.preorder_goal is not null
+             and coalesce(res.reserved, 0) >= p.preorder_goal) as preorder_goal_reached,
+           (p.preorder_closes_at is not null
+             and p.preorder_closes_at <= now()) as preorder_closed,
+           min(v.price) as price,
+           jsonb_agg(
+             jsonb_build_object(
+               'id', v.id, 'size', v.size, 'color', v.color, 'price', v.price,
+               'availability', case when v.sale_mode = 'preventa' then 'preventa'
+                                    when v.stock <= 3 then 'low' else 'ok' end,
+               'max_qty', case when v.sale_mode = 'preventa' then 99 else v.stock end
+             ) order by v.size, v.color
+           ) as variants
+    from biz b
+    join public.products p
+      on p.business_id = b.id and p.online_published and p.is_active
+    join vars v on v.product_id = p.id
+    left join public.categories c on c.id = p.category_id and c.is_active
+    -- Apartados que cuentan para la meta: pedidos no cancelados (los
+    -- vencidos sin anticipo ya se cancelaron arriba al liberar).
+    left join lateral (
+      select sum(i.qty)::integer as reserved
+      from public.online_order_items i
+      join public.online_orders o on o.id = i.order_id and o.status <> 'cancelado'
+      join public.product_variants pv on pv.id = i.variant_id
+      where pv.product_id = p.id and i.is_preorder
+    ) res on true
+    group by p.id, c.name, res.reserved
+  )
+  select case
+    when not exists (select 1 from biz) then null
+    else jsonb_build_object(
+      'business', (select jsonb_build_object('name', name, 'slug', slug) from biz),
+      'categories', coalesce((
+        select jsonb_agg(cat order by cat)
+        from (select distinct category as cat from prods where category is not null) x
+      ), '[]'::jsonb),
+      'delivery_zones', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', z.id, 'name', z.name, 'method', z.method,
+          'fee', z.fee, 'sort_order', z.sort_order)
+          order by z.sort_order, z.name)
+        from public.delivery_zones z
+        where z.business_id = (select id from biz) and z.is_active
+      ), '[]'::jsonb),
+      'payment_info', coalesce((
+        select jsonb_strip_nulls(jsonb_build_object(
+          'bank_name', nullif(trim(pi.bank_name), ''),
+          'account_holder', nullif(trim(pi.account_holder), ''),
+          'clabe', nullif(trim(pi.clabe), ''),
+          'card_number', nullif(trim(pi.card_number), ''),
+          'payment_link', nullif(trim(pi.payment_link), ''),
+          'instructions', nullif(trim(pi.instructions), '')))
+        from public.business_payment_info pi
+        where pi.business_id = (select id from biz)
+      ), '{}'::jsonb),
+      'free_shipping_from', (
+        select pi.free_shipping_from from public.business_payment_info pi
+        where pi.business_id = (select id from biz)
+      ),
+      'products', coalesce((
+        select jsonb_agg(
+          jsonb_build_object(
+            'id', id, 'name', name, 'brand', brand, 'description', description,
+            'compatible_models', compatible_models, 'category', category,
+            'image_url', image_url, 'online_featured', online_featured,
+            'sale_mode', sale_mode, 'preorder_goal', preorder_goal,
+            'preorder_reserved', preorder_reserved,
+            'preorder_closes_at', preorder_closes_at,
+            'preorder_goal_reached', preorder_goal_reached,
+            'preorder_closed', preorder_closed,
+            'price', price, 'variants', variants
+          ) order by online_featured desc, name
+        ) from prods
+      ), '[]'::jsonb)
+    )
+  end into v_result;
+  return v_result;
+end;
+$$;
+
+
+--
 -- Name: list_employee_devices(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1515,6 +2045,202 @@ begin
   return coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'label', d.label, 'created_at', d.created_at,
                     'last_used_at', d.last_used_at, 'revoked_at', d.revoked_at) order by d.created_at desc)
                    from public.employee_devices d where d.user_id = p_user), '[]'::jsonb);
+end;
+$$;
+
+
+--
+-- Name: list_online_customers(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_online_customers(p_business uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_result jsonb;
+begin
+  if (select auth.uid()) is null or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  perform public.release_expired_online_orders();
+  select coalesce(jsonb_agg(row_data order by last_order_at desc), '[]'::jsonb)
+    into v_result
+  from (
+    select max(o.created_at) as last_order_at, jsonb_build_object(
+      'customer_name', (array_agg(o.customer_name order by o.created_at desc))[1],
+      'customer_phone', o.customer_phone,
+      'orders_count', count(*) filter (where o.status <> 'cancelado'),
+      'delivered_count', count(*) filter (where o.status = 'entregado'),
+      'total_spent', coalesce(sum(o.total) filter (where o.status = 'entregado'), 0),
+      'pending_balance', coalesce(sum(greatest(o.total - coalesce(pay.paid, 0), 0))
+        filter (where o.status not in ('cancelado')), 0),
+      'last_order_at', max(o.created_at),
+      'last_folio', (array_agg(o.folio order by o.created_at desc))[1]
+    ) as row_data
+    from public.online_orders o
+    left join lateral (
+      select sum(amount) as paid from public.online_order_payments
+      where order_id = o.id
+    ) pay on true
+    where o.business_id = p_business
+    group by o.customer_phone
+  ) x;
+  return v_result;
+end;
+$$;
+
+
+--
+-- Name: list_online_orders(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_online_orders(p_business uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_result jsonb;
+begin
+  if (select auth.uid()) is null or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  perform public.release_expired_online_orders();
+  select coalesce(jsonb_agg(row_data order by created_at desc), '[]'::jsonb)
+    into v_result
+  from (
+    select o.created_at, jsonb_build_object(
+      'id', o.id, 'folio', o.folio, 'customer_name', o.customer_name,
+      'customer_phone', o.customer_phone, 'status', o.status,
+      'subtotal', o.subtotal, 'coupon_code', o.coupon_code,
+      'discount', o.discount,
+      'delivery_method', o.delivery_method,
+      'delivery_zone_id', o.delivery_zone_id,
+      'delivery_zone_name', coalesce(z.name, ''),
+      'delivery_fee', o.delivery_fee,
+      'delivery_address', o.delivery_address,
+      'delivery_reference', o.delivery_reference,
+      'carrier', o.carrier, 'tracking_number', o.tracking_number,
+      'customer_orders_count', coalesce(hist.cnt, 0),
+      'customer_total_spent', coalesce(hist.spent, 0),
+      'has_preorder', exists (
+        select 1 from public.online_order_items pi
+        where pi.order_id = o.id and pi.is_preorder),
+      'total', o.total, 'paid', coalesce(pay.paid, 0),
+      'balance', o.total - coalesce(pay.paid, 0),
+      'expires_at', o.expires_at, 'sale_id', o.sale_id, 'notes', o.notes,
+      'created_at', o.created_at,
+      'items', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'product_name', g.product_name, 'variant_label', g.variant_label,
+          'qty', g.qty, 'unit_price', g.unit_price, 'is_preorder', g.is_preorder)
+          order by g.product_name, g.variant_label)
+        from (
+          select i.product_name, i.variant_label, sum(i.qty) as qty, i.unit_price,
+                 i.is_preorder
+          from public.online_order_items i where i.order_id = o.id
+          group by i.product_name, i.variant_label, i.unit_price, i.is_preorder
+        ) g
+      ), '[]'::jsonb),
+      'payments', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', p.id, 'amount', p.amount, 'method', p.method,
+          'note', p.note, 'created_at', p.created_at) order by p.created_at)
+        from public.online_order_payments p where p.order_id = o.id
+      ), '[]'::jsonb)
+    ) as row_data
+    from public.online_orders o
+    left join public.delivery_zones z on z.id = o.delivery_zone_id
+    left join lateral (
+      select count(*) filter (where h.status <> 'cancelado') as cnt,
+             coalesce(sum(h.total) filter (where h.status = 'entregado'), 0) as spent
+      from public.online_orders h
+      where h.business_id = o.business_id and h.customer_phone = o.customer_phone
+    ) hist on true
+    left join lateral (
+      select sum(amount) as paid from public.online_order_payments
+      where order_id = o.id
+    ) pay on true
+    where o.business_id = p_business
+  ) x;
+  return v_result;
+end;
+$$;
+
+
+--
+-- Name: list_preorder_summary(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.list_preorder_summary(p_business uuid) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare v_result jsonb;
+begin
+  if (select auth.uid()) is null or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  perform public.release_expired_online_orders();
+  select coalesce(jsonb_agg(row_data order by closes_at nulls last, product_name),
+                  '[]'::jsonb)
+    into v_result
+  from (
+    select p.preorder_closes_at as closes_at, p.name as product_name,
+      jsonb_build_object(
+        'product_id', p.id,
+        'product_name', p.name,
+        'image_url', p.image_url,
+        'published', p.online_published,
+        'goal', p.preorder_goal,
+        'reserved', coalesce(res.reserved, 0),
+        'closes_at', p.preorder_closes_at,
+        'goal_reached', p.preorder_goal is not null
+          and coalesce(res.reserved, 0) >= p.preorder_goal,
+        'closed', p.preorder_closes_at is not null
+          and p.preorder_closes_at <= now(),
+        'refunds', case
+          when p.preorder_closes_at is not null
+               and p.preorder_closes_at <= now()
+               and (p.preorder_goal is null
+                    or coalesce(res.reserved, 0) < p.preorder_goal)
+          then coalesce((
+            select jsonb_agg(jsonb_build_object(
+              'order_id', r.id, 'folio', r.folio,
+              'customer_name', r.customer_name,
+              'customer_phone', r.customer_phone,
+              'paid', r.paid, 'total', r.total) order by r.created_at)
+            from (
+              select o.id, o.folio, o.customer_name, o.customer_phone,
+                     o.total, o.created_at,
+                     coalesce(sum(pay.amount), 0) as paid
+              from public.online_orders o
+              left join public.online_order_payments pay on pay.order_id = o.id
+              where o.business_id = p_business
+                and o.status in ('nuevo','apartado','pagado','enviado')
+                and exists (
+                  select 1 from public.online_order_items i
+                  join public.product_variants pv on pv.id = i.variant_id
+                  where i.order_id = o.id and i.is_preorder
+                    and pv.product_id = p.id)
+              group by o.id, o.folio, o.customer_name, o.customer_phone,
+                       o.total, o.created_at
+              having coalesce(sum(pay.amount), 0) > 0
+            ) r
+          ), '[]'::jsonb)
+          else '[]'::jsonb
+        end
+      ) as row_data
+    from public.products p
+    left join lateral (
+      select sum(i.qty)::integer as reserved
+      from public.online_order_items i
+      join public.online_orders o on o.id = i.order_id and o.status <> 'cancelado'
+      join public.product_variants pv on pv.id = i.variant_id
+      where pv.product_id = p.id and i.is_preorder
+    ) res on true
+    where p.business_id = p_business
+      and p.sale_mode = 'preventa' and p.is_active
+  ) x;
+  return v_result;
 end;
 $$;
 
@@ -1947,6 +2673,90 @@ CREATE FUNCTION public.register_expense(p_branch uuid, p_concept text, p_amount 
 
 
 --
+-- Name: register_online_payment(uuid, numeric, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.register_online_payment(p_order uuid, p_amount numeric, p_method text, p_note text DEFAULT ''::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare o public.online_orders%rowtype; v_paid numeric; v_status text;
+begin
+  select * into o from public.online_orders where id = p_order for update;
+  if not found or (select auth.uid()) is null
+     or not private.has_business_access(o.business_id) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if o.status in ('cancelado','entregado') then
+    raise exception 'Este pedido ya está % y no acepta abonos', o.status;
+  end if;
+  if p_method not in ('transferencia','efectivo','tarjeta') then
+    raise exception 'Método de pago no válido';
+  end if;
+  select coalesce(sum(amount), 0) into v_paid
+    from public.online_order_payments where order_id = o.id;
+  if p_amount is null or p_amount <= 0 or round(p_amount, 2) > o.total - v_paid then
+    raise exception 'El abono no puede pasar del saldo de %', o.total - v_paid;
+  end if;
+  insert into public.online_order_payments
+    (order_id, business_id, amount, method, note, created_by)
+  values (o.id, o.business_id, round(p_amount, 2), p_method,
+          left(trim(coalesce(p_note, '')), 200), (select auth.uid()));
+  v_paid := v_paid + round(p_amount, 2);
+  v_status := case
+    when o.status = 'enviado' then 'enviado'
+    when v_paid >= o.total then 'pagado'
+    else 'apartado' end;
+  update public.online_orders
+    set status = v_status, expires_at = null, updated_at = now()
+    where id = o.id;
+  perform private.audit('online_payment', 'online_orders', o.id, o.business_id, null,
+    jsonb_build_object('folio', o.folio, 'amount', round(p_amount, 2),
+                       'method', p_method, 'paid', v_paid));
+  return jsonb_build_object('status', v_status, 'paid', v_paid,
+                            'balance', o.total - v_paid);
+end;
+$$;
+
+
+--
+-- Name: release_expired_online_orders(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.release_expired_online_orders() RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare o record; it record; v_count integer := 0;
+begin
+  for o in
+    select oo.* from public.online_orders oo
+    where oo.status in ('nuevo','apartado')
+      and oo.expires_at is not null and oo.expires_at < now()
+      and not exists (select 1 from public.online_order_payments p where p.order_id = oo.id)
+    for update skip locked
+  loop
+    for it in select * from public.online_order_items
+              where order_id = o.id and not is_preorder loop
+      perform private.online_stock_move(it.branch_id, it.variant_id, it.qty,
+        'online_release_in', 'Apartado vencido ' || o.folio);
+    end loop;
+    if o.coupon_code <> '' then
+      update public.coupons set used_count = greatest(used_count - 1, 0)
+        where business_id = o.business_id and code = o.coupon_code;
+    end if;
+    update public.online_orders
+      set status = 'cancelado', expires_at = null, updated_at = now(),
+          notes = left(trim(notes || ' Cancelado solo: venció sin anticipo.'), 300)
+      where id = o.id;
+    v_count := v_count + 1;
+  end loop;
+  return v_count;
+end;
+$$;
+
+
+--
 -- Name: reset_pin_lock(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1998,6 +2808,181 @@ $$;
 
 
 --
+-- Name: save_coupon(uuid, uuid, text, text, numeric, numeric, integer, timestamp with time zone, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_coupon(p_business uuid, p_id uuid, p_code text, p_kind text, p_value numeric, p_min_subtotal numeric DEFAULT 0, p_max_uses integer DEFAULT NULL::integer, p_expires_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_active boolean DEFAULT true) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  v_code text := upper(trim(coalesce(p_code, '')));
+  c public.coupons%rowtype;
+begin
+  if (select auth.uid()) is null or not private.is_owner()
+     or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if v_code !~ '^[A-Z0-9][A-Z0-9_-]{2,23}$' then
+    raise exception 'El código del cupón debe tener de 3 a 24 caracteres: letras, números, guion o guion bajo';
+  end if;
+  if p_kind not in ('percent','fixed') then
+    raise exception 'Tipo de cupón no válido';
+  end if;
+  if p_value is null or p_value <= 0 then
+    raise exception 'El descuento del cupón debe ser mayor a cero';
+  end if;
+  if p_kind = 'percent' and p_value > 100 then
+    raise exception 'El porcentaje no puede pasar de 100';
+  end if;
+  if coalesce(p_min_subtotal, 0) < 0 then
+    raise exception 'La compra mínima no es válida';
+  end if;
+  if p_max_uses is not null and p_max_uses <= 0 then
+    raise exception 'Los usos máximos deben ser mayor a cero o quedar vacíos';
+  end if;
+  if p_id is null then
+    insert into public.coupons
+      (business_id, code, kind, value, min_subtotal, max_uses, expires_at, is_active)
+    values (p_business, v_code, p_kind, round(p_value, 2),
+            round(coalesce(p_min_subtotal, 0), 2), p_max_uses, p_expires_at,
+            coalesce(p_active, true))
+    returning * into c;
+  else
+    update public.coupons
+      set code = v_code, kind = p_kind, value = round(p_value, 2),
+          min_subtotal = round(coalesce(p_min_subtotal, 0), 2),
+          max_uses = p_max_uses, expires_at = p_expires_at,
+          is_active = coalesce(p_active, true)
+      where id = p_id and business_id = p_business
+      returning * into c;
+    if not found then raise exception 'Ese cupón ya no existe'; end if;
+  end if;
+  perform private.audit('coupon_save', 'coupons', c.id, p_business, null,
+    jsonb_build_object('code', c.code, 'kind', c.kind, 'value', c.value,
+                       'is_active', c.is_active));
+  return jsonb_build_object('id', c.id, 'code', c.code, 'kind', c.kind,
+    'value', c.value, 'min_subtotal', c.min_subtotal, 'max_uses', c.max_uses,
+    'used_count', c.used_count, 'expires_at', c.expires_at,
+    'is_active', c.is_active);
+exception when unique_violation then
+  raise exception 'Ya hay un cupón con ese código en este negocio';
+end;
+$_$;
+
+
+--
+-- Name: save_delivery_zone(uuid, uuid, text, text, numeric, boolean, integer); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_delivery_zone(p_business uuid, p_id uuid, p_name text, p_method text, p_fee numeric, p_active boolean, p_sort integer DEFAULT 0) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare z public.delivery_zones%rowtype;
+begin
+  if (select auth.uid()) is null or not private.is_owner()
+     or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if length(trim(coalesce(p_name, ''))) < 2 or length(trim(p_name)) > 80 then
+    raise exception 'Escribe el nombre de la zona';
+  end if;
+  if p_method not in ('punto','domicilio','paqueteria') then
+    raise exception 'Tipo de entrega no válido';
+  end if;
+  if p_fee is null or p_fee < 0 then
+    raise exception 'El costo de la zona no es válido';
+  end if;
+  if p_id is null then
+    insert into public.delivery_zones (business_id, name, method, fee, is_active, sort_order)
+    values (p_business, trim(p_name), p_method, round(p_fee, 2),
+            coalesce(p_active, true), coalesce(p_sort, 0))
+    returning * into z;
+  else
+    update public.delivery_zones
+      set name = trim(p_name), method = p_method, fee = round(p_fee, 2),
+          is_active = coalesce(p_active, true), sort_order = coalesce(p_sort, 0)
+      where id = p_id and business_id = p_business
+      returning * into z;
+    if not found then raise exception 'Esa zona ya no existe'; end if;
+  end if;
+  perform private.audit('delivery_zone_save', 'delivery_zones', z.id, p_business, null,
+    jsonb_build_object('name', z.name, 'method', z.method, 'fee', z.fee,
+                       'is_active', z.is_active));
+  return jsonb_build_object('id', z.id, 'name', z.name, 'method', z.method,
+                            'fee', z.fee, 'is_active', z.is_active,
+                            'sort_order', z.sort_order);
+exception when unique_violation then
+  raise exception 'Ya hay una zona con ese nombre en este negocio';
+end;
+$$;
+
+
+--
+-- Name: save_payment_info(uuid, text, text, text, text, text, text, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.save_payment_info(p_business uuid, p_bank_name text DEFAULT ''::text, p_account_holder text DEFAULT ''::text, p_clabe text DEFAULT ''::text, p_card_number text DEFAULT ''::text, p_payment_link text DEFAULT ''::text, p_instructions text DEFAULT ''::text, p_free_shipping_from numeric DEFAULT NULL::numeric) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  v_clabe text := regexp_replace(coalesce(p_clabe, ''), '[^0-9]', '', 'g');
+  v_card text := regexp_replace(coalesce(p_card_number, ''), '[^0-9]', '', 'g');
+  v_link text := trim(coalesce(p_payment_link, ''));
+  r public.business_payment_info%rowtype;
+begin
+  if (select auth.uid()) is null or not private.is_owner()
+     or not private.has_business_access(p_business) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if v_clabe <> '' and v_clabe !~ '^[0-9]{18}$' then
+    raise exception 'La CLABE debe tener 18 dígitos';
+  end if;
+  if v_card <> '' and v_card !~ '^[0-9]{16}$' then
+    raise exception 'El número de tarjeta debe tener 16 dígitos';
+  end if;
+  if p_free_shipping_from is not null and p_free_shipping_from <= 0 then
+    raise exception 'El monto de envío gratis debe ser mayor a cero o quedar vacío';
+  end if;
+  if v_link <> '' and (v_link !~ '^https://[^[:space:]]+$' or length(v_link) > 500) then
+    raise exception 'El link de pago debe empezar con https://';
+  end if;
+  insert into public.business_payment_info
+    (business_id, bank_name, account_holder, clabe, card_number,
+     payment_link, instructions, free_shipping_from, updated_at)
+  values (p_business, left(trim(coalesce(p_bank_name, '')), 80),
+          left(trim(coalesce(p_account_holder, '')), 120), v_clabe, v_card,
+          v_link, left(trim(coalesce(p_instructions, '')), 500),
+          case when p_free_shipping_from is null then null
+               else round(p_free_shipping_from, 2) end, now())
+  on conflict (business_id) do update
+    set bank_name = excluded.bank_name,
+        account_holder = excluded.account_holder,
+        clabe = excluded.clabe,
+        card_number = excluded.card_number,
+        payment_link = excluded.payment_link,
+        instructions = excluded.instructions,
+        free_shipping_from = excluded.free_shipping_from,
+        updated_at = now()
+  returning * into r;
+  -- La auditoría no guarda CLABE ni tarjeta completas, solo qué campos hay.
+  perform private.audit('payment_info_save', 'business_payment_info', r.business_id,
+    p_business, null,
+    jsonb_build_object('bank_name', r.bank_name,
+      'has_clabe', r.clabe <> '', 'has_card', r.card_number <> '',
+      'has_link', r.payment_link <> '',
+      'free_shipping_from', r.free_shipping_from));
+  return jsonb_build_object('bank_name', r.bank_name,
+    'account_holder', r.account_holder, 'clabe', r.clabe,
+    'card_number', r.card_number, 'payment_link', r.payment_link,
+    'instructions', r.instructions, 'free_shipping_from', r.free_shipping_from);
+end;
+$_$;
+
+
+--
 -- Name: set_my_display_name(text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2034,6 +3019,165 @@ begin
   perform private.audit('set_pin', 'employee_pins', v_uid, null, null, jsonb_build_object('by', 'self'));
 end;
 $$;
+
+
+--
+-- Name: set_online_order_status(uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_online_order_status(p_order uuid, p_status text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  o public.online_orders%rowtype; it record; pay record;
+  v_paid numeric; v_balance numeric; v_branch uuid; v_customer uuid;
+  v_sale uuid; v_ticket integer; v_item_id uuid; v_cost numeric; v_known boolean;
+  v_method uuid; v_kind text; v_has_preorder boolean;
+begin
+  select * into o from public.online_orders where id = p_order for update;
+  if not found or (select auth.uid()) is null
+     or not private.has_business_access(o.business_id) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if p_status not in ('enviado','entregado','cancelado') then
+    raise exception 'Estado no válido';
+  end if;
+  if o.status in ('entregado','cancelado') then
+    raise exception 'Este pedido ya está % y no se puede cambiar', o.status;
+  end if;
+  select coalesce(sum(amount), 0) into v_paid
+    from public.online_order_payments where order_id = o.id;
+  v_balance := o.total - v_paid;
+
+  if p_status = 'cancelado' then
+    for it in select * from public.online_order_items
+              where order_id = o.id and not is_preorder loop
+      perform private.online_stock_move(it.branch_id, it.variant_id, it.qty,
+        'online_release_in', 'Pedido cancelado ' || o.folio);
+    end loop;
+    if o.coupon_code <> '' then
+      update public.coupons set used_count = greatest(used_count - 1, 0)
+        where business_id = o.business_id and code = o.coupon_code;
+    end if;
+    update public.online_orders
+      set status = 'cancelado', expires_at = null, updated_at = now() where id = o.id;
+    perform private.audit('online_cancel', 'online_orders', o.id, o.business_id, null,
+      jsonb_build_object('folio', o.folio, 'paid', v_paid));
+    return jsonb_build_object('status', 'cancelado', 'paid', v_paid, 'balance', v_balance);
+  end if;
+
+  if p_status = 'enviado' then
+    update public.online_orders
+      set status = 'enviado', updated_at = now() where id = o.id;
+    perform private.audit('online_shipped', 'online_orders', o.id, o.business_id, null,
+      jsonb_build_object('folio', o.folio));
+    return jsonb_build_object('status', 'enviado', 'paid', v_paid, 'balance', v_balance);
+  end if;
+
+  -- Entregado: venta real sin caja en Principal, sin volver a descontar
+  -- stock (ya se descontó al reservar). Los abonos son los pagos de la
+  -- venta; el saldo queda a crédito del cliente.
+  select id into v_branch from public.branches
+    where business_id = o.business_id and is_active
+    order by (name = 'Principal') desc, created_at limit 1;
+  if v_branch is null then raise exception 'No hay sucursal activa para registrar la venta'; end if;
+
+  select id into v_customer from public.customers
+    where business_id = o.business_id and branch_id = v_branch
+      and regexp_replace(phone, '[^0-9]', '', 'g') = o.customer_phone and is_active
+    order by created_at limit 1;
+  if v_customer is null then
+    insert into public.customers (business_id, branch_id, name, phone, notes)
+    values (o.business_id, v_branch, o.customer_name, o.customer_phone,
+            left('Cliente de pedido en línea ' || o.folio ||
+              case when o.delivery_address <> ''
+                   then '. Dirección: ' || o.delivery_address ||
+                        case when o.delivery_reference <> ''
+                             then ' (' || o.delivery_reference || ')' else '' end
+                   else '' end, 300))
+    returning id into v_customer;
+  elsif o.delivery_address <> '' then
+    -- Guarda la dirección en la ficha si aún no la tenía anotada.
+    update public.customers
+      set notes = left(trim(notes || ' Dirección: ' || o.delivery_address ||
+            case when o.delivery_reference <> ''
+                 then ' (' || o.delivery_reference || ')' else '' end), 300)
+      where id = v_customer
+        and position(o.delivery_address in coalesce(notes, '')) = 0;
+  end if;
+
+  select exists (select 1 from public.online_order_items
+                 where order_id = o.id and is_preorder) into v_has_preorder;
+
+  insert into public.branch_counters (branch_id, last_ticket) values (v_branch, 1)
+    on conflict (branch_id) do update
+      set last_ticket = public.branch_counters.last_ticket + 1
+    returning last_ticket into v_ticket;
+
+  insert into public.sales
+    (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no,
+     kind, subtotal, discount, total, paid_amount, credit_amount, note)
+  values (o.business_id, v_branch, null, (select auth.uid()), v_customer, v_ticket,
+          'normal', o.total, 0, o.total, v_paid, v_balance,
+          left('Pedido en línea ' || o.folio ||
+            case when o.delivery_fee > 0
+                 then ' · Envío $' || trim(to_char(o.delivery_fee, 'FM999999990.00'))
+                 else '' end ||
+            case when o.discount > 0
+                 then ' · Cupón ' || o.coupon_code || ' -$' ||
+                      trim(to_char(o.discount, 'FM999999990.00'))
+                 else '' end ||
+            case when v_has_preorder then ' · Preventa' else '' end, 300))
+  returning id into v_sale;
+
+
+  for it in select * from public.online_order_items where order_id = o.id loop
+    insert into public.sale_items
+      (sale_id, business_id, branch_id, variant_id, description, quantity,
+       unit_price, discount, line_total)
+    values (v_sale, o.business_id, v_branch, it.variant_id,
+            left(it.product_name ||
+              case when it.variant_label <> '' then ' ' || replace(it.variant_label, ' · ', ' ') else '' end, 200),
+            it.qty, it.unit_price, 0, round(it.qty * it.unit_price, 2))
+    returning id into v_item_id;
+    select c.cost_price, true into v_cost, v_known from public.variant_costs c
+      where c.variant_id = it.variant_id and c.business_id = o.business_id;
+    if not found then v_cost := 0; v_known := false; end if;
+    insert into public.sale_item_costs (sale_item_id, business_id, unit_cost, cost_known)
+    values (v_item_id, o.business_id, v_cost, v_known);
+  end loop;
+
+  for pay in select * from public.online_order_payments where order_id = o.id loop
+    v_kind := case pay.method when 'efectivo' then 'cash'
+                              when 'tarjeta' then 'card' else 'transfer' end;
+    select id into v_method from public.payment_methods
+      where business_id = o.business_id and kind = v_kind and is_active
+      order by created_at limit 1;
+    if v_method is null then
+      raise exception 'No hay método de pago activo para registrar el abono de %', pay.method;
+    end if;
+    insert into public.sale_payments
+      (sale_id, business_id, branch_id, payment_method_id, amount)
+    values (v_sale, o.business_id, v_branch, v_method, pay.amount);
+  end loop;
+
+  if v_balance > 0 then
+    insert into public.credits
+      (sale_id, business_id, branch_id, customer_id, original_amount, balance)
+    values (v_sale, o.business_id, v_branch, v_customer, v_balance, v_balance);
+  end if;
+
+  update public.online_orders
+    set status = 'entregado', sale_id = v_sale, expires_at = null, updated_at = now()
+    where id = o.id;
+  perform private.audit('online_delivered', 'online_orders', o.id, o.business_id, v_branch,
+    jsonb_build_object('folio', o.folio, 'sale_id', v_sale, 'ticket', v_ticket,
+                       'total', o.total, 'paid', v_paid, 'credit', v_balance));
+  return jsonb_build_object('status', 'entregado', 'sale_id', v_sale,
+                            'ticket_no', v_ticket, 'paid', v_paid, 'balance', v_balance);
+end;
+$_$;
 
 
 --
@@ -2102,6 +3246,58 @@ CREATE FUNCTION public.update_expense(p_expense uuid, p_concept text, p_amount n
 
 
 --
+-- Name: update_online_order_delivery(uuid, numeric, text, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.update_online_order_delivery(p_order uuid, p_fee numeric, p_carrier text DEFAULT ''::text, p_tracking text DEFAULT ''::text, p_address text DEFAULT NULL::text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare o public.online_orders%rowtype; v_paid numeric; v_total numeric; v_status text;
+begin
+  select * into o from public.online_orders where id = p_order for update;
+  if not found or (select auth.uid()) is null
+     or not private.has_business_access(o.business_id) then
+    raise exception 'Operación no permitida' using errcode = '42501';
+  end if;
+  if o.status in ('entregado','cancelado') then
+    raise exception 'Este pedido ya está % y su entrega no se puede cambiar', o.status;
+  end if;
+  if p_fee is null or p_fee < 0 then
+    raise exception 'El costo de envío no es válido';
+  end if;
+  select coalesce(sum(amount), 0) into v_paid
+    from public.online_order_payments where order_id = o.id;
+  v_total := o.subtotal - o.discount + round(p_fee, 2);
+  if v_total < v_paid then
+    raise exception 'El total con ese envío quedaría abajo de lo ya abonado (%)', v_paid;
+  end if;
+  -- Enviado conserva su estado; los demás se recalculan según lo pagado.
+  v_status := case
+    when o.status = 'enviado' then 'enviado'
+    when v_paid >= v_total and v_paid > 0 then 'pagado'
+    when v_paid > 0 then 'apartado'
+    else 'nuevo' end;
+  update public.online_orders
+    set delivery_fee = round(p_fee, 2), total = v_total, status = v_status,
+        carrier = left(trim(coalesce(p_carrier, '')), 80),
+        tracking_number = left(trim(coalesce(p_tracking, '')), 80),
+        delivery_address = case when p_address is null then delivery_address
+                                else left(trim(p_address), 300) end,
+        updated_at = now()
+    where id = o.id;
+  perform private.audit('online_delivery', 'online_orders', o.id, o.business_id, null,
+    jsonb_build_object('folio', o.folio, 'delivery_fee', round(p_fee, 2),
+                       'total', v_total, 'carrier', left(trim(coalesce(p_carrier, '')), 80),
+                       'tracking_number', left(trim(coalesce(p_tracking, '')), 80)));
+  return jsonb_build_object('status', v_status, 'delivery_fee', round(p_fee, 2),
+                            'total', v_total, 'paid', v_paid,
+                            'balance', v_total - v_paid);
+end;
+$$;
+
+
+--
 -- Name: update_variant(uuid, uuid, text, text, text, numeric, numeric, integer, boolean); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2135,6 +3331,53 @@ begin
   return v_sku;
 end;
 $$;
+
+
+--
+-- Name: validate_coupon(text, text, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.validate_coupon(p_slug text, p_code text, p_subtotal numeric) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $_$
+declare
+  v_code text := upper(trim(coalesce(p_code, '')));
+  v_subtotal numeric := round(coalesce(p_subtotal, 0), 2);
+  c public.coupons%rowtype;
+  v_biz uuid;
+begin
+  select id into v_biz from public.businesses
+    where slug = lower(trim(coalesce(p_slug, ''))) and is_active;
+  if v_biz is null or v_code = '' then
+    return jsonb_build_object('valid', false, 'code', v_code, 'discount', 0,
+      'message', 'Ese cupón no existe. Revisa el código.');
+  end if;
+  select * into c from public.coupons
+    where business_id = v_biz and code = v_code;
+  if not found or not c.is_active then
+    return jsonb_build_object('valid', false, 'code', v_code, 'discount', 0,
+      'message', 'Ese cupón no existe o ya no está activo.');
+  end if;
+  if c.expires_at is not null and c.expires_at < now() then
+    return jsonb_build_object('valid', false, 'code', v_code, 'discount', 0,
+      'message', 'Ese cupón ya venció.');
+  end if;
+  if c.max_uses is not null and c.used_count >= c.max_uses then
+    return jsonb_build_object('valid', false, 'code', v_code, 'discount', 0,
+      'message', 'Ese cupón ya se agotó.');
+  end if;
+  if v_subtotal < c.min_subtotal then
+    return jsonb_build_object('valid', false, 'code', v_code, 'discount', 0,
+      'message', 'Ese cupón aplica en compras desde $' ||
+        trim(to_char(c.min_subtotal, 'FM999999990.00')) || ' de productos.');
+  end if;
+  return jsonb_build_object('valid', true, 'code', c.code, 'kind', c.kind,
+    'value', c.value,
+    'discount', private.coupon_discount(c.kind, c.value, v_subtotal),
+    'message', 'Cupón ' || c.code || ' aplicado.');
+end;
+$_$;
 
 
 --
@@ -2259,6 +3502,30 @@ CREATE TABLE public.branches (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     allow_negative_stock boolean DEFAULT false NOT NULL,
     CONSTRAINT branches_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 80)))
+);
+
+
+--
+-- Name: business_payment_info; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.business_payment_info (
+    business_id uuid NOT NULL,
+    bank_name text DEFAULT ''::text NOT NULL,
+    account_holder text DEFAULT ''::text NOT NULL,
+    clabe text DEFAULT ''::text NOT NULL,
+    card_number text DEFAULT ''::text NOT NULL,
+    payment_link text DEFAULT ''::text NOT NULL,
+    instructions text DEFAULT ''::text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    free_shipping_from numeric(12,2),
+    CONSTRAINT business_payment_info_account_holder_check CHECK ((length(account_holder) <= 120)),
+    CONSTRAINT business_payment_info_bank_name_check CHECK ((length(bank_name) <= 80)),
+    CONSTRAINT business_payment_info_card_number_check CHECK (((card_number = ''::text) OR (card_number ~ '^[0-9]{16}$'::text))),
+    CONSTRAINT business_payment_info_clabe_check CHECK (((clabe = ''::text) OR (clabe ~ '^[0-9]{18}$'::text))),
+    CONSTRAINT business_payment_info_free_shipping_from_check CHECK (((free_shipping_from IS NULL) OR (free_shipping_from > (0)::numeric))),
+    CONSTRAINT business_payment_info_instructions_check CHECK ((length(instructions) <= 500)),
+    CONSTRAINT business_payment_info_payment_link_check CHECK (((payment_link = ''::text) OR ((payment_link ~~ 'https://%'::text) AND (length(payment_link) <= 500))))
 );
 
 
@@ -2723,6 +3990,32 @@ CREATE TABLE public.checador_workshops (
 
 
 --
+-- Name: coupons; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.coupons (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    code text NOT NULL,
+    kind text NOT NULL,
+    value numeric(12,2) NOT NULL,
+    min_subtotal numeric(12,2) DEFAULT 0 NOT NULL,
+    max_uses integer,
+    used_count integer DEFAULT 0 NOT NULL,
+    expires_at timestamp with time zone,
+    is_active boolean DEFAULT true NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT coupons_check CHECK (((kind <> 'percent'::text) OR (value <= (100)::numeric))),
+    CONSTRAINT coupons_code_check CHECK ((code ~ '^[A-Z0-9][A-Z0-9_-]{2,23}$'::text)),
+    CONSTRAINT coupons_kind_check CHECK ((kind = ANY (ARRAY['percent'::text, 'fixed'::text]))),
+    CONSTRAINT coupons_max_uses_check CHECK (((max_uses IS NULL) OR (max_uses > 0))),
+    CONSTRAINT coupons_min_subtotal_check CHECK ((min_subtotal >= (0)::numeric)),
+    CONSTRAINT coupons_used_count_check CHECK ((used_count >= 0)),
+    CONSTRAINT coupons_value_check CHECK ((value > (0)::numeric))
+);
+
+
+--
 -- Name: credit_payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2787,6 +4080,25 @@ CREATE TABLE public.customers (
     CONSTRAINT customers_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120))),
     CONSTRAINT customers_notes_check CHECK ((length(notes) <= 300)),
     CONSTRAINT customers_phone_check CHECK ((length(phone) <= 30))
+);
+
+
+--
+-- Name: delivery_zones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.delivery_zones (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    name text NOT NULL,
+    method text DEFAULT 'domicilio'::text NOT NULL,
+    fee numeric(12,2) DEFAULT 0 NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT delivery_zones_fee_check CHECK ((fee >= (0)::numeric)),
+    CONSTRAINT delivery_zones_method_check CHECK ((method = ANY (ARRAY['punto'::text, 'domicilio'::text, 'paqueteria'::text]))),
+    CONSTRAINT delivery_zones_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 2) AND (length(TRIM(BOTH FROM name)) <= 80)))
 );
 
 
@@ -3347,7 +4659,7 @@ CREATE TABLE public.inventory_movements (
     idempotency_key uuid,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT inventory_movements_movement_type_check CHECK ((movement_type = ANY (ARRAY['initial'::text, 'purchase_in'::text, 'adjustment'::text, 'sale_out'::text, 'sale_return_in'::text, 'sale_cancel_in'::text, 'transfer_out'::text, 'transfer_in'::text, 'exchange_in'::text, 'exchange_out'::text]))),
+    CONSTRAINT inventory_movements_movement_type_check CHECK ((movement_type = ANY (ARRAY['initial'::text, 'purchase_in'::text, 'adjustment'::text, 'sale_out'::text, 'sale_return_in'::text, 'sale_cancel_in'::text, 'transfer_out'::text, 'transfer_in'::text, 'exchange_in'::text, 'exchange_out'::text, 'online_reserve_out'::text, 'online_release_in'::text]))),
     CONSTRAINT inventory_movements_note_check CHECK ((length(note) <= 300)),
     CONSTRAINT inventory_movements_quantity_delta_check CHECK ((quantity_delta <> 0))
 );
@@ -3371,6 +4683,87 @@ CREATE TABLE public.inventory_transfers (
     CONSTRAINT inventory_transfers_check CHECK ((from_branch_id <> to_branch_id)),
     CONSTRAINT inventory_transfers_note_check CHECK ((length(note) <= 300)),
     CONSTRAINT inventory_transfers_quantity_check CHECK ((quantity > 0))
+);
+
+
+--
+-- Name: online_order_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.online_order_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    order_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    variant_id uuid NOT NULL,
+    product_name text NOT NULL,
+    variant_label text DEFAULT ''::text NOT NULL,
+    qty integer NOT NULL,
+    unit_price numeric(12,2) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    is_preorder boolean DEFAULT false NOT NULL,
+    CONSTRAINT online_order_items_product_name_check CHECK (((length(product_name) >= 1) AND (length(product_name) <= 120))),
+    CONSTRAINT online_order_items_qty_check CHECK (((qty >= 1) AND (qty <= 10))),
+    CONSTRAINT online_order_items_unit_price_check CHECK ((unit_price >= (0)::numeric)),
+    CONSTRAINT online_order_items_variant_label_check CHECK ((length(variant_label) <= 80))
+);
+
+
+--
+-- Name: online_order_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.online_order_payments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    order_id uuid NOT NULL,
+    business_id uuid NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    method text NOT NULL,
+    note text DEFAULT ''::text NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT online_order_payments_amount_check CHECK ((amount > (0)::numeric)),
+    CONSTRAINT online_order_payments_method_check CHECK ((method = ANY (ARRAY['transferencia'::text, 'efectivo'::text, 'tarjeta'::text]))),
+    CONSTRAINT online_order_payments_note_check CHECK ((length(note) <= 200))
+);
+
+
+--
+-- Name: online_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.online_orders (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    business_id uuid NOT NULL,
+    folio text NOT NULL,
+    customer_name text NOT NULL,
+    customer_phone text NOT NULL,
+    status text DEFAULT 'nuevo'::text NOT NULL,
+    total numeric(12,2) NOT NULL,
+    expires_at timestamp with time zone,
+    sale_id uuid,
+    notes text DEFAULT ''::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    subtotal numeric(12,2) NOT NULL,
+    delivery_method text DEFAULT 'punto'::text NOT NULL,
+    delivery_zone_id uuid,
+    delivery_fee numeric(12,2) DEFAULT 0 NOT NULL,
+    delivery_address text DEFAULT ''::text NOT NULL,
+    delivery_reference text DEFAULT ''::text NOT NULL,
+    carrier text DEFAULT ''::text NOT NULL,
+    tracking_number text DEFAULT ''::text NOT NULL,
+    coupon_code text DEFAULT ''::text NOT NULL,
+    discount numeric(12,2) DEFAULT 0 NOT NULL,
+    CONSTRAINT online_orders_customer_name_check CHECK (((length(TRIM(BOTH FROM customer_name)) >= 2) AND (length(TRIM(BOTH FROM customer_name)) <= 80))),
+    CONSTRAINT online_orders_customer_phone_check CHECK ((customer_phone ~ '^[0-9]{10}$'::text)),
+    CONSTRAINT online_orders_delivery_fee_check CHECK (((delivery_fee >= (0)::numeric) AND (subtotal >= (0)::numeric))),
+    CONSTRAINT online_orders_delivery_method_check CHECK ((delivery_method = ANY (ARRAY['punto'::text, 'domicilio'::text, 'paqueteria'::text]))),
+    CONSTRAINT online_orders_discount_check CHECK (((discount >= (0)::numeric) AND (discount <= subtotal))),
+    CONSTRAINT online_orders_folio_check CHECK (((length(TRIM(BOTH FROM folio)) >= 3) AND (length(TRIM(BOTH FROM folio)) <= 20))),
+    CONSTRAINT online_orders_notes_check CHECK ((length(notes) <= 300)),
+    CONSTRAINT online_orders_status_check CHECK ((status = ANY (ARRAY['nuevo'::text, 'apartado'::text, 'pagado'::text, 'enviado'::text, 'entregado'::text, 'cancelado'::text]))),
+    CONSTRAINT online_orders_total_check CHECK ((total >= (0)::numeric))
 );
 
 
@@ -3430,9 +4823,20 @@ CREATE TABLE public.products (
     description text DEFAULT ''::text NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    online_published boolean DEFAULT false NOT NULL,
+    online_featured boolean DEFAULT false NOT NULL,
+    online_price numeric(12,2),
+    image_url text DEFAULT ''::text NOT NULL,
+    sale_mode text DEFAULT 'normal'::text NOT NULL,
+    preorder_goal integer,
+    preorder_closes_at timestamp with time zone,
     CONSTRAINT products_brand_check CHECK ((length(brand) <= 80)),
     CONSTRAINT products_description_check CHECK ((length(description) <= 500)),
-    CONSTRAINT products_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120)))
+    CONSTRAINT products_name_check CHECK (((length(TRIM(BOTH FROM name)) >= 1) AND (length(TRIM(BOTH FROM name)) <= 120))),
+    CONSTRAINT products_online_price_check CHECK (((online_price IS NULL) OR (online_price >= (0)::numeric))),
+    CONSTRAINT products_preorder_goal_check CHECK (((preorder_goal IS NULL) OR (preorder_goal > 0))),
+    CONSTRAINT products_preventa_completa_check CHECK (((sale_mode = 'normal'::text) OR ((preorder_goal IS NOT NULL) AND (preorder_closes_at IS NOT NULL)))),
+    CONSTRAINT products_sale_mode_check CHECK ((sale_mode = ANY (ARRAY['normal'::text, 'preventa'::text])))
 );
 
 
@@ -3731,7 +5135,7 @@ CREATE TABLE public.sales (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     business_id uuid NOT NULL,
     branch_id uuid NOT NULL,
-    session_id uuid NOT NULL,
+    session_id uuid,
     cashier_id uuid NOT NULL,
     customer_id uuid,
     ticket_no integer NOT NULL,
@@ -3940,6 +5344,14 @@ ALTER TABLE ONLY public.branches
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: business_payment_info business_payment_info_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.business_payment_info
+    ADD CONSTRAINT business_payment_info_pkey PRIMARY KEY (business_id);
 
 
 --
@@ -4239,6 +5651,22 @@ ALTER TABLE ONLY public.checador_workshops
 
 
 --
+-- Name: coupons coupons_business_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.coupons
+    ADD CONSTRAINT coupons_business_id_code_key UNIQUE (business_id, code);
+
+
+--
+-- Name: coupons coupons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.coupons
+    ADD CONSTRAINT coupons_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: credit_payments credit_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4292,6 +5720,22 @@ ALTER TABLE ONLY public.customers
 
 ALTER TABLE ONLY public.customers
     ADD CONSTRAINT customers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: delivery_zones delivery_zones_business_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_zones
+    ADD CONSTRAINT delivery_zones_business_id_name_key UNIQUE (business_id, name);
+
+
+--
+-- Name: delivery_zones delivery_zones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_zones
+    ADD CONSTRAINT delivery_zones_pkey PRIMARY KEY (id);
 
 
 --
@@ -4572,6 +6016,38 @@ ALTER TABLE ONLY public.inventory_transfers
 
 ALTER TABLE ONLY public.inventory_transfers
     ADD CONSTRAINT inventory_transfers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: online_order_items online_order_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_order_items
+    ADD CONSTRAINT online_order_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: online_order_payments online_order_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_order_payments
+    ADD CONSTRAINT online_order_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: online_orders online_orders_business_id_folio_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_orders
+    ADD CONSTRAINT online_orders_business_id_folio_key UNIQUE (business_id, folio);
+
+
+--
+-- Name: online_orders online_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_orders
+    ADD CONSTRAINT online_orders_pkey PRIMARY KEY (id);
 
 
 --
@@ -5141,6 +6617,13 @@ CREATE INDEX checador_workshops_unit_idx ON public.checador_workshops USING btre
 
 
 --
+-- Name: coupons_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX coupons_business_idx ON public.coupons USING btree (business_id, is_active, code);
+
+
+--
 -- Name: credit_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5229,6 +6712,13 @@ CREATE INDEX customers_branch_idx ON public.customers USING btree (branch_id);
 --
 
 CREATE INDEX customers_business_idx ON public.customers USING btree (business_id);
+
+
+--
+-- Name: delivery_zones_business_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX delivery_zones_business_idx ON public.delivery_zones USING btree (business_id, is_active, sort_order, name);
 
 
 --
@@ -5586,6 +7076,34 @@ CREATE INDEX inventory_transfers_to_idx ON public.inventory_transfers USING btre
 --
 
 CREATE INDEX inventory_transfers_variant_idx ON public.inventory_transfers USING btree (variant_id);
+
+
+--
+-- Name: online_order_items_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_order_items_order_idx ON public.online_order_items USING btree (order_id);
+
+
+--
+-- Name: online_order_payments_order_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_order_payments_order_idx ON public.online_order_payments USING btree (order_id);
+
+
+--
+-- Name: online_orders_business_status_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_orders_business_status_idx ON public.online_orders USING btree (business_id, status, created_at DESC);
+
+
+--
+-- Name: online_orders_phone_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX online_orders_phone_idx ON public.online_orders USING btree (business_id, customer_phone, status);
 
 
 --
@@ -6161,6 +7679,14 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: business_payment_info business_payment_info_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.business_payment_info
+    ADD CONSTRAINT business_payment_info_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: cash_movements cash_movements_branch_id_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6537,6 +8063,14 @@ ALTER TABLE ONLY public.checador_workshops
 
 
 --
+-- Name: coupons coupons_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.coupons
+    ADD CONSTRAINT coupons_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
 -- Name: credit_payments credit_payments_cashier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6598,6 +8132,14 @@ ALTER TABLE ONLY public.credits
 
 ALTER TABLE ONLY public.customers
     ADD CONSTRAINT customers_branch_id_business_id_fkey FOREIGN KEY (branch_id, business_id) REFERENCES public.branches(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: delivery_zones delivery_zones_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.delivery_zones
+    ADD CONSTRAINT delivery_zones_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
 
 
 --
@@ -7070,6 +8612,54 @@ ALTER TABLE ONLY public.inventory_transfers
 
 ALTER TABLE ONLY public.inventory_transfers
     ADD CONSTRAINT inventory_transfers_variant_id_business_id_fkey FOREIGN KEY (variant_id, business_id) REFERENCES public.product_variants(id, business_id) ON DELETE RESTRICT;
+
+
+--
+-- Name: online_order_items online_order_items_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_order_items
+    ADD CONSTRAINT online_order_items_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.online_orders(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: online_order_payments online_order_payments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_order_payments
+    ADD CONSTRAINT online_order_payments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
+
+
+--
+-- Name: online_order_payments online_order_payments_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_order_payments
+    ADD CONSTRAINT online_order_payments_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.online_orders(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: online_orders online_orders_business_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_orders
+    ADD CONSTRAINT online_orders_business_id_fkey FOREIGN KEY (business_id) REFERENCES public.businesses(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: online_orders online_orders_delivery_zone_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_orders
+    ADD CONSTRAINT online_orders_delivery_zone_id_fkey FOREIGN KEY (delivery_zone_id) REFERENCES public.delivery_zones(id) ON DELETE SET NULL;
+
+
+--
+-- Name: online_orders online_orders_sale_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.online_orders
+    ADD CONSTRAINT online_orders_sale_id_fkey FOREIGN KEY (sale_id) REFERENCES public.sales(id) ON DELETE RESTRICT;
 
 
 --
@@ -7565,6 +9155,19 @@ CREATE POLICY branches_update_owner ON public.branches FOR UPDATE TO authenticat
 
 
 --
+-- Name: business_payment_info; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.business_payment_info ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: business_payment_info business_payment_info_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY business_payment_info_select ON public.business_payment_info FOR SELECT TO authenticated USING (( SELECT private.has_business_access(business_payment_info.business_id) AS has_business_access));
+
+
+--
 -- Name: businesses; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8054,6 +9657,19 @@ CREATE POLICY checador_workshops_owner ON public.checador_workshops TO authentic
 
 
 --
+-- Name: coupons; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.coupons ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: coupons coupons_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY coupons_select ON public.coupons FOR SELECT TO authenticated USING (( SELECT private.has_business_access(coupons.business_id) AS has_business_access));
+
+
+--
 -- Name: credit_payments; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8104,6 +9720,19 @@ CREATE POLICY customers_select ON public.customers FOR SELECT TO authenticated U
 --
 
 CREATE POLICY customers_update_owner ON public.customers FOR UPDATE TO authenticated USING (( SELECT private.is_owner() AS is_owner)) WITH CHECK (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: delivery_zones; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.delivery_zones ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: delivery_zones delivery_zones_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delivery_zones_select ON public.delivery_zones FOR SELECT TO authenticated USING (( SELECT private.has_business_access(delivery_zones.business_id) AS has_business_access));
 
 
 --
@@ -8672,6 +10301,45 @@ ALTER TABLE public.inventory_transfers ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY movements_select_owner ON public.inventory_movements FOR SELECT TO authenticated USING (( SELECT private.is_owner() AS is_owner));
+
+
+--
+-- Name: online_order_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.online_order_items ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: online_order_items online_order_items_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY online_order_items_select ON public.online_order_items FOR SELECT TO authenticated USING (( SELECT private.has_business_access(online_order_items.business_id) AS has_business_access));
+
+
+--
+-- Name: online_order_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.online_order_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: online_order_payments online_order_payments_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY online_order_payments_select ON public.online_order_payments FOR SELECT TO authenticated USING (( SELECT private.has_business_access(online_order_payments.business_id) AS has_business_access));
+
+
+--
+-- Name: online_orders; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.online_orders ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: online_orders online_orders_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY online_orders_select ON public.online_orders FOR SELECT TO authenticated USING (( SELECT private.has_business_access(online_orders.business_id) AS has_business_access));
 
 
 --
