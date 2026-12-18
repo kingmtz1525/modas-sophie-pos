@@ -35,6 +35,8 @@ Estado (diciembre 2026):
 
 - `0028_arreglos_lista_b.sql` — aplicada el 2026-12-11 (arreglos de la lista B aprobados por César; verificada: create_exchange una sola firma de 9 parámetros y bucket tickets public=false): `create_exchange` gana `p_owner_override boolean default false` (9 parámetros; DROP de la firma de 8 de la 0026) y aplica la política impresa de 7 días calendario en America/Mexico_City desde la compra; pasado el plazo solo el dueño puede autorizar y queda en auditoría. `close_cash_session` (misma firma) recupera el registro en `audit_log` que la 0015 perdió, con cajero y quién cerró (el dueño ya podía cerrar cajas ajenas y se guarda `closed_by`). El bucket `tickets` pasa a privado: el link del PDF por SMS ahora es firmado y caduca a los 90 días; los links públicos viejos dejan de abrir. No se borra ningún dato.
 
+- `0029_catalogo_publico.sql` — aplicada y verificada 2026-12-17 (fase 1 de venta en línea aprobada por César, para los dos negocios; get_public_catalog('modas-sophie') devolvió el negocio con products [] y slug inexistente NULL): `products` gana `online_published`, `online_featured`, `online_price` (opcional, vacío = precio normal) e `image_url`, todo apagado/vacío por defecto; bucket público `product-photos` (lectura pública, solo el dueño sube/cambia/borra); RPC pública `get_public_catalog(slug)` para anon con productos publicados y activos con existencia, variantes activas con stock > 0 sumado entre sucursales, disponibilidad `low`/`ok` y `max_qty` como tope del carrito, sin costos ni SKU. La RLS de products/variants no cambia. Verificación al final del archivo.
+
 ## schema.sql (AUD-28)
 
 `supabase/schema.sql` quedó regenerado desde la base de datos en vivo el

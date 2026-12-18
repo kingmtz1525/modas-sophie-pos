@@ -1,4 +1,4 @@
-import { lazy } from 'react'
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { AuthProvider, useAuth } from './auth/AuthProvider'
@@ -28,6 +28,8 @@ const Audit = lazy(() => import('./pages/Audit'))
 const Pos = lazy(() => import('./pos/Pos'))
 const Caja = lazy(() => import('./pages/Caja'))
 const Sales = lazy(() => import('./pages/Sales'))
+// Tienda pública en línea: fuera del Gate, el visitante no inicia sesión.
+const PublicCatalog = lazy(() => import('./pages/PublicCatalog'))
 
 function Gate() {
   const { status, recovering } = useAuth()
@@ -66,6 +68,11 @@ export default function App() {
                 revisa sin iniciar sesión y se enlaza desde la pantalla de
                 consentimiento de OAuth. */}
             <Route path="privacidad" element={<Privacy />} />
+            {/* Tienda en línea de cada negocio (/tienda/modas-sophie,
+                /tienda/sophie-phone) y selector en /tienda: públicas,
+                fuera del Gate, para compartir por WhatsApp/Facebook. */}
+            <Route path="tienda" element={<Suspense fallback={<div className="splash"><span className="spinner" /></div>}><PublicCatalog /></Suspense>} />
+            <Route path="tienda/:slug" element={<Suspense fallback={<div className="splash"><span className="spinner" /></div>}><PublicCatalog /></Suspense>} />
             <Route element={<Gate />}>
               <Route index element={<Home />} />
               <Route path="venta" element={<Pos />} />

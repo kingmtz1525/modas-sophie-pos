@@ -11,12 +11,13 @@ import { fetchAll, norm } from '../lib/fetchAll'
 import { bustCatalogCache } from '../lib/catalogCache'
 import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
-import { Button, Field, Icon, Modal, PickerField, useUi } from '../ui/ui'
+import { Button, Field, Icon, Modal, PickerField, SwitchToggle, useUi } from '../ui/ui'
+import { shopUrl } from '../lib/publicCatalog'
 import { runOp } from '../lib/run'
 import { MoveModal, type Row as StockRow } from './Inventory'
 
 interface Cat { id: string; name: string; is_active: boolean }
-interface Prod { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[]; description: string; is_active: boolean }
+interface Prod { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[]; description: string; is_active: boolean; online_published: boolean; online_featured: boolean; online_price: number | null; image_url: string }
 interface Var { id: string; product_id: string; sku: string | null; size: string; color: string; sale_price: number; min_stock: number; is_active: boolean }
 interface VRow { sku: string; size: string; color: string; price: string; cost: string; min: string; qty: string }
 
@@ -114,7 +115,7 @@ function SkuField({ label, hint, value, onChange, scanEnabled, placeholder = 'Op
 
 export default function Catalog() {
   const { business, branch } = useAuth()
-  const { err } = useUi()
+  const { err, ok } = useUi()
   const [cats, setCats] = useState<Cat[]>([])
   const [prods, setProds] = useState<Prod[]>([])
   const [vars, setVars] = useState<Var[]>([])
@@ -140,12 +141,13 @@ export default function Catalog() {
     try {
       const [c, p, v, k, s] = await Promise.all([
         fetchAll<Cat>((a, b) => supabase.from('categories').select('id,name,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
-        fetchAll<Prod>((a, b) => supabase.from('products').select('id,name,brand,category_id,compatible_models,description,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
+        fetchAll<Prod>((a, b) => supabase.from('products').select('id,name,brand,category_id,compatible_models,description,is_active,online_published,online_featured,online_price,image_url').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<Var>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,sale_price,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
         fetchAll<{ variant_id: string; cost_price: number }>((a, b) => supabase.from('variant_costs').select('variant_id,cost_price').eq('business_id', business.id).order('variant_id').range(a, b)),
         branch ? fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)) : Promise.resolve([]),
       ])
-      setCats(c); setProds(p); setVars(v.map((x) => ({ ...x, sale_price: Number(x.sale_price) })))
+      setCats(c); setProds(p.map((x) => ({ ...x, online_price: x.online_price === null ? null : Number(x.online_price) })))
+      setVars(v.map((x) => ({ ...x, sale_price: Number(x.sale_price) })))
       setCosts(Object.fromEntries(k.map((x) => [x.variant_id, Number(x.cost_price)])))
       setStock(Object.fromEntries(s.map((x) => [x.variant_id, x.quantity])))
     } catch (e) { err(errText(e)) } finally { setLoading(false) }
@@ -199,6 +201,15 @@ export default function Catalog() {
     }
   }
 
+  const copyShopLink = async () => {
+    if (!business) return
+    const url = shopUrl(business.slug, window.location.origin)
+    try {
+      await navigator.clipboard.writeText(url)
+      ok('Link de la tienda copiado, listo para compartir')
+    } catch { err(`No se pudo copiar. El link de tu tienda es ${url}`) }
+  }
+
   if (!business) return null
   return (
     <div className="stack-lg">
@@ -211,6 +222,12 @@ export default function Catalog() {
           <Button variant="ghost" onClick={() => setCatsOpen(true)}>Categorías</Button>
           <Button onClick={() => setEditing('new')}>Nuevo producto</Button>
         </div>
+      </div>
+      <div className="catalog-shop-actions">
+        <a className="btn btn-ghost btn-sm" href={`/tienda/${business.slug}`} target="_blank" rel="noreferrer">
+          <Icon name="store" size={17} /> Ver tienda en línea
+        </a>
+        <Button variant="ghost" className="btn-sm" onClick={() => void copyShopLink()}>Copiar link de la tienda</Button>
       </div>
       <div className="input-icon search-box catalog-search">
         <Icon name="search" size={19} />
@@ -274,6 +291,7 @@ export default function Catalog() {
                 <div className="prod-top">
                   <div className="prod-title">
                     <strong>{p.name}{!p.is_active && ' · Inactivo'}</strong>
+                    {p.online_published && <span className="online-badge">En línea</span>}
                     {catName && <span className="prod-cat">{catName}</span>}
                   </div>
                   {prices.length > 0 && (
@@ -582,6 +600,23 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   const [description, setDescription] = useState(product?.description ?? '')
   const [active, setActive] = useState(product?.is_active ?? true)
   const [more, setMore] = useState(false)
+  // Venta en línea (fase 1): publicar, destacado, precio en línea opcional
+  // y foto. La foto elegida se sube al guardar; en producto nuevo se sube
+  // después de crearlo, cuando ya existe su id.
+  const [onlinePublished, setOnlinePublished] = useState(product?.online_published ?? false)
+  const [onlineFeatured, setOnlineFeatured] = useState(product?.online_featured ?? false)
+  const [onlinePrice, setOnlinePrice] = useState(product?.online_price === null || product?.online_price === undefined ? '' : String(product.online_price))
+  const [imageUrl, setImageUrl] = useState(product?.image_url ?? '')
+  const [photoFile, setPhotoFile] = useState<File | null>(null)
+  const [photoPreview, setPhotoPreview] = useState('')
+  const pickPhoto = (file: File | null) => {
+    setPhotoFile(file)
+    setPhotoPreview((prev) => {
+      if (prev) URL.revokeObjectURL(prev)
+      return file ? URL.createObjectURL(file) : ''
+    })
+    if (!file) setImageUrl('')
+  }
   // Solo para producto nuevo: sus datos de venta, compra y stock (si no tiene variantes)
   const [price, setPrice] = useState('')
   const [cost, setCost] = useState('')
@@ -604,11 +639,32 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   const gainNum = saleNum - costNum
   const marginPct = showProfit ? Math.round((gainNum / saleNum) * 100) : 0
 
-  const send = async (list: VRow[], productId: string | null) => {
+  /** Campos de venta en línea listos para guardar; sube la foto si se eligió una. */
+  const onlineFields = async (productId: string) => {
+    const priceOnline = onlinePrice.trim() === '' ? null : parseMoney(onlinePrice)
+    if (priceOnline !== null && Number.isNaN(priceOnline)) throw new Error('El precio en línea no es válido')
+    let url = imageUrl
+    if (photoFile) {
+      const ext = (photoFile.type.split('/')[1] || photoFile.name.split('.').pop() || 'jpg')
+        .toLowerCase().replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '') || 'jpg'
+      const path = `${businessId}/${productId}.${ext}`
+      const { error: upError } = await supabase.storage.from('product-photos')
+        .upload(path, photoFile, { upsert: true, contentType: photoFile.type || undefined })
+      if (upError) throw upError
+      // ?v= para que la tienda no siga mostrando la foto anterior en caché.
+      url = `${supabase.storage.from('product-photos').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`
+    }
+    return {
+      online_published: onlinePublished, online_featured: onlineFeatured,
+      online_price: priceOnline, image_url: url,
+    }
+  }
+
+  const send = async (list: VRow[], productId: string | null): Promise<string | null> => {
     const built = buildVariants(list)
-    if ('error' in built) { err(built.error); return false }
-    if (built.variants.some((v) => Number(v.quantity) > 0) && !branch) { err('Elige una sucursal para registrar el stock inicial'); return false }
-    const { error } = await supabase.rpc('create_product', {
+    if ('error' in built) { err(built.error); return null }
+    if (built.variants.some((v) => Number(v.quantity) > 0) && !branch) { err('Elige una sucursal para registrar el stock inicial'); return null }
+    const { data, error } = await supabase.rpc('create_product', {
       p_business: businessId, p_branch: branch?.id ?? null,
       p_name: productId ? null : name.trim(), p_brand: productId ? null : brand.trim(),
       p_category: !productId && categoryId && categoryId !== NEW_CAT ? categoryId : null,
@@ -616,12 +672,12 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
       p_models: productId ? null : modelsArr, p_description: productId ? null : description.trim(),
       p_variants: built.variants, p_product: productId, p_key: key.current,
     })
-    if (error) { err(saveError(error)); return false }
+    if (error) { err(saveError(error)); return null }
     // La clave se rota tras cada envío exitoso: si no, un segundo lote de
     // variantes al mismo producto sin cerrar el modal reusaría la clave y el
     // servidor lo trataría como reintento (no insertaría nada, con éxito falso).
     key.current = crypto.randomUUID()
-    return true
+    return typeof data === 'string' ? data : productId
   }
 
   const create = async () => {
@@ -632,9 +688,20 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
       ? rows.map((r) => ({ ...r, price: r.price || price, cost: r.cost || cost, min: r.min || min || '0' }))
       : [{ size: '', color: '', sku: sku.trim(), price, cost, min: min || '0', qty }]
     setBusy(true)
-    const done = await send(list, null)
+    const newId = await send(list, null)
+    if (!newId) { setBusy(false); return }
+    // Ya existe el producto: ahora sí se guardan sus datos de venta en
+    // línea y su foto. Si esto falla, el producto quedó creado igual.
+    let onlineError: unknown = null
+    try {
+      const fields = await onlineFields(newId)
+      const { error } = await supabase.from('products').update(fields).eq('id', newId)
+      if (error) throw error
+    } catch (e) { onlineError = e }
     setBusy(false)
-    if (done) { bustCatalogCache(); ok(hasVariants ? 'Producto guardado con sus variantes' : 'Producto guardado'); await reload(); onClose() }
+    bustCatalogCache(); await reload(); onClose()
+    if (onlineError) err(`Producto guardado, pero no se pudo guardar la venta en línea: ${errText(onlineError)}`)
+    else ok(hasVariants ? 'Producto guardado con sus variantes' : 'Producto guardado')
   }
 
   const saveProduct = async () => {
@@ -650,7 +717,8 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
         cat = (data as { id: string }).id
         setCategoryId(cat); setNewCat('')
       }
-      const { error } = await supabase.from('products').update({ name: name.trim(), brand: brand.trim(), category_id: cat, description: description.trim(), is_active: active, compatible_models: modelsArr }).eq('id', currentId)
+      const online = await onlineFields(currentId)
+      const { error } = await supabase.from('products').update({ name: name.trim(), brand: brand.trim(), category_id: cat, description: description.trim(), is_active: active, compatible_models: modelsArr, ...online }).eq('id', currentId)
       if (error) throw error
       bustCatalogCache(); ok('Producto actualizado'); await reload()
     } catch (e) { err(saveError(e)) } finally { setBusy(false) }
@@ -741,6 +809,30 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
               {more && moreFields}
             </>
           )}
+          <section className="stack online-section">
+            <h3>Venta en línea</h3>
+            <SwitchToggle checked={onlinePublished} onChange={setOnlinePublished} label="Publicar en línea" />
+            <SwitchToggle checked={onlineFeatured} onChange={setOnlineFeatured} label="Destacado" />
+            <Field label="Precio en línea (opcional)" hint="Vacío = el precio normal de cada variante. Si pones uno, ese precio manda en la tienda.">
+              <input inputMode="decimal" placeholder="$0.00" value={onlinePrice} onChange={(e) => setOnlinePrice(e.target.value)} />
+            </Field>
+            <div className="online-photo-row">
+              {photoPreview || imageUrl
+                ? <img className="online-photo" src={photoPreview || imageUrl} alt="Foto del producto" />
+                : <span className="online-photo online-photo-empty"><Icon name="tag" size={24} /></span>}
+              <div className="online-photo-actions">
+                <label className="btn btn-ghost btn-sm">
+                  {photoPreview || imageUrl ? 'Cambiar foto' : 'Subir foto'}
+                  <input type="file" accept="image/*" hidden
+                    onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)} />
+                </label>
+                {(photoPreview || imageUrl) && (
+                  <button type="button" className="link" onClick={() => pickPhoto(null)}>Quitar foto</button>
+                )}
+                <small>La foto se ve en tu tienda en línea. Sin foto se muestra la inicial del producto.</small>
+              </div>
+            </div>
+          </section>
         </div>
 
         {currentId && (

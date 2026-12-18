@@ -1,0 +1,337 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
+import { money } from '../lib/money'
+import { applyTheme, isTechTheme, logoForTheme, useLogos } from '../lib/theme'
+import {
+  addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
+  orderFolio, parsePublicCatalog, publicVariantLabel, readShopCart,
+  reconcileShopCart, setShopLineQty, sortPublicProducts, whatsappOrderMessage,
+  whatsappUrl, writeShopCart,
+  type PublicCatalogData, type PublicProduct, type ShopCartLine,
+} from '../lib/publicCatalog'
+import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
+
+/**
+ * Tienda pública en línea (fase 1): /tienda/:slug sin iniciar sesión.
+ * El visitante ve solo productos publicados con existencia (RPC
+ * get_public_catalog), arma su pedido y lo manda por WhatsApp.
+ * Sin cuenta, sin pago en línea y sin registrar el pedido en la base.
+ * /tienda sin slug muestra el selector de los dos negocios.
+ */
+
+const SHOPS = [
+  { slug: 'modas-sophie', name: 'Modas Sophie', detail: 'Ropa y moda para ti' },
+  { slug: 'sophie-phone', name: 'Sophie Phone', detail: 'Accesorios para tu celular' },
+]
+
+export default function PublicCatalog() {
+  const { slug } = useParams()
+  return slug ? <Shop slug={slug.toLowerCase()} /> : <ShopPicker />
+}
+
+function ShopPicker() {
+  useLogos()
+  useEffect(() => { applyTheme(false, '#C81D66') }, [])
+  return (
+    <main className="shop shop-picker">
+      <div className="shop-picker-head">
+        <h1>Nuestras tiendas en línea</h1>
+        <p className="muted">Elige un negocio para ver su catálogo y hacer tu pedido por WhatsApp.</p>
+      </div>
+      <div className="shop-picker-grid">
+        {SHOPS.map((s) => {
+          const logo = logoForTheme(s.slug !== 'modas-sophie')
+          return (
+            <Link key={s.slug} className="card shop-picker-card" to={`/tienda/${s.slug}`}>
+              {logo
+                ? <img className="shop-picker-logo" src={logo} alt="" />
+                : <span className="empty-icon"><Icon name="store" size={22} /></span>}
+              <strong>{s.name}</strong>
+              <span className="muted">{s.detail}</span>
+              <span className="shop-picker-cta">Ver catálogo <Icon name="chevron" size={16} /></span>
+            </Link>
+          )
+        })}
+      </div>
+    </main>
+  )
+}
+
+type LoadState =
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'notfound' }
+  | { kind: 'ready'; data: PublicCatalogData }
+
+function Shop({ slug }: { slug: string }) {
+  useLogos()
+  const [state, setState] = useState<LoadState>({ kind: 'loading' })
+  const [q, setQ] = useState('')
+  const [category, setCategory] = useState('')
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [cart, setCart] = useState<ShopCartLine[]>(() => readShopCart(slug))
+  const [cartOpen, setCartOpen] = useState(false)
+  const [customerName, setCustomerName] = useState('')
+  const [folio, setFolio] = useState('')
+
+  // Tema del negocio desde el slug, antes de que llegue el catálogo, para
+  // que la tienda no parpadee de rosa a azul (o al revés).
+  useEffect(() => {
+    const tech = slug !== 'modas-sophie'
+    applyTheme(tech, tech ? '#0369a1' : '#C81D66')
+  }, [slug])
+
+  const load = useCallback(async () => {
+    setState({ kind: 'loading' })
+    const { data, error } = await supabase.rpc('get_public_catalog', { p_slug: slug })
+    if (error) { setState({ kind: 'error' }); return }
+    const parsed = parsePublicCatalog(data)
+    if (!parsed) { setState({ kind: 'notfound' }); return }
+    // La RPC solo devuelve name/slug, que es justo lo que isTechTheme revisa.
+    const tech = isTechTheme(parsed.business as Parameters<typeof isTechTheme>[0])
+    applyTheme(tech, tech ? '#0369a1' : '#C81D66')
+    document.title = `${parsed.business.name} · Tienda en línea`
+    setCart((lines) => reconcileShopCart(lines, parsed.products))
+    setState({ kind: 'ready', data: parsed })
+  }, [slug])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { writeShopCart(slug, cart) }, [slug, cart])
+
+  const data = state.kind === 'ready' ? state.data : null
+  const shown = useMemo(
+    () => (data ? filterPublicProducts(sortPublicProducts(data.products), q, category) : []),
+    [data, q, category],
+  )
+  const count = cartCount(cart)
+  const total = cartTotal(cart)
+  const logo = logoForTheme(slug !== 'modas-sophie')
+
+  const add = (product: PublicProduct) => {
+    const variant = product.variants.find((v) => v.id === picked[product.id]) ?? product.variants[0]
+    setCart((lines) => addShopLine(lines, {
+      variantId: variant.id, productId: product.id, productName: product.name,
+      size: variant.size, color: variant.color, price: variant.price,
+      maxQty: variant.max_qty, imageUrl: product.image_url,
+    }))
+  }
+  const openCart = () => { setFolio(orderFolio(slug)); setCartOpen(true) }
+
+  return (
+    <main className="shop">
+      <header className="shop-head">
+        <div className="shop-head-main">
+          {logo && <img className="shop-logo" src={logo} alt="" />}
+          <div className="shop-head-text">
+            <h1>{data?.business.name ?? 'Tienda en línea'}</h1>
+            <span className="muted">Catálogo en línea · Pedidos por WhatsApp</span>
+          </div>
+        </div>
+        <div className="shop-head-actions">
+          <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
+            href={whatsappUrl(`Hola, ${data?.business.name ?? ''}. Tengo una duda sobre un producto de su catálogo en línea.`)}>
+            WhatsApp
+          </a>
+          <button type="button" className="btn btn-primary btn-sm shop-cart-btn" onClick={openCart}
+            aria-label={`Ver tu pedido, ${count} ${count === 1 ? 'pieza' : 'piezas'}`}>
+            <Icon name="cart" size={18} />
+            <span>Pedido</span>
+            {count > 0 && <span className="shop-cart-count">{count}</span>}
+          </button>
+        </div>
+      </header>
+
+      {state.kind === 'loading' && (
+        <div className="shop-grid" aria-hidden="true">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="card shop-card-skel">
+              <span className="skel shop-skel-photo" />
+              <span className="skel skel-b" />
+              <span className="skel skel-c" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {state.kind === 'error' && (
+        <EmptyState icon="refresh">
+          <p>No se pudo cargar el catálogo. Revisa tu conexión e inténtalo otra vez.</p>
+          <Button onClick={() => void load()}>Reintentar</Button>
+        </EmptyState>
+      )}
+
+      {state.kind === 'notfound' && (
+        <EmptyState icon="store">
+          <p>Esta tienda no existe o ya no está disponible.</p>
+          <Link className="btn btn-ghost" to="/tienda">Ver nuestras tiendas</Link>
+        </EmptyState>
+      )}
+
+      {data && data.products.length === 0 && (
+        <EmptyState icon="tag">
+          <p>Pronto habrá productos aquí. Mientras tanto, pregúntanos por WhatsApp qué tenemos disponible.</p>
+          <a className="btn btn-primary" target="_blank" rel="noreferrer"
+            href={whatsappUrl(`Hola, ${data.business.name}. ¿Qué productos tienen disponibles?`)}>
+            Preguntar por WhatsApp
+          </a>
+        </EmptyState>
+      )}
+
+      {data && data.products.length > 0 && (
+        <>
+          <SearchBox value={q} onChange={setQ} placeholder="Buscar producto, marca o talla"
+            ariaLabel="Buscar en el catálogo" />
+          {data.categories.length > 0 && (
+            <div className="cat-chips shop-cats">
+              <button type="button" className={category === '' ? 'cat-chip on' : 'cat-chip'}
+                onClick={() => setCategory('')}>Todo</button>
+              {data.categories.map((c) => (
+                <button key={c} type="button" className={category === c ? 'cat-chip on' : 'cat-chip'}
+                  onClick={() => setCategory(category === c ? '' : c)}>{c}</button>
+              ))}
+            </div>
+          )}
+
+          {shown.length === 0 ? (
+            <EmptyState icon="search">
+              <p>Sin resultados para tu búsqueda.</p>
+              <Button variant="ghost" onClick={() => { setQ(''); setCategory('') }}>Ver todo el catálogo</Button>
+            </EmptyState>
+          ) : (
+            <div className="shop-grid">
+              {shown.map((p) => (
+                <ProductCard key={p.id} product={p}
+                  pickedId={picked[p.id] ?? p.variants[0].id}
+                  onPick={(variantId) => setPicked((prev) => ({ ...prev, [p.id]: variantId }))}
+                  inCart={cart.filter((l) => l.productId === p.id).reduce((s, l) => s + l.qty, 0)}
+                  onAdd={() => add(p)} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <footer className="shop-foot">
+        <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
+        <Link className="link" to="/tienda">Ver la otra tienda</Link>
+      </footer>
+
+      {count > 0 && !cartOpen && (
+        <button type="button" className="btn btn-primary shop-fab" onClick={openCart}>
+          <Icon name="cart" size={19} />
+          Ver pedido · {count} {count === 1 ? 'pieza' : 'piezas'} · {money(total)}
+        </button>
+      )}
+
+      {cartOpen && data && (
+        <Modal title="Tu pedido" onClose={() => setCartOpen(false)}>
+          {cart.length === 0 ? (
+            <div className="stack">
+              <p className="muted">Tu pedido está vacío. Agrega productos del catálogo y mándanoslo por WhatsApp.</p>
+              <Button variant="ghost" onClick={() => setCartOpen(false)}>Seguir viendo el catálogo</Button>
+            </div>
+          ) : (
+            <div className="stack">
+              {cart.map((l) => {
+                const label = publicVariantLabel(l.size, l.color)
+                return (
+                  <div key={l.variantId} className="shop-line">
+                    {l.imageUrl
+                      ? <img className="shop-line-photo" src={l.imageUrl} alt="" />
+                      : <span className="shop-line-photo shop-photo-empty"><Icon name="tag" size={18} /></span>}
+                    <div className="shop-line-main">
+                      <strong>{l.productName}</strong>
+                      {label && <small className="muted">{label}</small>}
+                      <small className="muted">{money(l.price)} c/u</small>
+                    </div>
+                    <div className="shop-line-side">
+                      <strong>{money(l.price * l.qty)}</strong>
+                      <div className="stepper sm">
+                        <button type="button" aria-label={`Quitar una pieza de ${l.productName}`}
+                          onClick={() => setCart((lines) => setShopLineQty(lines, l.variantId, l.qty - 1))}>−</button>
+                        <span className="var-qty">{l.qty}</span>
+                        <button type="button" aria-label={`Agregar una pieza de ${l.productName}`}
+                          disabled={l.qty >= l.maxQty}
+                          onClick={() => setCart((lines) => setShopLineQty(lines, l.variantId, l.qty + 1))}>+</button>
+                      </div>
+                      <button type="button" className="link shop-line-remove"
+                        onClick={() => setCart((lines) => setShopLineQty(lines, l.variantId, 0))}>Quitar</button>
+                    </div>
+                  </div>
+                )
+              })}
+              <div className="shop-total">
+                <span>Total</span>
+                <strong>{money(total)}</strong>
+              </div>
+              <label className="field">
+                <span>Tu nombre (opcional)</span>
+                <input maxLength={80} placeholder="Para saber quién hace el pedido" value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)} />
+              </label>
+              <a className="btn btn-primary shop-send" target="_blank" rel="noreferrer"
+                href={whatsappUrl(whatsappOrderMessage({
+                  businessName: data.business.name, folio, lines: cart, customerName,
+                }))}>
+                Pedir por WhatsApp
+              </a>
+              <p className="fine">Folio {folio} · La entrega y el pago se confirman por WhatsApp.</p>
+            </div>
+          )}
+        </Modal>
+      )}
+    </main>
+  )
+}
+
+function ProductCard({ product, pickedId, onPick, inCart, onAdd }: {
+  product: PublicProduct
+  pickedId: string
+  onPick: (variantId: string) => void
+  inCart: number
+  onAdd: () => void
+}) {
+  const variant = product.variants.find((v) => v.id === pickedId) ?? product.variants[0]
+  const hasVariants = product.variants.some((v) => publicVariantLabel(v.size, v.color) !== '')
+  const pricesDiffer = new Set(product.variants.map((v) => v.price)).size > 1
+  return (
+    <article className="card shop-card">
+      <div className="shop-photo-wrap">
+        {product.image_url
+          ? <img className="shop-photo" src={product.image_url} alt={product.name} loading="lazy" />
+          : (
+            <span className="shop-photo shop-photo-empty" aria-hidden="true">
+              <span className="shop-photo-initial">{product.name.trim().charAt(0).toUpperCase() || 'S'}</span>
+            </span>
+          )}
+        {product.online_featured && <span className="shop-featured">Destacado</span>}
+      </div>
+      <div className="shop-card-body">
+        {product.brand && <span className="shop-brand">{product.brand}</span>}
+        <strong className="shop-name">{product.name}</strong>
+        {product.description && <p className="shop-desc muted">{product.description}</p>}
+        {product.compatible_models.length > 0 && (
+          <p className="shop-models muted">Para: {product.compatible_models.join(', ')}</p>
+        )}
+        <div className="shop-price-row">
+          <span className="shop-price">{pricesDiffer ? 'desde ' : ''}{money(variant.price)}</span>
+          <span className={variant.availability === 'low' ? 'stock-badge warn' : 'stock-badge ok'}>
+            {availabilityLabel(variant)}
+          </span>
+        </div>
+        {hasVariants && (
+          <div className="chip-row shop-variants" role="group" aria-label={`Talla y color de ${product.name}`}>
+            {product.variants.map((v) => (
+              <button key={v.id} type="button" aria-pressed={v.id === variant.id}
+                className={v.id === variant.id ? 'cat-chip on' : 'cat-chip'}
+                onClick={() => onPick(v.id)}>
+                {publicVariantLabel(v.size, v.color) || 'Única'}
+              </button>
+            ))}
+          </div>
+        )}
+        <Button onClick={onAdd}>Agregar{inCart > 0 ? ` · ${inCart} en tu pedido` : ''}</Button>
+      </div>
+    </article>
+  )
+}
