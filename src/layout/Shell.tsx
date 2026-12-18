@@ -8,6 +8,7 @@ import { isTechTheme, businessLogo, businessMark, applyTheme, saveLastTheme, use
 import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
 import { setupCapacitorBackButton } from '../lib/capacitorBack'
 import { NAV, SECTIONS, titleFor, visibleItems } from './nav'
+import { supabase } from '../lib/supabase'
 
 function useIdleLock(onLock: () => void, onWarn: () => void) {
   useEffect(() => {
@@ -183,6 +184,18 @@ export default function Shell() {
   }, [drawer, closeDrawerSync, navigate])
 
   const items = useMemo(() => visibleItems({ isOwner, hasBranch: !!branch, allowExchanges: !!business?.allow_exchanges }), [isOwner, branch, business])
+  // Insignia de pedidos en línea nuevos en el menú: se refresca al cambiar
+  // de negocio o de pantalla. Si la tabla aún no existe (migración sin
+  // aplicar) simplemente no se muestra.
+  const [newOrders, setNewOrders] = useState(0)
+  useEffect(() => {
+    if (!business) { setNewOrders(0); return }
+    let alive = true
+    void supabase.from('online_orders').select('id', { count: 'exact', head: true })
+      .eq('business_id', business.id).eq('status', 'nuevo')
+      .then(({ count, error }) => { if (alive) setNewOrders(error ? 0 : count ?? 0) })
+    return () => { alive = false }
+  }, [business, location.pathname])
   // Cada negocio tiene su propio tema: Modas Sophie usa la paleta boutique
   // (fiucha sobre beige arena); cualquier otro negocio usa el tema futurista,
   // con su color guardado como acento. Al cambiar de negocio el tema cambia solo.
@@ -253,7 +266,7 @@ export default function Shell() {
               <div key={s} className="nav-group">
                 <div className="nav-section">{s}</div>
                 {list.map((n) => (
-                  <NavLink key={n.to} to={n.to} onClick={(e) => goFromDrawer(e, n.to)} className={({ isActive }) => (isActive || (n.to === '/catalogo' && location.pathname.startsWith('/inventario')) ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}</NavLink>
+                  <NavLink key={n.to} to={n.to} onClick={(e) => goFromDrawer(e, n.to)} className={({ isActive }) => (isActive || (n.to === '/catalogo' && location.pathname.startsWith('/inventario')) ? 'nav on' : 'nav')}><Icon name={n.icon} /> {n.label}{n.to === '/pedidos' && newOrders > 0 && <span className="nav-badge" aria-label={`${newOrders} pedidos nuevos`}>{newOrders}</span>}</NavLink>
                 ))}
               </div>
             )

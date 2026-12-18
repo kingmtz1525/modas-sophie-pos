@@ -5,19 +5,25 @@ import { money } from '../lib/money'
 import { applyTheme, isTechTheme, logoForTheme, useLogos } from '../lib/theme'
 import {
   addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
-  orderFolio, parsePublicCatalog, publicVariantLabel, readShopCart,
-  reconcileShopCart, setShopLineQty, sortPublicProducts, whatsappOrderMessage,
+  parsePublicCatalog, publicVariantLabel, readShopCart,
+  reconcileShopCart, setShopLineQty, sortPublicProducts,
   whatsappUrl, writeShopCart,
   type PublicCatalogData, type PublicProduct, type ShopCartLine,
 } from '../lib/publicCatalog'
+import {
+  ONLINE_HOLD_HOURS, isValidCustomerName, isValidMxPhone, normalizeMxPhone,
+  suggestedDeposit, whatsappConfirmedOrderMessage,
+} from '../lib/onlineOrders'
+import { errText } from '../lib/errors'
 import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
 
 /**
- * Tienda pública en línea (fase 1): /tienda/:slug sin iniciar sesión.
+ * Tienda pública en línea: /tienda/:slug sin iniciar sesión.
  * El visitante ve solo productos publicados con existencia (RPC
- * get_public_catalog), arma su pedido y lo manda por WhatsApp.
- * Sin cuenta, sin pago en línea y sin registrar el pedido en la base.
- * /tienda sin slug muestra el selector de los dos negocios.
+ * get_public_catalog), arma su pedido y lo confirma: la RPC
+ * create_online_order lo registra, aparta el stock 24 horas sin anticipo
+ * y devuelve el folio real; luego se abre WhatsApp con el pedido listo.
+ * Sin cuenta y sin pago en línea. /tienda muestra el selector de negocios.
  */
 
 const SHOPS = [
@@ -73,7 +79,10 @@ function Shop({ slug }: { slug: string }) {
   const [cart, setCart] = useState<ShopCartLine[]>(() => readShopCart(slug))
   const [cartOpen, setCartOpen] = useState(false)
   const [customerName, setCustomerName] = useState('')
-  const [folio, setFolio] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
+  const [placing, setPlacing] = useState(false)
+  const [orderError, setOrderError] = useState('')
+  const [placed, setPlaced] = useState<{ folio: string; total: number; lines: ShopCartLine[] } | null>(null)
 
   // Tema del negocio desde el slug, antes de que llegue el catálogo, para
   // que la tienda no parpadee de rosa a azul (o al revés).
@@ -115,7 +124,39 @@ function Shop({ slug }: { slug: string }) {
       maxQty: variant.max_qty, imageUrl: product.image_url,
     }))
   }
-  const openCart = () => { setFolio(orderFolio(slug)); setCartOpen(true) }
+  const openCart = () => { setOrderError(''); setCartOpen(true) }
+
+  const placeOrder = async () => {
+    if (!data || placing) return
+    if (!isValidCustomerName(customerName)) {
+      setOrderError('Escribe tu nombre para hacer el pedido.')
+      return
+    }
+    if (!isValidMxPhone(customerPhone)) {
+      setOrderError('Escribe tu WhatsApp a 10 dígitos para poder confirmarte el pedido.')
+      return
+    }
+    setPlacing(true)
+    setOrderError('')
+    const { data: created, error } = await supabase.rpc('create_online_order', {
+      p_slug: slug,
+      p_name: customerName.trim(),
+      p_phone: normalizeMxPhone(customerPhone),
+      p_items: cart.map((l) => ({ variant_id: l.variantId, qty: l.qty })),
+    })
+    setPlacing(false)
+    if (error || !created) {
+      // Sin folio inventado: se avisa claro y se refresca el catálogo,
+      // porque la causa típica es que alguien apartó la última pieza.
+      setOrderError(errText(error, 'No se pudo confirmar tu pedido. Inténtalo otra vez.'))
+      void load()
+      return
+    }
+    const folio = String((created as { folio?: unknown }).folio ?? '')
+    const orderTotal = Number((created as { total?: unknown }).total) || total
+    setPlaced({ folio, total: orderTotal, lines: cart })
+    setCart([])
+  }
 
   return (
     <main className="shop">
@@ -224,8 +265,30 @@ function Shop({ slug }: { slug: string }) {
       )}
 
       {cartOpen && data && (
-        <Modal title="Tu pedido" onClose={() => setCartOpen(false)}>
-          {cart.length === 0 ? (
+        <Modal title={placed ? 'Pedido confirmado' : 'Tu pedido'} onClose={() => { setCartOpen(false); setPlaced(null) }}>
+          {placed ? (
+            <div className="stack">
+              <p>
+                Tu pedido <strong>{placed.folio}</strong> quedó apartado por{' '}
+                {ONLINE_HOLD_HOURS} horas. Total {money(placed.total)}; anticipo
+                sugerido (50%) {money(suggestedDeposit(placed.total))}.
+              </p>
+              <p className="muted">
+                Mándanos el pedido por WhatsApp para confirmar la entrega y el
+                anticipo. Sin anticipo, el apartado se libera solo al vencer.
+              </p>
+              <a className="btn btn-primary shop-send" target="_blank" rel="noreferrer"
+                href={whatsappUrl(whatsappConfirmedOrderMessage({
+                  businessName: data.business.name, folio: placed.folio,
+                  lines: placed.lines, total: placed.total, customerName,
+                }))}>
+                Mandar mi pedido por WhatsApp
+              </a>
+              <Button variant="ghost" onClick={() => { setCartOpen(false); setPlaced(null) }}>
+                Seguir viendo el catálogo
+              </Button>
+            </div>
+          ) : cart.length === 0 ? (
             <div className="stack">
               <p className="muted">Tu pedido está vacío. Agrega productos del catálogo y mándanoslo por WhatsApp.</p>
               <Button variant="ghost" onClick={() => setCartOpen(false)}>Seguir viendo el catálogo</Button>
@@ -265,17 +328,26 @@ function Shop({ slug }: { slug: string }) {
                 <strong>{money(total)}</strong>
               </div>
               <label className="field">
-                <span>Tu nombre (opcional)</span>
+                <span>Tu nombre</span>
                 <input maxLength={80} placeholder="Para saber quién hace el pedido" value={customerName}
+                  autoComplete="name"
                   onChange={(e) => setCustomerName(e.target.value)} />
               </label>
-              <a className="btn btn-primary shop-send" target="_blank" rel="noreferrer"
-                href={whatsappUrl(whatsappOrderMessage({
-                  businessName: data.business.name, folio, lines: cart, customerName,
-                }))}>
-                Pedir por WhatsApp
-              </a>
-              <p className="fine">Folio {folio} · La entrega y el pago se confirman por WhatsApp.</p>
+              <label className="field">
+                <span>Tu WhatsApp (10 dígitos)</span>
+                <input maxLength={16} placeholder="Ej. 771 123 4567" value={customerPhone}
+                  inputMode="tel" autoComplete="tel"
+                  onChange={(e) => setCustomerPhone(e.target.value)} />
+              </label>
+              {orderError && <p className="form-error" role="alert">{orderError}</p>}
+              <Button className="shop-send" busy={placing} onClick={() => void placeOrder()}>
+                Confirmar pedido
+              </Button>
+              <p className="fine">
+                Al confirmar, tu pedido se aparta {ONLINE_HOLD_HOURS} horas.
+                Anticipo sugerido (50%): {money(suggestedDeposit(total))}.
+                La entrega y el pago se confirman por WhatsApp.
+              </p>
             </div>
           )}
         </Modal>

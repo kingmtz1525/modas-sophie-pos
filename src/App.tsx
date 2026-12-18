@@ -28,6 +28,7 @@ const Audit = lazy(() => import('./pages/Audit'))
 const Pos = lazy(() => import('./pos/Pos'))
 const Caja = lazy(() => import('./pages/Caja'))
 const Sales = lazy(() => import('./pages/Sales'))
+const OnlineOrders = lazy(() => import('./pages/OnlineOrders'))
 // Tienda pública en línea: fuera del Gate, el visitante no inicia sesión.
 const PublicCatalog = lazy(() => import('./pages/PublicCatalog'))
 
@@ -88,6 +89,7 @@ export default function App() {
               <Route path="reportes" element={<OwnerOnly><Reports /></OwnerOnly>} />
               <Route path="auditoria" element={<OwnerOnly><Audit /></OwnerOnly>} />
               <Route path="ventas" element={<Sales />} />
+              <Route path="pedidos" element={<OnlineOrders />} />
               <Route path="cuenta" element={<Account />} />
               <Route path="empleados" element={<OwnerOnly><Employees /></OwnerOnly>} />
               <Route path="*" element={<Navigate to="/" replace />} />

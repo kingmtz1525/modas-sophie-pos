@@ -8,6 +8,7 @@ export const NAV: NavItem[] = [
   { to: '/venta', label: 'Punto de venta', icon: 'cart', desc: 'Cobrar y vender', section: 'Vender', needsBranch: true },
   { to: '/caja', label: 'Caja', icon: 'cash', desc: 'Abrir, movimientos y corte', section: 'Vender', needsBranch: true },
   { to: '/ventas', label: 'Ventas', icon: 'receipt', desc: 'Historial y tickets', section: 'Vender', needsBranch: true },
+  { to: '/pedidos', label: 'Pedidos en línea', icon: 'cart', desc: 'Apartados y pedidos de la tienda', section: 'Vender', needsBranch: true },
   { to: '/cambios', label: 'Cambios', icon: 'swap', desc: 'Cambio de prendas', section: 'Vender', needsBranch: true, needsExchanges: true },
   { to: '/catalogo', label: 'Productos', icon: 'tag', desc: 'Productos, variantes y stock', section: 'Productos', ownerOnly: true, needsBranch: true },
   { to: '/cartulinas', label: 'Cartulinas', icon: 'tag', desc: 'Precios para imprimir', section: 'Productos', needsBranch: true },
