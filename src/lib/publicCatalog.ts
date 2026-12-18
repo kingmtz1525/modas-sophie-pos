@@ -228,9 +228,11 @@ export function writeShopCart(slug: string, lines: ShopCartLine[]) {
 
 // --- Pedido por WhatsApp ----------------------------------------------------
 
-/** Folio corto del pedido: MS-XXXXXX / SP-XXXXXX según el negocio. */
+/** Folio corto del pedido: MS-/SP-/SA-XXXXXX según el negocio. */
 export function orderFolio(slug: string, rng: () => number = Math.random): string {
-  const prefix = slug === 'modas-sophie' ? 'MS' : slug === 'sophie-phone' ? 'SP' : 'PD'
+  const prefix = slug === 'modas-sophie' ? 'MS'
+    : slug === 'sophie-phone' ? 'SP'
+    : slug === 'sophie-accesorios' ? 'SA' : 'PD'
   // Sin caracteres que se confundan al dictarlo (0/O, 1/I).
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let code = ''

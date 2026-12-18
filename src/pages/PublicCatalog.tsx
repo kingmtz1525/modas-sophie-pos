@@ -45,6 +45,7 @@ import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
 const SHOPS = [
   { slug: 'modas-sophie', name: 'Modas Sophie', detail: 'Ropa y moda para ti' },
   { slug: 'sophie-phone', name: 'Sophie Phone', detail: 'Accesorios para tu celular' },
+  { slug: 'sophie-accesorios', name: 'Sophie Accesorios', detail: 'Accesorios para tu micro: Urvan, NV350, Hiace y más' },
 ]
 
 export default function PublicCatalog() {

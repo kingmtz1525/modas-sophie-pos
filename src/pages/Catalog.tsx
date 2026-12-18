@@ -592,7 +592,7 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   id: string | null; cats: Cat[]; prods: Prod[]; vars: Var[]; costs: Record<string, number>; stock: Record<string, number>
   businessId: string; scanEnabled: boolean; onClose: () => void; reload: () => Promise<void>
 }) {
-  const { branch } = useAuth()
+  const { branch, business } = useAuth()
   const { err, ok, confirm } = useUi()
   const currentId = id
   const product = prods.find((p) => p.id === currentId) ?? null
@@ -781,7 +781,9 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   const moreFields = (
     <div className="stack">
       <Field label="Marca"><input maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} /></Field>
-      <Field label="Modelos compatibles (separados por coma)" hint="Para accesorios de celular. Ejemplo: iPhone 13, Galaxy A54"><input value={models} onChange={(e) => setModels(e.target.value)} /></Field>
+      <Field label="Modelos compatibles (separados por coma)" hint={business?.slug === 'sophie-accesorios'
+        ? 'Para qué micros sirve. Ejemplo: Nissan Urvan, NV350, Toyota Hiace'
+        : 'Para accesorios de celular. Ejemplo: iPhone 13, Galaxy A54'}><input value={models} onChange={(e) => setModels(e.target.value)} /></Field>
       <Field label="Descripción"><input maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
     </div>
   )

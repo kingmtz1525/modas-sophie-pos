@@ -7,12 +7,12 @@ export default function Privacy() {
   return (
     <main className="privacy">
       <div className="privacy-card">
-        <p className="privacy-brand">Modas Sophie · Sophie Phone</p>
+        <p className="privacy-brand">Modas Sophie · Sophie Phone · Sophie Accesorios</p>
         <h1>Aviso de Privacidad</h1>
         <p className="muted">Última actualización: 5 de diciembre de 2026.</p>
 
         <h2>Quiénes somos</h2>
-        <p>Esta aplicación es el punto de venta de Modas Sophie y Sophie Phone, operada por su dueño, para llevar las ventas, el inventario y los créditos del negocio.</p>
+        <p>Esta aplicación es el punto de venta de Modas Sophie, Sophie Phone y Sophie Accesorios, operada por su dueño, para llevar las ventas, el inventario y los créditos del negocio.</p>
 
         <h2>Qué datos guardamos</h2>
         <p>Para identificar a quien usa la aplicación guardamos el nombre y el correo de su cuenta. Para operar el punto de venta guardamos los datos propios del negocio: ventas, inventario, clientes y abonos.</p>

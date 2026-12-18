@@ -165,6 +165,7 @@ describe('pedido por WhatsApp', () => {
   it('folio con prefijo del negocio y 6 caracteres sin confusión', () => {
     expect(orderFolio('modas-sophie', () => 0)).toBe('MS-AAAAAA')
     expect(orderFolio('sophie-phone', () => 0.999)).toMatch(/^SP-[A-HJ-NP-Z2-9]{6}$/)
+    expect(orderFolio('sophie-accesorios', () => 0)).toBe('SA-AAAAAA')
     expect(orderFolio('otro', () => 0)).toBe('PD-AAAAAA')
   })
 
