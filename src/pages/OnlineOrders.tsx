@@ -19,6 +19,12 @@ import {
 import {
   emptyPaymentInfo, parsePaymentInfo, paymentInfoError, type PaymentInfo,
 } from '../lib/paymentInfo'
+import {
+  couponValueLabel, isValidCouponCode, normalizeCouponCode, parseCoupons,
+  parseOnlineCustomers, reactivationMessage,
+  type Coupon, type CouponKind, type OnlineCustomer,
+} from '../lib/growth'
+import { shopUrl } from '../lib/publicCatalog'
 import { Button, EmptyState, Modal, SwitchToggle, useUi } from '../ui/ui'
 
 /**
@@ -44,7 +50,10 @@ export default function OnlineOrders() {
   const [busy, setBusy] = useState(false)
   const [zonesOpen, setZonesOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
+  const [couponsOpen, setCouponsOpen] = useState(false)
+  const [customersOpen, setCustomersOpen] = useState(false)
   const [paymentInfo, setPaymentInfo] = useState<PaymentInfo | null>(null)
+  const [freeShippingFrom, setFreeShippingFrom] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     if (!business) return
@@ -59,9 +68,12 @@ export default function OnlineOrders() {
   const loadPaymentInfo = useCallback(async () => {
     if (!business) return
     const { data, error } = await supabase.from('business_payment_info')
-      .select('bank_name,account_holder,clabe,card_number,payment_link,instructions')
+      .select('bank_name,account_holder,clabe,card_number,payment_link,instructions,free_shipping_from')
       .eq('business_id', business.id).maybeSingle()
     setPaymentInfo(error ? null : parsePaymentInfo(data))
+    const threshold = Number(
+      (data as { free_shipping_from?: unknown } | null)?.free_shipping_from)
+    setFreeShippingFrom(!error && threshold > 0 ? threshold : null)
   }, [business])
   useEffect(() => { void loadPaymentInfo() }, [loadPaymentInfo])
 
@@ -122,7 +134,9 @@ export default function OnlineOrders() {
       {isOwner && (
         <div className="catalog-shop-actions">
           <Button variant="ghost" onClick={() => setZonesOpen(true)}>Zonas de entrega</Button>
-          <Button variant="ghost" onClick={() => setPayOpen(true)}>Datos de pago</Button>
+          <Button variant="ghost" onClick={() => setPayOpen(true)}>Datos de pago y envío</Button>
+          <Button variant="ghost" onClick={() => setCouponsOpen(true)}>Cupones</Button>
+          <Button variant="ghost" onClick={() => setCustomersOpen(true)}>Clientes en línea</Button>
         </div>
       )}
       <div className="cat-chips" role="group" aria-label="Filtrar pedidos por estado">
@@ -163,8 +177,19 @@ export default function OnlineOrders() {
 
       {payOpen && (
         <PaymentInfoForm businessId={business.id} initial={paymentInfo}
+          initialFreeShippingFrom={freeShippingFrom}
           onClose={() => setPayOpen(false)}
           onSaved={() => { setPayOpen(false); void loadPaymentInfo() }} />
+      )}
+
+      {couponsOpen && (
+        <CouponsAdmin businessId={business.id} onClose={() => setCouponsOpen(false)} />
+      )}
+
+      {customersOpen && (
+        <OnlineCustomers businessId={business.id} businessName={business.name}
+          shopLink={shopUrl(business.slug, window.location.origin)}
+          onClose={() => setCustomersOpen(false)} />
       )}
 
       {open && (
@@ -205,6 +230,11 @@ function OrderCard({ order, businessName, paymentInfo, onOpen }: {
         <span className="muted order-card-items">
           {order.items.map((i) => `${i.product_name}${i.variant_label ? ` (${i.variant_label})` : ''} x${i.qty}`).join(' · ')}
         </span>
+        {order.discount > 0 && (
+          <span className="order-history">
+            Cupón {order.coupon_code} · -{money(order.discount)}
+          </span>
+        )}
         <span className="muted order-card-items">
           Entrega: {deliverySummary({ method: order.delivery_method, zoneName: order.delivery_zone_name, fee: order.delivery_fee })}
           {order.delivery_address ? ` · ${order.delivery_address}` : ''}
@@ -323,6 +353,12 @@ function OrderDetail({ order, businessName, busy, paymentInfo, onClose, onChange
             </div>
           ))}
           <div className="order-item"><span>Productos</span><strong>{money(order.subtotal)}</strong></div>
+          {order.discount > 0 && (
+            <div className="order-item">
+              <span>Descuento (cupón {order.coupon_code})</span>
+              <strong>-{money(order.discount)}</strong>
+            </div>
+          )}
           <div className="order-item">
             <span>Envío · {order.delivery_zone_name || DELIVERY_METHOD_LABEL[order.delivery_method]}</span>
             <strong>{deliveryFeeLabel(order.delivery_method, order.delivery_fee)}</strong>
@@ -577,14 +613,17 @@ function DeliveryZones({ businessId, onClose }: { businessId: string; onClose: (
 
 /** Datos de pago para anticipos (solo dueño, fase 4). Lo que se capture
  *  aquí se muestra PÚBLICO en la tienda: la advertencia va en el formulario. */
-function PaymentInfoForm({ businessId, initial, onClose, onSaved }: {
+function PaymentInfoForm({ businessId, initial, initialFreeShippingFrom, onClose, onSaved }: {
   businessId: string
   initial: PaymentInfo | null
+  initialFreeShippingFrom: number | null
   onClose: () => void
   onSaved: () => void
 }) {
   const { ok, err } = useUi()
   const [info, setInfo] = useState<PaymentInfo>(initial ?? emptyPaymentInfo())
+  const [freeFrom, setFreeFrom] = useState(
+    initialFreeShippingFrom !== null ? String(initialFreeShippingFrom) : '')
   const [saving, setSaving] = useState(false)
   const patch = (changes: Partial<PaymentInfo>) =>
     setInfo((prev) => ({ ...prev, ...changes }))
@@ -592,6 +631,11 @@ function PaymentInfoForm({ businessId, initial, onClose, onSaved }: {
   const save = async () => {
     const problem = paymentInfoError(info)
     if (problem) { err(problem); return }
+    const threshold = freeFrom.trim() === '' ? null : parseMoney(freeFrom)
+    if (threshold !== null && (!Number.isFinite(threshold) || threshold <= 0)) {
+      err('El monto de envío gratis debe ser mayor a cero o quedar vacío.')
+      return
+    }
     setSaving(true)
     const { error } = await supabase.rpc('save_payment_info', {
       p_business: businessId,
@@ -601,15 +645,16 @@ function PaymentInfoForm({ businessId, initial, onClose, onSaved }: {
       p_card_number: info.card_number.replace(/[^0-9]/g, ''),
       p_payment_link: info.payment_link.trim(),
       p_instructions: info.instructions.trim(),
+      p_free_shipping_from: threshold,
     })
     setSaving(false)
     if (error) { err(errText(error)); return }
-    ok('Datos de pago guardados')
+    ok('Datos de pago y envío guardados')
     onSaved()
   }
 
   return (
-    <Modal title="Datos de pago" onClose={onClose}>
+    <Modal title="Datos de pago y envío" onClose={onClose}>
       <div className="stack">
         <p className="alert alert-err">
           Ojo: estos datos se verán <strong>públicos en tu tienda en línea</strong> y
@@ -650,11 +695,246 @@ function PaymentInfoForm({ businessId, initial, onClose, onSaved }: {
             value={info.instructions}
             onChange={(e) => patch({ instructions: e.target.value })} />
         </label>
-        <Button busy={saving} onClick={() => void save()}>Guardar datos de pago</Button>
+        <label className="field">
+          <span>Envío gratis a domicilio desde (opcional)</span>
+          <input inputMode="decimal" placeholder="Ej. 500, o déjalo vacío para apagarlo"
+            value={freeFrom}
+            onChange={(e) => setFreeFrom(e.target.value)} />
+        </label>
+        <p className="fine">
+          Si el cliente compra ese monto o más en productos (ya con descuento
+          de cupón), el envío a domicilio le sale gratis y la tienda lo anuncia.
+          No aplica a paquetería.
+        </p>
+        <Button busy={saving} onClick={() => void save()}>Guardar datos de pago y envío</Button>
         <p className="fine">
           Con datos capturados, los mensajes de anticipo por WhatsApp los
           incluyen solos.
         </p>
+      </div>
+    </Modal>
+  )
+}
+
+/** Cupones de descuento del negocio (solo dueño, fase 5). */
+function CouponsAdmin({ businessId, onClose }: { businessId: string; onClose: () => void }) {
+  const { ok, err, confirm } = useUi()
+  const [coupons, setCoupons] = useState<Coupon[] | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('coupons')
+      .select('id,code,kind,value,min_subtotal,max_uses,used_count,expires_at,is_active')
+      .eq('business_id', businessId)
+    if (error) { err(errText(error)); setCoupons([]); return }
+    setCoupons(parseCoupons(data))
+  }, [businessId, err])
+  useEffect(() => { void load() }, [load])
+
+  const patch = (id: string, changes: Partial<Coupon>) =>
+    setCoupons((prev) => (prev ?? []).map((c) => (c.id === id ? { ...c, ...changes } : c)))
+
+  const save = async (coupon: Coupon) => {
+    if (!isValidCouponCode(coupon.code)) {
+      err('El código debe tener de 3 a 24 caracteres: letras, números, guion o guion bajo.')
+      return
+    }
+    if (!(coupon.value > 0)) { err('El descuento debe ser mayor a cero.'); return }
+    if (coupon.kind === 'percent' && coupon.value > 100) {
+      err('El porcentaje no puede pasar de 100.')
+      return
+    }
+    setBusyId(coupon.id)
+    const { error } = await supabase.rpc('save_coupon', {
+      p_business: businessId,
+      p_id: coupon.id.startsWith('new-') ? null : coupon.id,
+      p_code: normalizeCouponCode(coupon.code),
+      p_kind: coupon.kind,
+      p_value: coupon.value,
+      p_min_subtotal: coupon.min_subtotal,
+      p_max_uses: coupon.max_uses,
+      p_expires_at: coupon.expires_at,
+      p_active: coupon.is_active,
+    })
+    setBusyId(null)
+    if (error) { err(errText(error)); return }
+    ok(`Cupón ${normalizeCouponCode(coupon.code)} guardado`)
+    void load()
+  }
+
+  const remove = async (coupon: Coupon) => {
+    if (coupon.id.startsWith('new-')) {
+      setCoupons((prev) => (prev ?? []).filter((c) => c.id !== coupon.id))
+      return
+    }
+    if (!await confirm(
+      `¿Quitar el cupón ${coupon.code}? Si ya se usó, solo se desactiva.`,
+      { confirmText: 'Quitar cupón', danger: true })) return
+    setBusyId(coupon.id)
+    const { data, error } = await supabase.rpc('delete_coupon', {
+      p_business: businessId, p_id: coupon.id,
+    })
+    setBusyId(null)
+    if (error) { err(errText(error)); return }
+    ok((data as { deactivated?: unknown } | null)?.deactivated
+      ? `Cupón ${coupon.code} desactivado (ya se usó)`
+      : `Cupón ${coupon.code} eliminado`)
+    void load()
+  }
+
+  return (
+    <Modal title="Cupones" onClose={onClose}>
+      <div className="stack">
+        <p className="muted">
+          El cliente escribe el código en su pedido y el descuento se aplica
+          solo. Compártelo por WhatsApp o en tus estados; si un pedido con
+          cupón se cancela, el uso se devuelve.
+        </p>
+        {coupons === null ? (
+          <div className="stack" aria-hidden="true">
+            {[0, 1].map((i) => <div key={i} className="card"><span className="skel skel-b" /></div>)}
+          </div>
+        ) : (
+          <>
+            {coupons.length === 0 && (
+              <p className="muted">Aún no hay cupones. Crea el primero, por ejemplo BIENVENIDA con 10%.</p>
+            )}
+            {coupons.map((c) => (
+              <div key={c.id} className="online-section stack">
+                <div className="order-item">
+                  <strong>{c.code || 'Cupón nuevo'}</strong>
+                  <span className="muted">
+                    {couponValueLabel(c.kind, c.value)} · usado {c.used_count}
+                    {c.max_uses !== null ? ` de ${c.max_uses}` : ''} veces
+                  </span>
+                </div>
+                <label className="field">
+                  <span>Código</span>
+                  <input maxLength={24} placeholder="Ej. BIENVENIDA" value={c.code}
+                    autoCapitalize="characters"
+                    onChange={(e) => patch(c.id, { code: e.target.value.toUpperCase() })} />
+                </label>
+                <div className="order-pay-grid">
+                  <label className="field">
+                    <span>Tipo de descuento</span>
+                    <select value={c.kind}
+                      onChange={(e) => patch(c.id, { kind: e.target.value as CouponKind })}>
+                      <option value="percent">Porcentaje (%)</option>
+                      <option value="fixed">Monto fijo ($)</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>{c.kind === 'percent' ? 'Porcentaje' : 'Monto'}</span>
+                    <input inputMode="decimal" value={String(c.value)}
+                      onChange={(e) => patch(c.id, { value: parseMoney(e.target.value) || 0 })} />
+                  </label>
+                </div>
+                <div className="order-pay-grid">
+                  <label className="field">
+                    <span>Compra mínima de productos ($)</span>
+                    <input inputMode="decimal" value={String(c.min_subtotal)}
+                      onChange={(e) => patch(c.id, { min_subtotal: parseMoney(e.target.value) || 0 })} />
+                  </label>
+                  <label className="field">
+                    <span>Usos máximos (vacío = sin límite)</span>
+                    <input inputMode="numeric"
+                      value={c.max_uses === null ? '' : String(c.max_uses)}
+                      onChange={(e) => patch(c.id, {
+                        max_uses: e.target.value.trim() === ''
+                          ? null : Math.max(1, Math.floor(Number(e.target.value) || 1)),
+                      })} />
+                  </label>
+                </div>
+                <label className="field">
+                  <span>Vigencia (vacío = sin vencimiento)</span>
+                  <input type="date"
+                    value={c.expires_at ? c.expires_at.slice(0, 10) : ''}
+                    onChange={(e) => patch(c.id, {
+                      expires_at: e.target.value
+                        ? new Date(`${e.target.value}T23:59:59`).toISOString() : null,
+                    })} />
+                </label>
+                <SwitchToggle label="Activo en la tienda" checked={c.is_active}
+                  onChange={(v) => patch(c.id, { is_active: v })} />
+                <div className="order-wa-row">
+                  <Button busy={busyId === c.id} onClick={() => void save(c)}>Guardar cupón</Button>
+                  <Button variant="danger" disabled={busyId === c.id}
+                    onClick={() => void remove(c)}>Quitar</Button>
+                </div>
+              </div>
+            ))}
+            <Button variant="ghost" onClick={() => setCoupons((prev) => [...(prev ?? []), {
+              id: `new-${Date.now()}`, code: '', kind: 'percent', value: 10,
+              min_subtotal: 0, max_uses: null, used_count: 0,
+              expires_at: null, is_active: true,
+            }])}>
+              Crear cupón nuevo
+            </Button>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Clientes que han pedido en línea, para reactivarlos por WhatsApp. */
+function OnlineCustomers({ businessId, businessName, shopLink, onClose }: {
+  businessId: string
+  businessName: string
+  shopLink: string
+  onClose: () => void
+}) {
+  const { err } = useUi()
+  const [customers, setCustomers] = useState<OnlineCustomer[] | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      const { data, error } = await supabase.rpc('list_online_customers', {
+        p_business: businessId,
+      })
+      if (error) { err(errText(error)); setCustomers([]); return }
+      setCustomers(parseOnlineCustomers(data))
+    })()
+  }, [businessId, err])
+
+  return (
+    <Modal title="Clientes en línea" onClose={onClose}>
+      <div className="stack">
+        <p className="muted">
+          Quienes ya te pidieron en la tienda. Mándales un mensaje con el
+          link para que vuelvan a comprar.
+        </p>
+        {customers === null ? (
+          <div className="stack" aria-hidden="true">
+            {[0, 1].map((i) => <div key={i} className="card"><span className="skel skel-b" /></div>)}
+          </div>
+        ) : customers.length === 0 ? (
+          <p className="muted">
+            Aún no hay clientes en línea. Cuando alguien confirme un pedido
+            en tu tienda, aparecerá aquí.
+          </p>
+        ) : customers.map((c) => (
+          <div key={c.customer_phone} className="online-section stack">
+            <div className="order-item">
+              <span>
+                <strong>{c.customer_name || 'Cliente'}</strong>
+                <br /><small className="muted">{c.customer_phone}</small>
+              </span>
+              <strong>{money(c.total_spent)}</strong>
+            </div>
+            <p className="muted">
+              {c.orders_count} {c.orders_count === 1 ? 'pedido' : 'pedidos'}
+              {' · '}{c.delivered_count} entregado{c.delivered_count === 1 ? '' : 's'}
+              {c.pending_balance > 0 ? ` · saldo pendiente ${money(c.pending_balance)}` : ''}
+              {c.last_order_at ? ` · último ${dateTime(c.last_order_at)}` : ''}
+            </p>
+            <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
+              href={`https://wa.me/52${c.customer_phone}?text=${encodeURIComponent(
+                reactivationMessage(businessName, c.customer_name, shopLink))}`}>
+              Reactivar por WhatsApp
+            </a>
+          </div>
+        ))}
       </div>
     </Modal>
   )

@@ -79,15 +79,20 @@ export function deliveryError(choice: DeliveryChoice): string | null {
 
 export interface OrderBreakdown {
   subtotal: number
+  /** Descuento de cupón (fase 5); 0 sin cupón. */
+  discount: number
   deliveryFee: number
   total: number
 }
 
-/** Desglose del pedido: productos + envío = total. */
-export function orderBreakdown(subtotal: number, deliveryFee: number): OrderBreakdown {
+/** Desglose del pedido: productos - descuento + envío = total. */
+export function orderBreakdown(
+  subtotal: number, deliveryFee: number, discount = 0,
+): OrderBreakdown {
   const sub = round2(Math.max(0, subtotal))
+  const disc = Math.min(sub, round2(Math.max(0, discount)))
   const fee = round2(Math.max(0, deliveryFee))
-  return { subtotal: sub, deliveryFee: fee, total: round2(sub + fee) }
+  return { subtotal: sub, discount: disc, deliveryFee: fee, total: round2(sub - disc + fee) }
 }
 
 /** Texto del costo de envío: paquetería en $0 es "por confirmar", no gratis. */
@@ -107,9 +112,14 @@ export function deliverySummary(opts: {
 }
 
 /** Líneas de desglose para WhatsApp/confirmado. */
-export function breakdownLines(b: OrderBreakdown, method: DeliveryMethod): string[] {
+export function breakdownLines(
+  b: OrderBreakdown, method: DeliveryMethod, couponCode = '',
+): string[] {
   return [
     `Productos: ${money(b.subtotal)}`,
+    ...(b.discount > 0
+      ? [`Descuento${couponCode ? ` (cupón ${couponCode})` : ''}: -${money(b.discount)}`]
+      : []),
     `Envío: ${deliveryFeeLabel(method, b.deliveryFee)}`,
     `Total: ${money(b.total)}`,
   ]

@@ -51,9 +51,9 @@ describe('validación de dirección por método', () => {
 
 describe('desglose subtotal + envío', () => {
   it('suma y redondea a centavos', () => {
-    expect(orderBreakdown(199.999, 50)).toEqual({ subtotal: 200, deliveryFee: 50, total: 250 })
+    expect(orderBreakdown(199.999, 50)).toEqual({ subtotal: 200, discount: 0, deliveryFee: 50, total: 250 })
     expect(orderBreakdown(100, 0).total).toBe(100)
-    expect(orderBreakdown(-5, -1)).toEqual({ subtotal: 0, deliveryFee: 0, total: 0 })
+    expect(orderBreakdown(-5, -1)).toEqual({ subtotal: 0, discount: 0, deliveryFee: 0, total: 0 })
   })
 
   it('líneas de desglose con envío por confirmar en paquetería', () => {
@@ -62,6 +62,14 @@ describe('desglose subtotal + envío', () => {
     expect(lines[1]).toBe('Envío: Costo por confirmar')
     expect(lines[2]).toContain('Total:')
     expect(breakdownLines(orderBreakdown(300, 0), 'punto')[1]).toBe('Envío: Sin costo')
+  })
+
+  it('descuento de cupón en el desglose, topado al subtotal', () => {
+    expect(orderBreakdown(300, 50, 30)).toEqual({ subtotal: 300, discount: 30, deliveryFee: 50, total: 320 })
+    expect(orderBreakdown(100, 0, 500).total).toBe(0)
+    const lines = breakdownLines(orderBreakdown(300, 50, 30), 'domicilio', 'BIENVENIDA')
+    expect(lines[1]).toContain('cupón BIENVENIDA')
+    expect(lines[3]).toContain('Total:')
   })
 })
 

@@ -10,7 +10,7 @@ import {
 
 const order = (patch: Partial<OnlineOrder> = {}): OnlineOrder => ({
   id: 'o1', folio: 'MS-ABC234', customer_name: 'Ana María', customer_phone: '7711234567',
-  status: 'nuevo', subtotal: 500, delivery_method: 'punto', delivery_zone_id: null,
+  status: 'nuevo', subtotal: 500, coupon_code: '', discount: 0, delivery_method: 'punto', delivery_zone_id: null,
   delivery_zone_name: 'Punto acordado', delivery_fee: 0, delivery_address: '',
   delivery_reference: '', carrier: '', tracking_number: '',
   customer_orders_count: 1, customer_total_spent: 0,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { money } from '../lib/money'
 import { applyTheme, isTechTheme, logoForTheme, useLogos } from '../lib/theme'
@@ -21,6 +21,11 @@ import {
   deliveryError, deliveryFeeLabel, deliveryNeedsAddress, emptyDeliveryChoice,
   orderBreakdown, type DeliveryChoice,
 } from '../lib/delivery'
+import {
+  couponDiscount, freeShippingLabel, freeShippingState, normalizeCouponCode,
+  parseCouponValidation, productShareUrl, shareProductMessage,
+  type CouponValidation,
+} from '../lib/growth'
 import { errText } from '../lib/errors'
 import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
 
@@ -79,6 +84,8 @@ type LoadState =
 
 function Shop({ slug }: { slug: string }) {
   useLogos()
+  const [searchParams] = useSearchParams()
+  const sharedProductId = searchParams.get('p') ?? ''
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
@@ -90,8 +97,13 @@ function Shop({ slug }: { slug: string }) {
   const [placing, setPlacing] = useState(false)
   const [orderError, setOrderError] = useState('')
   const [delivery, setDelivery] = useState<DeliveryChoice>(emptyDeliveryChoice())
+  const [couponInput, setCouponInput] = useState('')
+  const [coupon, setCoupon] = useState<CouponValidation | null>(null)
+  const [couponError, setCouponError] = useState('')
+  const [applyingCoupon, setApplyingCoupon] = useState(false)
   const [placed, setPlaced] = useState<{
-    folio: string; total: number; subtotal: number; lines: ShopCartLine[]; delivery: DeliveryChoice
+    folio: string; total: number; subtotal: number; lines: ShopCartLine[]
+    delivery: DeliveryChoice; couponCode: string; discount: number
   } | null>(null)
 
   // Tema del negocio desde el slug, antes de que llegue el catálogo, para
@@ -131,8 +143,50 @@ function Shop({ slug }: { slug: string }) {
   )
   const count = cartCount(cart)
   const subtotal = cartTotal(cart)
-  const breakdown = orderBreakdown(subtotal, delivery.fee)
+  // Cupón aplicado: el descuento se recalcula si cambia el carrito; el
+  // servidor lo revalida al confirmar (mínimo, vigencia, usos).
+  const discount = coupon?.valid && coupon.kind
+    ? couponDiscount(coupon.kind, coupon.value, subtotal) : 0
+  const shipState = freeShippingState(
+    data?.free_shipping_from, subtotal - discount, delivery.method)
+  const effectiveFee = shipState.free ? 0 : delivery.fee
+  const breakdown = orderBreakdown(subtotal, effectiveFee, discount)
   const total = breakdown.total
+  const shipLabel = freeShippingLabel(shipState)
+
+  // Link directo ?p=<id>: al cargar, resalta y lleva a ese producto.
+  useEffect(() => {
+    if (!data || !sharedProductId) return
+    if (!data.products.some((p) => p.id === sharedProductId)) return
+    setQ('')
+    setCategory('')
+    const t = window.setTimeout(() => {
+      document.getElementById(`producto-${sharedProductId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 150)
+    return () => window.clearTimeout(t)
+  }, [data, sharedProductId])
+
+  const applyCoupon = async () => {
+    const code = normalizeCouponCode(couponInput)
+    if (!code || applyingCoupon) return
+    setApplyingCoupon(true)
+    setCouponError('')
+    const { data: result, error } = await supabase.rpc('validate_coupon', {
+      p_slug: slug, p_code: code, p_subtotal: subtotal,
+    })
+    setApplyingCoupon(false)
+    if (error) {
+      setCoupon(null)
+      setCouponError('No se pudo validar el cupón. Inténtalo otra vez.')
+      return
+    }
+    const parsed = parseCouponValidation(result)
+    if (!parsed.valid) { setCoupon(null); setCouponError(parsed.message); return }
+    setCoupon(parsed)
+    setCouponInput(parsed.code)
+  }
+  const removeCoupon = () => { setCoupon(null); setCouponInput(''); setCouponError('') }
   const logo = logoForTheme(slug !== 'modas-sophie')
 
   const add = (product: PublicProduct) => {
@@ -167,6 +221,7 @@ function Shop({ slug }: { slug: string }) {
       p_delivery: {
         method: delivery.method, zone_id: delivery.zoneId,
         address: delivery.address.trim(), reference: delivery.reference.trim(),
+        coupon_code: coupon?.valid ? coupon.code : '',
       },
     })
     setPlacing(false)
@@ -177,16 +232,23 @@ function Shop({ slug }: { slug: string }) {
       void load()
       return
     }
-    const createdRow = created as { folio?: unknown; total?: unknown; subtotal?: unknown; delivery_fee?: unknown }
+    const createdRow = created as {
+      folio?: unknown; total?: unknown; subtotal?: unknown
+      delivery_fee?: unknown; coupon_code?: unknown; discount?: unknown
+    }
     const folio = String(createdRow.folio ?? '')
-    const orderTotal = Number(createdRow.total) || total
+    const orderTotal = Number(createdRow.total ?? total) || 0
     const orderSubtotal = Number(createdRow.subtotal) || subtotal
-    const orderFee = Number(createdRow.delivery_fee ?? delivery.fee) || 0
+    const orderFee = Number(createdRow.delivery_fee ?? effectiveFee) || 0
     setPlaced({
       folio, total: orderTotal, subtotal: orderSubtotal, lines: cart,
       delivery: { ...delivery, fee: orderFee },
+      couponCode: typeof createdRow.coupon_code === 'string'
+        ? createdRow.coupon_code : (coupon?.code ?? ''),
+      discount: Number(createdRow.discount ?? discount) || 0,
     })
     setCart([])
+    removeCoupon()
   }
 
   return (
@@ -251,6 +313,11 @@ function Shop({ slug }: { slug: string }) {
 
       {data && data.products.length > 0 && (
         <>
+          {data.free_shipping_from !== null && (
+            <p className="shop-free-shipping">
+              Envío gratis a domicilio en compras desde {money(data.free_shipping_from)} de productos.
+            </p>
+          )}
           <SearchBox value={q} onChange={setQ} placeholder="Buscar producto, marca o talla"
             ariaLabel="Buscar en el catálogo" />
           {data.categories.length > 0 && (
@@ -272,7 +339,9 @@ function Shop({ slug }: { slug: string }) {
           ) : (
             <div className="shop-grid">
               {shown.map((p) => (
-                <ProductCard key={p.id} product={p}
+                <ProductCard key={p.id} product={p} slug={slug}
+                  businessName={data.business.name}
+                  highlighted={p.id === sharedProductId}
                   pickedId={picked[p.id] ?? p.variants[0].id}
                   onPick={(variantId) => setPicked((prev) => ({ ...prev, [p.id]: variantId }))}
                   inCart={cart.filter((l) => l.productId === p.id).reduce((s, l) => s + l.qty, 0)}
@@ -290,6 +359,9 @@ function Shop({ slug }: { slug: string }) {
             <li>Tu pedido se aparta {ONLINE_HOLD_HOURS} horas sin anticipo; con el 50% de anticipo queda asegurado.</li>
             <li>Aceptamos transferencia para tu anticipo y efectivo contra entrega en punto acordado o a domicilio.</li>
             <li>Cambios dentro de 7 días con tu ticket.</li>
+            {data?.free_shipping_from != null && (
+              <li>Envío gratis a domicilio en compras desde {money(data.free_shipping_from)} de productos.</li>
+            )}
             <li>Atención por WhatsApp: 771 755 39 67.</li>
           </ul>
           <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
@@ -314,6 +386,12 @@ function Shop({ slug }: { slug: string }) {
               </p>
               <div className="stack order-items">
                 <div className="order-item"><span>Productos</span><strong>{money(placed.subtotal)}</strong></div>
+                {placed.discount > 0 && (
+                  <div className="order-item">
+                    <span>Descuento{placed.couponCode ? ` (cupón ${placed.couponCode})` : ''}</span>
+                    <strong>-{money(placed.discount)}</strong>
+                  </div>
+                )}
                 <div className="order-item">
                   <span>Envío · {placed.delivery.zoneName || 'Punto acordado'}</span>
                   <strong>{deliveryFeeLabel(placed.delivery.method, placed.delivery.fee)}</strong>
@@ -342,6 +420,7 @@ function Shop({ slug }: { slug: string }) {
                   businessName: data.business.name, folio: placed.folio,
                   lines: placed.lines, total: placed.total, customerName,
                   delivery: placed.delivery, subtotal: placed.subtotal,
+                  couponCode: placed.couponCode, discount: placed.discount,
                   hasPaymentInfo: hasPublicPaymentInfo(data.payment_info),
                   trackingUrl: orderTrackingUrl(window.location.origin, placed.folio),
                 }))}>
@@ -400,7 +479,8 @@ function Shop({ slug }: { slug: string }) {
                           ...prev, method: z.method, zoneId: z.id, zoneName: z.name, fee: z.fee,
                         }))}>
                         <span>{z.name}</span>
-                        <strong>{deliveryFeeLabel(z.method, z.fee)}</strong>
+                        <strong>{z.method === 'domicilio' && shipState.free
+                          ? 'Gratis' : deliveryFeeLabel(z.method, z.fee)}</strong>
                       </button>
                     ))}
                   </div>
@@ -422,11 +502,37 @@ function Shop({ slug }: { slug: string }) {
                   </>
                 )}
               </div>
+              <div className="online-section stack">
+                <strong>¿Tienes un cupón?</strong>
+                {coupon?.valid ? (
+                  <div className="order-item">
+                    <span>Cupón <strong>{coupon.code}</strong> aplicado</span>
+                    <button type="button" className="link" onClick={removeCoupon}>Quitar</button>
+                  </div>
+                ) : (
+                  <div className="coupon-row">
+                    <input maxLength={24} placeholder="Código del cupón" value={couponInput}
+                      autoCapitalize="characters" aria-label="Código del cupón"
+                      onChange={(e) => setCouponInput(e.target.value.toUpperCase())} />
+                    <Button variant="ghost" busy={applyingCoupon}
+                      disabled={couponInput.trim() === ''}
+                      onClick={() => void applyCoupon()}>Aplicar</Button>
+                  </div>
+                )}
+                {couponError && <p className="form-error" role="alert">{couponError}</p>}
+              </div>
+              {shipLabel && <p className="shop-free-shipping">{shipLabel}</p>}
               <div className="stack order-items">
                 <div className="order-item"><span>Productos</span><strong>{money(breakdown.subtotal)}</strong></div>
+                {breakdown.discount > 0 && (
+                  <div className="order-item">
+                    <span>Descuento (cupón {coupon?.code})</span>
+                    <strong>-{money(breakdown.discount)}</strong>
+                  </div>
+                )}
                 <div className="order-item">
                   <span>Envío</span>
-                  <strong>{deliveryFeeLabel(delivery.method, breakdown.deliveryFee)}</strong>
+                  <strong>{shipState.free ? 'Gratis' : deliveryFeeLabel(delivery.method, breakdown.deliveryFee)}</strong>
                 </div>
                 <div className="shop-total"><span>Total</span><strong>{money(total)}</strong></div>
               </div>
@@ -509,18 +615,30 @@ function PaymentInfoBox({ info }: { info: PaymentInfo }) {
   )
 }
 
-function ProductCard({ product, pickedId, onPick, inCart, onAdd }: {
+function ProductCard({ product, slug, businessName, highlighted, pickedId, onPick, inCart, onAdd }: {
   product: PublicProduct
+  slug: string
+  businessName: string
+  highlighted: boolean
   pickedId: string
   onPick: (variantId: string) => void
   inCart: number
   onAdd: () => void
 }) {
+  const [copied, setCopied] = useState(false)
+  const shareUrl = productShareUrl(window.location.origin, slug, product.id)
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      setCopied(true)
+    } catch { setCopied(false) }
+  }
   const variant = product.variants.find((v) => v.id === pickedId) ?? product.variants[0]
   const hasVariants = product.variants.some((v) => publicVariantLabel(v.size, v.color) !== '')
   const pricesDiffer = new Set(product.variants.map((v) => v.price)).size > 1
   return (
-    <article className="card shop-card">
+    <article id={`producto-${product.id}`}
+      className={highlighted ? 'card shop-card shop-card-highlight' : 'card shop-card'}>
       <div className="shop-photo-wrap">
         {product.image_url
           ? <img className="shop-photo" src={product.image_url} alt={product.name} loading="lazy" />
@@ -556,6 +674,17 @@ function ProductCard({ product, pickedId, onPick, inCart, onAdd }: {
           </div>
         )}
         <Button onClick={onAdd}>Agregar{inCart > 0 ? ` · ${inCart} en tu pedido` : ''}</Button>
+        <div className="shop-share-row">
+          <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
+            href={`https://wa.me/?text=${encodeURIComponent(
+              shareProductMessage(businessName, product.name, variant.price, shareUrl))}`}>
+            Compartir
+          </a>
+          <button type="button" className="btn btn-ghost btn-sm"
+            onClick={() => void copyLink()}>
+            {copied ? 'Link copiado' : 'Copiar link'}
+          </button>
+        </div>
       </div>
     </article>
   )

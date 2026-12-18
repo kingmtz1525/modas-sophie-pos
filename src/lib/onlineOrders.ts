@@ -64,6 +64,8 @@ export interface OnlineOrder {
   customer_phone: string
   status: OnlineOrderStatus
   subtotal: number
+  coupon_code: string
+  discount: number
   delivery_method: DeliveryMethod
   delivery_zone_id: string | null
   delivery_zone_name: string
@@ -131,6 +133,8 @@ export function parseOnlineOrders(raw: unknown): OnlineOrder[] {
       customer_phone: typeof o.customer_phone === 'string' ? o.customer_phone : '',
       status,
       subtotal: round2(Number(o.subtotal) || total - deliveryFee),
+      coupon_code: typeof o.coupon_code === 'string' ? o.coupon_code : '',
+      discount: Math.max(0, round2(Number(o.discount) || 0)),
       delivery_method: (['punto', 'domicilio', 'paqueteria'].includes(o.delivery_method as string)
         ? o.delivery_method : 'punto') as DeliveryMethod,
       delivery_zone_id: typeof o.delivery_zone_id === 'string' ? o.delivery_zone_id : null,
@@ -231,6 +235,8 @@ export interface OrderTracking {
   status: OnlineOrderStatus
   items: OnlineOrderItem[]
   subtotal: number
+  coupon_code: string
+  discount: number
   delivery_fee: number
   total: number
   paid: number
@@ -270,6 +276,8 @@ export function parseOrderTracking(raw: unknown): OrderTracking | null {
       ? (o.status as OnlineOrderStatus) : 'nuevo',
     items,
     subtotal: round2(Number(o.subtotal) || 0),
+    coupon_code: typeof o.coupon_code === 'string' ? o.coupon_code : '',
+    discount: Math.max(0, round2(Number(o.discount) || 0)),
     delivery_fee: Math.max(0, round2(Number(o.delivery_fee) || 0)),
     total,
     paid,
@@ -311,6 +319,8 @@ export function whatsappConfirmedOrderMessage(opts: {
   customerName: string
   delivery?: DeliveryChoice
   subtotal?: number
+  couponCode?: string
+  discount?: number
   /** true si la tienda ya mostró los datos de pago: no se piden otra vez. */
   hasPaymentInfo?: boolean
   /** Enlace de seguimiento para incluir en el mensaje. */
@@ -327,8 +337,10 @@ export function whatsappConfirmedOrderMessage(opts: {
       ? [`Dirección: ${opts.delivery.address.trim()}${opts.delivery.reference.trim() ? ` (${opts.delivery.reference.trim()})` : ''}`]
       : []),
     ...breakdownLines(
-      orderBreakdown(opts.subtotal ?? opts.total - opts.delivery.fee, opts.delivery.fee),
-      opts.delivery.method),
+      orderBreakdown(
+        opts.subtotal ?? opts.total - opts.delivery.fee + (opts.discount ?? 0),
+        opts.delivery.fee, opts.discount ?? 0),
+      opts.delivery.method, opts.couponCode ?? ''),
   ] : [`Total: ${money(opts.total)}`]
   return [
     `Hola, ${opts.businessName}. Acabo de hacer este pedido en línea (folio ${opts.folio}):`,

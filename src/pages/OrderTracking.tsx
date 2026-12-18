@@ -140,6 +140,12 @@ export default function OrderTracking() {
                 </div>
               ))}
               <div className="order-item"><span>Productos</span><strong>{money(order.subtotal)}</strong></div>
+              {order.discount > 0 && (
+                <div className="order-item">
+                  <span>Descuento{order.coupon_code ? ` (cupón ${order.coupon_code})` : ''}</span>
+                  <strong>-{money(order.discount)}</strong>
+                </div>
+              )}
               <div className="order-item">
                 <span>
                   Envío · {order.delivery_zone_name || DELIVERY_METHOD_LABEL[order.delivery_method]}

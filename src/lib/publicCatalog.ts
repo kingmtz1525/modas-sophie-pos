@@ -46,6 +46,8 @@ export interface PublicCatalogData {
   delivery_zones: DeliveryZone[]
   /** Datos públicos para el anticipo (fase 4); vacío si César no captura. */
   payment_info: PaymentInfo
+  /** Envío gratis a domicilio desde este monto (fase 5); null = apagado. */
+  free_shipping_from: number | null
 }
 
 export interface ShopCartLine {
@@ -109,6 +111,8 @@ export function parsePublicCatalog(raw: unknown): PublicCatalogData | null {
     business: { name: biz.name, slug: biz.slug }, categories, products,
     delivery_zones: parseDeliveryZones(r.delivery_zones),
     payment_info: parsePaymentInfo(r.payment_info),
+    free_shipping_from: Number(r.free_shipping_from) > 0
+      ? round2(Number(r.free_shipping_from)) : null,
   }
 }
 
