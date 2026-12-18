@@ -405,11 +405,14 @@ begin
       'created_at', o.created_at,
       'items', coalesce((
         select jsonb_agg(jsonb_build_object(
-          'product_name', i.product_name, 'variant_label', i.variant_label,
-          'qty', sum(i.qty), 'unit_price', i.unit_price)
-          order by i.product_name, i.variant_label)
-        from public.online_order_items i where i.order_id = o.id
-        group by i.product_name, i.variant_label, i.unit_price
+          'product_name', g.product_name, 'variant_label', g.variant_label,
+          'qty', g.qty, 'unit_price', g.unit_price)
+          order by g.product_name, g.variant_label)
+        from (
+          select i.product_name, i.variant_label, sum(i.qty) as qty, i.unit_price
+          from public.online_order_items i where i.order_id = o.id
+          group by i.product_name, i.variant_label, i.unit_price
+        ) g
       ), '[]'::jsonb),
       'payments', coalesce((
         select jsonb_agg(jsonb_build_object(
