@@ -632,7 +632,7 @@ begin
     (business_id, branch_id, session_id, cashier_id, customer_id, ticket_no,
      kind, subtotal, discount, total, paid_amount, credit_amount, note)
   values (o.business_id, v_branch, null, (select auth.uid()), v_customer, v_ticket,
-          'normal', o.subtotal, 0, o.total, v_paid, v_balance,
+          'normal', o.total, 0, o.total, v_paid, v_balance,
           left('Pedido en línea ' || o.folio ||
             case when o.delivery_fee > 0
                  then ' · Envío $' || trim(to_char(o.delivery_fee, 'FM999999990.00'))
