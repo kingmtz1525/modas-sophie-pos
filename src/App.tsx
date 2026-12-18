@@ -31,6 +31,8 @@ const Sales = lazy(() => import('./pages/Sales'))
 const OnlineOrders = lazy(() => import('./pages/OnlineOrders'))
 // Tienda pública en línea: fuera del Gate, el visitante no inicia sesión.
 const PublicCatalog = lazy(() => import('./pages/PublicCatalog'))
+// Seguimiento público del pedido (/pedido/:folio): fuera del Gate.
+const OrderTracking = lazy(() => import('./pages/OrderTracking'))
 
 function Gate() {
   const { status, recovering } = useAuth()
@@ -74,6 +76,7 @@ export default function App() {
                 fuera del Gate, para compartir por WhatsApp/Facebook. */}
             <Route path="tienda" element={<Suspense fallback={<div className="splash"><span className="spinner" /></div>}><PublicCatalog /></Suspense>} />
             <Route path="tienda/:slug" element={<Suspense fallback={<div className="splash"><span className="spinner" /></div>}><PublicCatalog /></Suspense>} />
+            <Route path="pedido/:folio" element={<Suspense fallback={<div className="splash"><span className="spinner" /></div>}><OrderTracking /></Suspense>} />
             <Route element={<Gate />}>
               <Route index element={<Home />} />
               <Route path="venta" element={<Pos />} />

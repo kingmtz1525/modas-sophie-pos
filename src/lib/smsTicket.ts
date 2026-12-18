@@ -25,6 +25,8 @@ export function smsTicketText(businessName: string, ticketNo: number, total: num
 export function smsTicketTextFull(d: TicketPdfData): string {
   const lines = [
     d.businessName,
+    // Ticket en línea: sin dirección del local, con la línea de la tienda.
+    ...(d.branchAddress?.startsWith('Tienda en línea') ? [d.branchAddress] : []),
     `Ticket #${d.ticketNo} · ${d.dateTime}`,
     ...d.items.map((l) => `${l.quantity}x ${l.description} ${money(l.lineTotal)}`),
     `Subtotal: ${money(d.subtotal)}`,

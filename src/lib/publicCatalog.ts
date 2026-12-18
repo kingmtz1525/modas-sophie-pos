@@ -1,6 +1,7 @@
 import { norm } from './fetchAll'
 import { money, round2 } from './money'
 import { parseDeliveryZones, type DeliveryZone } from './delivery'
+import { parsePaymentInfo, type PaymentInfo } from './paymentInfo'
 
 /**
  * Lógica pura de la tienda pública en línea (fase 1): tipos de lo que
@@ -43,6 +44,8 @@ export interface PublicCatalogData {
   products: PublicProduct[]
   /** Zonas de entrega activas con su costo (fase 3); [] si aún no hay. */
   delivery_zones: DeliveryZone[]
+  /** Datos públicos para el anticipo (fase 4); vacío si César no captura. */
+  payment_info: PaymentInfo
 }
 
 export interface ShopCartLine {
@@ -105,6 +108,7 @@ export function parsePublicCatalog(raw: unknown): PublicCatalogData | null {
   return {
     business: { name: biz.name, slug: biz.slug }, categories, products,
     delivery_zones: parseDeliveryZones(r.delivery_zones),
+    payment_info: parsePaymentInfo(r.payment_info),
   }
 }
 

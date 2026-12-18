@@ -12,8 +12,11 @@ import {
 } from '../lib/publicCatalog'
 import {
   ONLINE_HOLD_HOURS, isValidCustomerName, isValidMxPhone, normalizeMxPhone,
-  suggestedDeposit, whatsappConfirmedOrderMessage,
+  orderTrackingUrl, suggestedDeposit, whatsappConfirmedOrderMessage,
 } from '../lib/onlineOrders'
+import {
+  groupDigits, hasPublicPaymentInfo, type PaymentInfo,
+} from '../lib/paymentInfo'
 import {
   deliveryError, deliveryFeeLabel, deliveryNeedsAddress, emptyDeliveryChoice,
   orderBreakdown, type DeliveryChoice,
@@ -281,7 +284,16 @@ function Shop({ slug }: { slug: string }) {
       )}
 
       <footer className="shop-foot">
-        <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
+        <div className="shop-trust">
+          <strong>Compra con confianza</strong>
+          <ul>
+            <li>Tu pedido se aparta {ONLINE_HOLD_HOURS} horas sin anticipo; con el 50% de anticipo queda asegurado.</li>
+            <li>Aceptamos transferencia para tu anticipo y efectivo contra entrega en punto acordado o a domicilio.</li>
+            <li>Cambios dentro de 7 días con tu ticket.</li>
+            <li>Atención por WhatsApp: 771 755 39 67.</li>
+          </ul>
+          <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
+        </div>
         <Link className="link" to="/tienda">Ver la otra tienda</Link>
       </footer>
 
@@ -314,15 +326,24 @@ function Shop({ slug }: { slug: string }) {
                     : ''}
                 </p>
               </div>
+              <PaymentInfoBox info={data.payment_info} />
               <p className="muted">
                 Mándanos el pedido por WhatsApp para confirmar la entrega y el
                 anticipo. Sin anticipo, el apartado se libera solo al vencer.
+              </p>
+              <p>
+                <Link className="link" to={`/pedido/${placed.folio}`}>
+                  Seguir mi pedido {placed.folio}
+                </Link>
+                <span className="muted"> con tu WhatsApp.</span>
               </p>
               <a className="btn btn-primary shop-send" target="_blank" rel="noreferrer"
                 href={whatsappUrl(whatsappConfirmedOrderMessage({
                   businessName: data.business.name, folio: placed.folio,
                   lines: placed.lines, total: placed.total, customerName,
                   delivery: placed.delivery, subtotal: placed.subtotal,
+                  hasPaymentInfo: hasPublicPaymentInfo(data.payment_info),
+                  trackingUrl: orderTrackingUrl(window.location.origin, placed.folio),
                 }))}>
                 Mandar mi pedido por WhatsApp
               </a>
@@ -437,6 +458,54 @@ function Shop({ slug }: { slug: string }) {
         </Modal>
       )}
     </main>
+  )
+}
+
+/** Datos para el anticipo en el pedido confirmado (fase 4). Si César no
+ *  ha capturado datos, se avisa que se pasan por WhatsApp. */
+function PaymentInfoBox({ info }: { info: PaymentInfo }) {
+  const [copied, setCopied] = useState('')
+  if (!hasPublicPaymentInfo(info)) {
+    return (
+      <div className="online-section stack">
+        <strong>Tu anticipo</strong>
+        <p className="muted">Te pasamos los datos para tu anticipo por WhatsApp.</p>
+      </div>
+    )
+  }
+  const copy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(label)
+    } catch { setCopied('') }
+  }
+  const row = (label: string, value: string, copyValue?: string) => (
+    <div className="order-item" key={label}>
+      <span>{label}<br /><strong className="pay-value">{value}</strong></span>
+      {copyValue && (
+        <button type="button" className="btn btn-ghost btn-sm"
+          onClick={() => void copy(label, copyValue)}>
+          {copied === label ? 'Copiado' : 'Copiar'}
+        </button>
+      )}
+    </div>
+  )
+  return (
+    <div className="online-section stack">
+      <strong>Datos para tu anticipo</strong>
+      {info.bank_name && row('Banco', info.bank_name)}
+      {info.account_holder && row('Titular', info.account_holder)}
+      {info.clabe && row('CLABE', groupDigits(info.clabe), info.clabe)}
+      {info.card_number && row('Tarjeta', groupDigits(info.card_number), info.card_number)}
+      {info.instructions && <p className="muted">{info.instructions}</p>}
+      {info.payment_link && (
+        <a className="btn btn-primary shop-send" target="_blank" rel="noreferrer"
+          href={info.payment_link}>
+          Pagar con link de pago
+        </a>
+      )}
+      <p className="fine">Al transferir, mándanos tu comprobante por WhatsApp con tu folio.</p>
+    </div>
   )
 }
 

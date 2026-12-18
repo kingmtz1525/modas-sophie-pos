@@ -6,7 +6,8 @@ import { dateTime, money, parseMoney } from '../lib/money'
 import {
   ONLINE_METHOD_LABEL, ONLINE_ORDER_STATUSES, ONLINE_STATUS_LABEL,
   adminWhatsappMessage, allowedOrderActions, customerWhatsappUrl,
-  holdRemainingLabel, orderBalance, parseOnlineOrders, suggestedDeposit,
+  holdRemainingLabel, orderBalance, orderTrackingUrl, parseOnlineOrders,
+  suggestedDeposit,
   type AdminWhatsAppKind, type OnlineOrder, type OnlineOrderStatus,
   type OnlinePaymentMethod,
 } from '../lib/onlineOrders'
@@ -15,6 +16,9 @@ import {
   deliveryFeeLabel, deliverySummary, parseDeliveryZones, trackingLabel,
   type DeliveryMethod, type DeliveryZone,
 } from '../lib/delivery'
+import {
+  emptyPaymentInfo, parsePaymentInfo, paymentInfoError, type PaymentInfo,
+} from '../lib/paymentInfo'
 import { Button, EmptyState, Modal, SwitchToggle, useUi } from '../ui/ui'
 
 /**
@@ -39,6 +43,8 @@ export default function OnlineOrders() {
   const [openId, setOpenId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [zonesOpen, setZonesOpen] = useState(false)
+  const [payOpen, setPayOpen] = useState(false)
+  const [paymentInfo, setPaymentInfo] = useState<PaymentInfo | null>(null)
 
   const load = useCallback(async () => {
     if (!business) return
@@ -47,6 +53,17 @@ export default function OnlineOrders() {
     setOrders(parseOnlineOrders(data))
   }, [business, err])
   useEffect(() => { void load() }, [load])
+
+  // Datos de pago del negocio: van en los mensajes de anticipo. Si la
+  // migración 0034 aún no se aplica, simplemente no se incluyen.
+  const loadPaymentInfo = useCallback(async () => {
+    if (!business) return
+    const { data, error } = await supabase.from('business_payment_info')
+      .select('bank_name,account_holder,clabe,card_number,payment_link,instructions')
+      .eq('business_id', business.id).maybeSingle()
+    setPaymentInfo(error ? null : parsePaymentInfo(data))
+  }, [business])
+  useEffect(() => { void loadPaymentInfo() }, [loadPaymentInfo])
 
   const counts = useMemo(() => {
     const c: Record<Filter, number> = {
@@ -105,6 +122,7 @@ export default function OnlineOrders() {
       {isOwner && (
         <div className="catalog-shop-actions">
           <Button variant="ghost" onClick={() => setZonesOpen(true)}>Zonas de entrega</Button>
+          <Button variant="ghost" onClick={() => setPayOpen(true)}>Datos de pago</Button>
         </div>
       )}
       <div className="cat-chips" role="group" aria-label="Filtrar pedidos por estado">
@@ -133,6 +151,7 @@ export default function OnlineOrders() {
         <div className="stack">
           {shown.map((o) => (
             <OrderCard key={o.id} order={o} businessName={business.name}
+              paymentInfo={paymentInfo}
               onOpen={() => setOpenId(o.id)} />
           ))}
         </div>
@@ -142,8 +161,15 @@ export default function OnlineOrders() {
         <DeliveryZones businessId={business.id} onClose={() => setZonesOpen(false)} />
       )}
 
+      {payOpen && (
+        <PaymentInfoForm businessId={business.id} initial={paymentInfo}
+          onClose={() => setPayOpen(false)}
+          onSaved={() => { setPayOpen(false); void loadPaymentInfo() }} />
+      )}
+
       {open && (
         <OrderDetail order={open} businessName={business.name} busy={busy}
+          paymentInfo={paymentInfo}
           onClose={() => setOpenId(null)}
           onChanged={() => void load()}
           onStatus={(s) => void setStatus(open, s)} />
@@ -156,9 +182,10 @@ function StatusBadge({ status }: { status: OnlineOrderStatus }) {
   return <span className={`order-badge order-${status}`}>{ONLINE_STATUS_LABEL[status]}</span>
 }
 
-function OrderCard({ order, businessName, onOpen }: {
+function OrderCard({ order, businessName, paymentInfo, onOpen }: {
   order: OnlineOrder
   businessName: string
+  paymentInfo: PaymentInfo | null
   onOpen: () => void
 }) {
   const hold = holdRemainingLabel(order.expires_at, order.paid)
@@ -196,7 +223,9 @@ function OrderCard({ order, businessName, onOpen }: {
       </button>
       {(order.status !== 'entregado' && order.status !== 'cancelado') && (
         <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
-          href={customerWhatsappUrl(order, adminWhatsappMessage(waKind, businessName, order))}>
+          href={customerWhatsappUrl(order, adminWhatsappMessage(waKind, businessName, order, {
+            paymentInfo, trackingUrl: orderTrackingUrl(window.location.origin, order.folio),
+          }))}>
           WhatsApp al cliente
         </a>
       )}
@@ -204,10 +233,11 @@ function OrderCard({ order, businessName, onOpen }: {
   )
 }
 
-function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }: {
+function OrderDetail({ order, businessName, busy, paymentInfo, onClose, onChanged, onStatus }: {
   order: OnlineOrder
   businessName: string
   busy: boolean
+  paymentInfo: PaymentInfo | null
   onClose: () => void
   onChanged: () => void
   onStatus: (status: 'enviado' | 'entregado' | 'cancelado') => void
@@ -363,7 +393,10 @@ function OrderDetail({ order, businessName, busy, onClose, onChanged, onStatus }
           <div className="order-wa-row">
             {waButtons.map((b) => (
               <a key={b.kind} className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
-                href={customerWhatsappUrl(order, adminWhatsappMessage(b.kind, businessName, order))}>
+                href={customerWhatsappUrl(order, adminWhatsappMessage(b.kind, businessName, order, {
+                  paymentInfo,
+                  trackingUrl: orderTrackingUrl(window.location.origin, order.folio),
+                }))}>
                 {b.label} por WhatsApp
               </a>
             ))}
@@ -444,6 +477,7 @@ function DeliveryZones({ businessId, onClose }: { businessId: string; onClose: (
     setZones(parseDeliveryZones(data))
   }, [businessId, err])
   useEffect(() => { void load() }, [load])
+
 
   const save = async (zone: DeliveryZone) => {
     setBusyId(zone.id)
@@ -536,6 +570,91 @@ function DeliveryZones({ businessId, onClose }: { businessId: string; onClose: (
             </Button>
           </>
         )}
+      </div>
+    </Modal>
+  )
+}
+
+/** Datos de pago para anticipos (solo dueño, fase 4). Lo que se capture
+ *  aquí se muestra PÚBLICO en la tienda: la advertencia va en el formulario. */
+function PaymentInfoForm({ businessId, initial, onClose, onSaved }: {
+  businessId: string
+  initial: PaymentInfo | null
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const { ok, err } = useUi()
+  const [info, setInfo] = useState<PaymentInfo>(initial ?? emptyPaymentInfo())
+  const [saving, setSaving] = useState(false)
+  const patch = (changes: Partial<PaymentInfo>) =>
+    setInfo((prev) => ({ ...prev, ...changes }))
+
+  const save = async () => {
+    const problem = paymentInfoError(info)
+    if (problem) { err(problem); return }
+    setSaving(true)
+    const { error } = await supabase.rpc('save_payment_info', {
+      p_business: businessId,
+      p_bank_name: info.bank_name.trim(),
+      p_account_holder: info.account_holder.trim(),
+      p_clabe: info.clabe.replace(/[^0-9]/g, ''),
+      p_card_number: info.card_number.replace(/[^0-9]/g, ''),
+      p_payment_link: info.payment_link.trim(),
+      p_instructions: info.instructions.trim(),
+    })
+    setSaving(false)
+    if (error) { err(errText(error)); return }
+    ok('Datos de pago guardados')
+    onSaved()
+  }
+
+  return (
+    <Modal title="Datos de pago" onClose={onClose}>
+      <div className="stack">
+        <p className="alert alert-err">
+          Ojo: estos datos se verán <strong>públicos en tu tienda en línea</strong> y
+          en el pedido confirmado, para que el cliente te mande su anticipo sin
+          preguntar. Captura solo lo que quieras publicar; si dejas todo vacío,
+          los datos se pasan por WhatsApp como hasta ahora.
+        </p>
+        <label className="field">
+          <span>Banco</span>
+          <input maxLength={80} placeholder="Ej. BBVA" value={info.bank_name}
+            onChange={(e) => patch({ bank_name: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Titular de la cuenta</span>
+          <input maxLength={120} value={info.account_holder}
+            onChange={(e) => patch({ account_holder: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>CLABE (18 dígitos)</span>
+          <input maxLength={24} inputMode="numeric" placeholder="0123 4567 8901 2345 67"
+            value={info.clabe}
+            onChange={(e) => patch({ clabe: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Número de tarjeta (16 dígitos, opcional)</span>
+          <input maxLength={24} inputMode="numeric" value={info.card_number}
+            onChange={(e) => patch({ card_number: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Link de pago (opcional)</span>
+          <input maxLength={500} inputMode="url" placeholder="https://…"
+            value={info.payment_link}
+            onChange={(e) => patch({ payment_link: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Instrucciones (opcional)</span>
+          <input maxLength={500} placeholder="Ej. En el concepto pon tu folio de pedido"
+            value={info.instructions}
+            onChange={(e) => patch({ instructions: e.target.value })} />
+        </label>
+        <Button busy={saving} onClick={() => void save()}>Guardar datos de pago</Button>
+        <p className="fine">
+          Con datos capturados, los mensajes de anticipo por WhatsApp los
+          incluyen solos.
+        </p>
       </div>
     </Modal>
   )

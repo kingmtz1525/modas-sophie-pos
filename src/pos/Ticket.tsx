@@ -9,7 +9,7 @@ import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from 
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
 import { Button, Field, Modal } from '../ui/ui'
 
-interface Sale { id: string; cashier_id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null; surcharge_amount: number; fee_amount: number }
+interface Sale { id: string; note: string | null; cashier_id: string; ticket_no: number; created_at: string; subtotal: number; discount: number; total: number; paid_amount: number; credit_amount: number; received_amount: number | null; change_amount: number | null; surcharge_amount: number; fee_amount: number }
 interface Item { id: string; description: string; quantity: number; unit_price: number; discount: number; line_total: number }
 interface Pay { id: string; payment_method_id: string; amount: number }
 
@@ -62,7 +62,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     (async () => {
       try {
         const [s, i, p, m] = await Promise.all([
-          supabase.from('sales').select('id,cashier_id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount,surcharge_amount,fee_amount').eq('id', saleId).single(),
+          supabase.from('sales').select('id,note,cashier_id,ticket_no,created_at,subtotal,discount,total,paid_amount,credit_amount,received_amount,change_amount,surcharge_amount,fee_amount').eq('id', saleId).single(),
           supabase.from('sale_items').select('id,description,quantity,unit_price,discount,line_total').eq('sale_id', saleId).order('id'),
           supabase.from('sale_payments').select('id,payment_method_id,amount').eq('sale_id', saleId),
           supabase.from('payment_methods').select('id,name'),
@@ -76,12 +76,20 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
     })()
   }, [saleId])
 
+  // Venta de pedido en línea (fase 4): el ticket no lleva la dirección del
+  // local (ya no se atiende ahí), lleva la tienda en línea y el WhatsApp.
+  const isOnlineSale = (sale?.note ?? '').startsWith('Pedido en línea')
+  const ONLINE_TICKET_LINE = 'Tienda en línea · WhatsApp 771 755 39 67'
+
   // Datos del ticket (mismo contenido para el PDF por SMS y para la
   // impresora Bluetooth): lo que se imprime es lo que quedó registrado.
   const ticketData = (): TicketPdfData | null => {
     if (!sale) return null
     return {
-      businessName: business?.name ?? '', businessPhone: business?.phone ?? null, branchName: branch?.name ?? '', branchAddress: branch?.address ?? null,
+      businessName: business?.name ?? '',
+      businessPhone: isOnlineSale ? null : business?.phone ?? null,
+      branchName: branch?.name ?? '',
+      branchAddress: isOnlineSale ? ONLINE_TICKET_LINE : branch?.address ?? null,
       ticketNo: sale.ticket_no, dateTime: dateTime(sale.created_at),
       cashier: cashierName ?? '', customerName,
       items: items.map((l) => ({ description: l.description, quantity: l.quantity, unitPrice: l.unit_price, discount: l.discount, lineTotal: l.line_total })),
@@ -161,8 +169,10 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
             <div className="t-head">
               {logo ? <img src={logo} alt={business?.name ?? ''} className="t-logo" /> : <div className="t-name">{business?.name}</div>}
               <div className="t-branch">{branch?.name}</div>
-              {branch?.address && <div className="t-sub t-center">{branch.address}</div>}
-              {business?.phone && <div className="t-sub t-center">Tel. {business.phone}</div>}
+              {isOnlineSale
+                ? <div className="t-sub t-center">{ONLINE_TICKET_LINE}</div>
+                : branch?.address && <div className="t-sub t-center">{branch.address}</div>}
+              {!isOnlineSale && business?.phone && <div className="t-sub t-center">Tel. {business.phone}</div>}
             </div>
             <div className="t-accent-line" />
             <div className="t-row t-meta"><span>Ticket #{sale.ticket_no}</span><span>{dateTime(sale.created_at)}</span></div>

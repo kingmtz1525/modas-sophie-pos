@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { emptyPaymentInfo } from './paymentInfo'
 import {
   adminWhatsappMessage, allowedOrderActions, customerWhatsappUrl,
   holdRemainingLabel, isValidCustomerName, isValidMxPhone, normalizeMxPhone,
-  orderBalance, parseOnlineOrders, statusAfterPayment, suggestedDeposit,
+  orderBalance, orderProgressIndex, orderTrackingUrl, parseOnlineOrders,
+  parseOrderTracking, statusAfterPayment, suggestedDeposit,
   whatsappConfirmedOrderMessage, type OnlineOrder,
 } from './onlineOrders'
 
@@ -117,5 +119,68 @@ describe('mensajes de WhatsApp', () => {
   })
   it('enlace al cliente con lada 52', () => {
     expect(customerWhatsappUrl(order(), 'Hola Ana')).toBe('https://wa.me/527711234567?text=Hola%20Ana')
+  })
+})
+
+describe('seguimiento público del pedido (fase 4)', () => {
+  it('enlace de seguimiento sin doble diagonal', () => {
+    expect(orderTrackingUrl('https://modas-sophie-pos.pages.dev', 'MS-ABC234'))
+      .toBe('https://modas-sophie-pos.pages.dev/pedido/MS-ABC234')
+    expect(orderTrackingUrl('https://x.com/', 'SP-ABC234'))
+      .toBe('https://x.com/pedido/SP-ABC234')
+  })
+  it('progreso: pasos en orden y cancelado aparte', () => {
+    expect(orderProgressIndex('nuevo')).toBe(0)
+    expect(orderProgressIndex('apartado')).toBe(1)
+    expect(orderProgressIndex('pagado')).toBe(2)
+    expect(orderProgressIndex('enviado')).toBe(3)
+    expect(orderProgressIndex('entregado')).toBe(4)
+    expect(orderProgressIndex('cancelado')).toBe(-1)
+  })
+  it('parsea la respuesta de get_order_status y rechaza null', () => {
+    expect(parseOrderTracking(null)).toBeNull()
+    const t = parseOrderTracking({
+      business_name: 'MODAS SOPHIE', business_slug: 'modas-sophie',
+      folio: 'MS-ABC234', status: 'enviado',
+      items: [{ product_name: 'Blusa', variant_label: 'M · ROSA', qty: 1, unit_price: 500 }],
+      subtotal: 500, delivery_fee: 30, total: 530, paid: 265, balance: 265,
+      delivery_method: 'paqueteria', delivery_zone_name: 'Paquetería',
+      carrier: 'Estafeta', tracking_number: 'GUIA123',
+      expires_at: null, created_at: '2026-12-18T12:00:00Z',
+    })
+    expect(t?.status).toBe('enviado')
+    expect(t?.balance).toBe(265)
+    expect(t?.tracking_number).toBe('GUIA123')
+    expect(t?.items[0].product_name).toBe('Blusa')
+  })
+  it('confirmación pide datos solo si la tienda no los mostró', () => {
+    const base = {
+      businessName: 'MODAS SOPHIE', folio: 'MS-ABC234', total: 500,
+      customerName: 'Ana',
+      lines: [{ variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 500, qty: 1, maxQty: 3, imageUrl: '' }],
+      trackingUrl: 'https://x.com/pedido/MS-ABC234',
+    }
+    expect(whatsappConfirmedOrderMessage(base)).toContain('Quiero los datos para mi anticipo')
+    const conDatos = whatsappConfirmedOrderMessage({ ...base, hasPaymentInfo: true })
+    expect(conDatos).not.toContain('Quiero los datos')
+    expect(conDatos).toContain('Seguimiento de mi pedido: https://x.com/pedido/MS-ABC234')
+  })
+  it('mensajes del admin incluyen datos de pago y seguimiento', () => {
+    const paymentInfo = {
+      ...emptyPaymentInfo(), bank_name: 'BBVA', clabe: '012345678901234567',
+    }
+    const opts = { paymentInfo, trackingUrl: 'https://x.com/pedido/MS-ABC234' }
+    const confirmar = adminWhatsappMessage('confirmar', 'MODAS SOPHIE', order(), opts)
+    expect(confirmar).toContain('CLABE: 0123 4567 8901 2345 67')
+    expect(confirmar).toContain('https://x.com/pedido/MS-ABC234')
+    expect(adminWhatsappMessage('anticipo', 'MODAS SOPHIE', order({ paid: 250 }), opts))
+      .toContain('Datos para tu anticipo')
+    expect(adminWhatsappMessage('envio', 'MODAS SOPHIE', order({ paid: 500 }), opts))
+      .toContain('Puedes seguir tu pedido aquí')
+    expect(adminWhatsappMessage('entrega', 'MODAS SOPHIE', order({ paid: 500 }), opts))
+      .toContain('Puedes seguir tu pedido aquí')
+    // Sin datos capturados, confirmar pregunta si manda los datos.
+    expect(adminWhatsappMessage('confirmar', 'MODAS SOPHIE', order()))
+      .toContain('¿Te mando los datos para la transferencia?')
   })
 })

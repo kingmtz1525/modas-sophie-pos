@@ -1345,3 +1345,19 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
   .pc-page { padding-bottom: 0; }
   .no-print { display: none !important; }
 }
+
+/* Pagos y confianza (fase 4): confianza en la tienda, datos de pago con
+   copiar y seguimiento público del pedido con línea de progreso. */
+.shop-trust { width: 100%; max-width: 640px; text-align: left; border: 1px solid var(--gold-line); border-radius: 16px; padding: .9rem 1rem; background: var(--card); display: flex; flex-direction: column; gap: .5rem; }
+.shop-trust ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .3rem; line-height: 1.45; overflow-wrap: break-word; }
+.shop-trust p { margin: 0; }
+.pay-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tracking-lookup { max-width: 520px; width: 100%; margin: 0 auto; }
+.order-progress { list-style: none; margin: 0; padding: 0; display: flex; }
+.order-progress li { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: .3rem; text-align: center; font-size: .78rem; color: var(--muted); position: relative; overflow-wrap: break-word; }
+.order-progress li::before { content: ''; position: absolute; top: 13px; left: -50%; width: 100%; height: 2px; background: var(--line); }
+.order-progress li:first-child::before { display: none; }
+.order-progress li.done { color: var(--accent); font-weight: 700; }
+.order-progress li.done::before { background: var(--accent); }
+.order-progress-dot { width: 28px; height: 28px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 800; position: relative; z-index: 1; flex-shrink: 0; }
+.order-progress li.done .order-progress-dot { border-color: var(--accent); background: var(--accent-soft, #FADCE8); color: var(--accent); }
