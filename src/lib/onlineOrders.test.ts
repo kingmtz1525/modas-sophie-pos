@@ -13,10 +13,10 @@ const order = (patch: Partial<OnlineOrder> = {}): OnlineOrder => ({
   status: 'nuevo', subtotal: 500, coupon_code: '', discount: 0, delivery_method: 'punto', delivery_zone_id: null,
   delivery_zone_name: 'Punto acordado', delivery_fee: 0, delivery_address: '',
   delivery_reference: '', carrier: '', tracking_number: '',
-  customer_orders_count: 1, customer_total_spent: 0,
+  customer_orders_count: 1, customer_total_spent: 0, has_preorder: false,
   total: 500, paid: 0, balance: 500, expires_at: null,
   sale_id: null, notes: '', created_at: '2026-12-18T12:00:00Z',
-  items: [{ product_name: 'Blusa', variant_label: 'M · ROSA', qty: 1, unit_price: 500 }],
+  items: [{ product_name: 'Blusa', variant_label: 'M · ROSA', qty: 1, unit_price: 500, is_preorder: false }],
   payments: [], ...patch,
 })
 
@@ -104,7 +104,7 @@ describe('mensajes de WhatsApp', () => {
   it('confirmación del cliente con folio real y anticipo sugerido', () => {
     const msg = whatsappConfirmedOrderMessage({
       businessName: 'MODAS SOPHIE', folio: 'MS-ABC234', total: 500, customerName: 'Ana',
-      lines: [{ variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 500, qty: 1, maxQty: 3, imageUrl: '' }],
+      lines: [{ variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 500, qty: 1, maxQty: 3, imageUrl: '', isPreorder: false }],
     })
     expect(msg).toContain('folio MS-ABC234')
     expect(msg).toContain('Blusa (M · ROSA) x1')
@@ -157,7 +157,7 @@ describe('seguimiento público del pedido (fase 4)', () => {
     const base = {
       businessName: 'MODAS SOPHIE', folio: 'MS-ABC234', total: 500,
       customerName: 'Ana',
-      lines: [{ variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 500, qty: 1, maxQty: 3, imageUrl: '' }],
+      lines: [{ variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 500, qty: 1, maxQty: 3, imageUrl: '', isPreorder: false }],
       trackingUrl: 'https://x.com/pedido/MS-ABC234',
     }
     expect(whatsappConfirmedOrderMessage(base)).toContain('Quiero los datos para mi anticipo')

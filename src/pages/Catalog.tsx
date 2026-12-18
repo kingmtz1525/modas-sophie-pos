@@ -13,11 +13,14 @@ import { errText } from '../lib/errors'
 import { money, parseMoney } from '../lib/money'
 import { Button, Field, Icon, Modal, PickerField, SwitchToggle, useUi } from '../ui/ui'
 import { shopUrl } from '../lib/publicCatalog'
+import {
+  preorderFormError, toDatetimeLocalValue, type SaleMode,
+} from '../lib/preorder'
 import { runOp } from '../lib/run'
 import { MoveModal, type Row as StockRow } from './Inventory'
 
 interface Cat { id: string; name: string; is_active: boolean }
-interface Prod { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[]; description: string; is_active: boolean; online_published: boolean; online_featured: boolean; online_price: number | null; image_url: string }
+interface Prod { id: string; name: string; brand: string; category_id: string | null; compatible_models: string[]; description: string; is_active: boolean; online_published: boolean; online_featured: boolean; online_price: number | null; image_url: string; sale_mode: SaleMode; preorder_goal: number | null; preorder_closes_at: string | null }
 interface Var { id: string; product_id: string; sku: string | null; size: string; color: string; sale_price: number; min_stock: number; is_active: boolean }
 interface VRow { sku: string; size: string; color: string; price: string; cost: string; min: string; qty: string }
 
@@ -141,7 +144,7 @@ export default function Catalog() {
     try {
       const [c, p, v, k, s] = await Promise.all([
         fetchAll<Cat>((a, b) => supabase.from('categories').select('id,name,is_active').eq('business_id', business.id).order('name').order('id').range(a, b)),
-        fetchAll<Prod>((a, b) => supabase.from('products').select('id,name,brand,category_id,compatible_models,description,is_active,online_published,online_featured,online_price,image_url').eq('business_id', business.id).order('name').order('id').range(a, b)),
+        fetchAll<Prod>((a, b) => supabase.from('products').select('id,name,brand,category_id,compatible_models,description,is_active,online_published,online_featured,online_price,image_url,sale_mode,preorder_goal,preorder_closes_at').eq('business_id', business.id).order('name').order('id').range(a, b)),
         fetchAll<Var>((a, b) => supabase.from('product_variants').select('id,product_id,sku,size,color,sale_price,min_stock,is_active').eq('business_id', business.id).order('sku').order('id').range(a, b)),
         fetchAll<{ variant_id: string; cost_price: number }>((a, b) => supabase.from('variant_costs').select('variant_id,cost_price').eq('business_id', business.id).order('variant_id').range(a, b)),
         branch ? fetchAll<{ variant_id: string; quantity: number }>((a, b) => supabase.from('stock_levels').select('variant_id,quantity').eq('branch_id', branch.id).order('variant_id').range(a, b)) : Promise.resolve([]),
@@ -292,6 +295,7 @@ export default function Catalog() {
                   <div className="prod-title">
                     <strong>{p.name}{!p.is_active && ' · Inactivo'}</strong>
                     {p.online_published && <span className="online-badge">En línea</span>}
+                    {p.sale_mode === 'preventa' && <span className="online-badge preorder-badge">Preventa</span>}
                     {catName && <span className="prod-cat">{catName}</span>}
                   </div>
                   {prices.length > 0 && (
@@ -606,6 +610,13 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   const [onlinePublished, setOnlinePublished] = useState(product?.online_published ?? false)
   const [onlineFeatured, setOnlineFeatured] = useState(product?.online_featured ?? false)
   const [onlinePrice, setOnlinePrice] = useState(product?.online_price === null || product?.online_price === undefined ? '' : String(product.online_price))
+  // Preventa con meta: modo de venta, meta de piezas y fecha de cierre.
+  const [saleMode, setSaleMode] = useState<SaleMode>(product?.sale_mode ?? 'normal')
+  const [preorderGoal, setPreorderGoal] = useState(
+    product?.preorder_goal === null || product?.preorder_goal === undefined
+      ? '' : String(product.preorder_goal))
+  const [preorderCloses, setPreorderCloses] = useState(
+    toDatetimeLocalValue(product?.preorder_closes_at))
   const [imageUrl, setImageUrl] = useState(product?.image_url ?? '')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = useState('')
@@ -654,9 +665,13 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
       // ?v= para que la tienda no siga mostrando la foto anterior en caché.
       url = `${supabase.storage.from('product-photos').getPublicUrl(path).data.publicUrl}?v=${Date.now()}`
     }
+    const goalNum = preorderGoal.trim() === '' ? null : Math.floor(Number(preorderGoal))
     return {
       online_published: onlinePublished, online_featured: onlineFeatured,
       online_price: priceOnline, image_url: url,
+      sale_mode: saleMode,
+      preorder_goal: goalNum !== null && Number.isFinite(goalNum) && goalNum > 0 ? goalNum : null,
+      preorder_closes_at: preorderCloses ? new Date(preorderCloses).toISOString() : null,
     }
   }
 
@@ -682,6 +697,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
 
   const create = async () => {
     if (!name.trim()) return err('Escribe el nombre del producto')
+    const preorderError = preorderFormError({
+      published: onlinePublished, mode: saleMode,
+      goal: preorderGoal, closesAt: preorderCloses,
+    })
+    if (preorderError) return err(preorderError)
     if (categoryId === NEW_CAT && !newCat.trim()) return err('Escribe el nombre de la categoría nueva o elige otra')
     // Sin variantes: se guarda un solo producto con estos datos. Con variantes: cada una toma lo que falte del producto.
     const list: VRow[] = hasVariants
@@ -707,6 +727,11 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
   const saveProduct = async () => {
     if (!currentId) return
     if (!name.trim()) return err('Escribe el nombre del producto')
+    const preorderError = preorderFormError({
+      published: onlinePublished, mode: saleMode,
+      goal: preorderGoal, closesAt: preorderCloses,
+    })
+    if (preorderError) return err(preorderError)
     setBusy(true)
     try {
       let cat: string | null = categoryId || null
@@ -813,6 +838,38 @@ function ProductModal({ id, cats, prods, vars, costs, stock, businessId, scanEna
             <h3>Venta en línea</h3>
             <SwitchToggle checked={onlinePublished} onChange={setOnlinePublished} label="Publicar en línea" />
             <SwitchToggle checked={onlineFeatured} onChange={setOnlineFeatured} label="Destacado" />
+            <div className="stack">
+              <span className="field-label">Tipo de venta en línea</span>
+              <div className="cat-chips" role="group" aria-label="Tipo de venta en línea">
+                <button type="button" aria-pressed={saleMode === 'normal'}
+                  className={saleMode === 'normal' ? 'cat-chip on' : 'cat-chip'}
+                  onClick={() => setSaleMode('normal')}>Normal (con existencia)</button>
+                <button type="button" aria-pressed={saleMode === 'preventa'}
+                  className={saleMode === 'preventa' ? 'cat-chip on' : 'cat-chip'}
+                  onClick={() => setSaleMode('preventa')}>Preventa (sobre pedido)</button>
+              </div>
+              {saleMode === 'preventa' ? (
+                <>
+                  <p className="muted">
+                    Se publica aunque no tengas existencia. La gente aparta con
+                    anticipo y, al juntarse la meta, compras el lote y entregas
+                    al llegar. Si cierra sin meta, devuelves los anticipos.
+                  </p>
+                  <div className="row row-2">
+                    <Field label="Meta de piezas" hint="Cuántas piezas necesitas juntar para hacer el pedido.">
+                      <input inputMode="numeric" placeholder="Ej. 10" value={preorderGoal}
+                        onChange={(e) => setPreorderGoal(e.target.value)} />
+                    </Field>
+                    <Field label="Fecha de cierre" hint="Hasta cuándo aceptas apartados.">
+                      <input type="datetime-local" value={preorderCloses}
+                        onChange={(e) => setPreorderCloses(e.target.value)} />
+                    </Field>
+                  </div>
+                </>
+              ) : (
+                <p className="muted">Se vende de tu existencia: al apartarse se descuenta del stock.</p>
+              )}
+            </div>
             <Field label="Precio en línea (opcional)" hint="Vacío = el precio normal de cada variante. Si pones uno, ese precio manda en la tienda.">
               <input inputMode="decimal" placeholder="$0.00" value={onlinePrice} onChange={(e) => setOnlinePrice(e.target.value)} />
             </Field>

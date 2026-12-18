@@ -25,6 +25,11 @@ import {
   type Coupon, type CouponKind, type OnlineCustomer,
 } from '../lib/growth'
 import { shopUrl } from '../lib/publicCatalog'
+import {
+  PREORDER_STATE_LABEL, parsePreorderSummary, preorderClosesLabel,
+  preorderProgress, preorderProgressLabel, preorderRefundMessage,
+  type PreorderSummary,
+} from '../lib/preorder'
 import { Button, EmptyState, Modal, SwitchToggle, useUi } from '../ui/ui'
 
 /**
@@ -52,6 +57,7 @@ export default function OnlineOrders() {
   const [payOpen, setPayOpen] = useState(false)
   const [couponsOpen, setCouponsOpen] = useState(false)
   const [customersOpen, setCustomersOpen] = useState(false)
+  const [preorders, setPreorders] = useState<PreorderSummary[]>([])
   const [paymentInfo, setPaymentInfo] = useState<PaymentInfo | null>(null)
   const [freeShippingFrom, setFreeShippingFrom] = useState<number | null>(null)
 
@@ -60,6 +66,11 @@ export default function OnlineOrders() {
     const { data, error } = await supabase.rpc('list_online_orders', { p_business: business.id })
     if (error) { err(errText(error)); setOrders([]); return }
     setOrders(parseOnlineOrders(data))
+    // Resumen de preventas: si la migración 0036 aún no se aplica, la
+    // sección simplemente no aparece.
+    const { data: summary, error: summaryError } = await supabase
+      .rpc('list_preorder_summary', { p_business: business.id })
+    setPreorders(summaryError ? [] : parsePreorderSummary(summary))
   }, [business, err])
   useEffect(() => { void load() }, [load])
 
@@ -102,7 +113,9 @@ export default function OnlineOrders() {
         ? ` Tiene ${money(order.paid)} de abonos: la devolución al cliente se hace a mano.`
         : ''
       if (!await confirm(
-        `¿Cancelar el pedido ${order.folio}? Las piezas vuelven a existencias.${refund}`,
+        `¿Cancelar el pedido ${order.folio}? ${order.has_preorder
+          ? 'El apartado deja de contar para la meta de la preventa.'
+          : 'Las piezas vuelven a existencias.'}${refund}`,
         { confirmText: 'Cancelar pedido', danger: true })) return
     }
     if (status === 'entregado' && orderBalance(order) > 0) {
@@ -138,6 +151,55 @@ export default function OnlineOrders() {
           <Button variant="ghost" onClick={() => setCouponsOpen(true)}>Cupones</Button>
           <Button variant="ghost" onClick={() => setCustomersOpen(true)}>Clientes en línea</Button>
         </div>
+      )}
+      {preorders.length > 0 && (
+        <section className="stack preorder-summary" aria-label="Preventas">
+          <strong>Preventas</strong>
+          {preorders.map((pre) => (
+            <article key={pre.product_id} className="card preorder-card">
+              <div className="order-card-top">
+                <strong>{pre.product_name}</strong>
+                <span className={`order-badge preorder-state-${pre.state}`}>
+                  {PREORDER_STATE_LABEL[pre.state]}
+                </span>
+                {!pre.published && <span className="muted">No publicada</span>}
+              </div>
+              <div className="shop-preorder-bar" role="progressbar"
+                aria-valuemin={0} aria-valuemax={100}
+                aria-valuenow={preorderProgress({ ...pre, sale_mode: 'preventa' })}
+                aria-label={preorderProgressLabel({ ...pre, sale_mode: 'preventa' })}>
+                <span style={{ width: `${preorderProgress({ ...pre, sale_mode: 'preventa' })}%` }} />
+              </div>
+              <p className="muted preorder-card-meta">
+                {preorderProgressLabel({ ...pre, sale_mode: 'preventa' })}
+                {pre.closes_at && <> · {preorderClosesLabel({ ...pre, sale_mode: 'preventa' })}</>}
+              </p>
+              {pre.state === 'meta-alcanzada' && (
+                <p className="order-history">
+                  ¡Meta alcanzada! Ya puedes programar la compra del lote.
+                </p>
+              )}
+              {pre.refunds.length > 0 && (
+                <div className="stack preorder-refunds">
+                  <strong>Anticipos por devolver</strong>
+                  {pre.refunds.map((r) => (
+                    <div key={r.order_id} className="order-item">
+                      <span>
+                        {r.customer_name} · {r.folio}
+                        <small className="muted"> · anticipo {money(r.paid)}</small>
+                      </span>
+                      <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
+                        href={customerWhatsappUrl(r, preorderRefundMessage(
+                          business.name, pre.product_name, r))}>
+                        WhatsApp
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </section>
       )}
       <div className="cat-chips" role="group" aria-label="Filtrar pedidos por estado">
         {(['activos', ...ONLINE_ORDER_STATUSES] as Filter[]).map((f) => (
@@ -222,6 +284,7 @@ function OrderCard({ order, businessName, paymentInfo, onOpen }: {
         <span className="order-card-top">
           <strong>{order.folio}</strong>
           <StatusBadge status={order.status} />
+          {order.has_preorder && <span className="online-badge preorder-badge">Preventa</span>}
           <span className="muted">{dateTime(order.created_at)}</span>
         </span>
         <span className="order-card-customer">
@@ -347,11 +410,17 @@ function OrderDetail({ order, businessName, busy, paymentInfo, onClose, onChange
               <span>
                 {i.product_name}
                 {i.variant_label && <small className="muted"> · {i.variant_label}</small>}
+                {i.is_preorder && <small className="shop-preorder-line"> · Preventa</small>}
                 <small className="muted"> · {money(i.unit_price)} c/u</small>
               </span>
               <strong>x{i.qty} · {money(i.unit_price * i.qty)}</strong>
             </div>
           ))}
+          {order.has_preorder && (
+            <p className="shop-preorder-note">
+              Trae preventa: se entrega al llegar el pedido, cuando se alcance la meta.
+            </p>
+          )}
           <div className="order-item"><span>Productos</span><strong>{money(order.subtotal)}</strong></div>
           {order.discount > 0 && (
             <div className="order-item">

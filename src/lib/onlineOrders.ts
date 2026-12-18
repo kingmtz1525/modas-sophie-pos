@@ -47,6 +47,8 @@ export interface OnlineOrderItem {
   variant_label: string
   qty: number
   unit_price: number
+  /** true si el renglón es de preventa (se entrega al llegar el pedido). */
+  is_preorder: boolean
 }
 
 export interface OnlineOrderPayment {
@@ -76,6 +78,8 @@ export interface OnlineOrder {
   tracking_number: string
   customer_orders_count: number
   customer_total_spent: number
+  /** true si el pedido trae al menos un producto de preventa. */
+  has_preorder: boolean
   total: number
   paid: number
   balance: number
@@ -109,6 +113,7 @@ export function parseOnlineOrders(raw: unknown): OnlineOrder[] {
         variant_label: typeof i.variant_label === 'string' ? i.variant_label : '',
         qty: Math.max(1, Math.floor(Number(i.qty) || 1)),
         unit_price: round2(Number(i.unit_price) || 0),
+        is_preorder: i.is_preorder === true,
       })
     }
     const payments: OnlineOrderPayment[] = []
@@ -146,6 +151,7 @@ export function parseOnlineOrders(raw: unknown): OnlineOrder[] {
       tracking_number: typeof o.tracking_number === 'string' ? o.tracking_number : '',
       customer_orders_count: Math.max(0, Math.floor(Number(o.customer_orders_count) || 0)),
       customer_total_spent: Math.max(0, round2(Number(o.customer_total_spent) || 0)),
+      has_preorder: o.has_preorder === true || items.some((i) => i.is_preorder),
       total,
       paid,
       balance: round2(total - paid),
@@ -234,6 +240,7 @@ export interface OrderTracking {
   folio: string
   status: OnlineOrderStatus
   items: OnlineOrderItem[]
+  has_preorder: boolean
   subtotal: number
   coupon_code: string
   discount: number
@@ -264,6 +271,7 @@ export function parseOrderTracking(raw: unknown): OrderTracking | null {
       variant_label: typeof i.variant_label === 'string' ? i.variant_label : '',
       qty: Math.max(1, Math.floor(Number(i.qty) || 1)),
       unit_price: round2(Number(i.unit_price) || 0),
+      is_preorder: i.is_preorder === true,
     })
   }
   const total = round2(Number(o.total) || 0)
@@ -275,6 +283,7 @@ export function parseOrderTracking(raw: unknown): OrderTracking | null {
     status: ONLINE_ORDER_STATUSES.includes(o.status as OnlineOrderStatus)
       ? (o.status as OnlineOrderStatus) : 'nuevo',
     items,
+    has_preorder: o.has_preorder === true || items.some((i) => i.is_preorder),
     subtotal: round2(Number(o.subtotal) || 0),
     coupon_code: typeof o.coupon_code === 'string' ? o.coupon_code : '',
     discount: Math.max(0, round2(Number(o.discount) || 0)),
@@ -328,8 +337,11 @@ export function whatsappConfirmedOrderMessage(opts: {
 }): string {
   const rows = opts.lines.map((l) => {
     const label = publicVariantLabel(l.size, l.color)
-    return `• ${l.productName}${label ? ` (${label})` : ''} x${l.qty} — ${money(l.price * l.qty)}`
+    return `• ${l.productName}${label ? ` (${label})` : ''}${l.isPreorder ? ' (preventa)' : ''} x${l.qty} — ${money(l.price * l.qty)}`
   })
+  const preorderNote = opts.lines.some((l) => l.isPreorder)
+    ? 'Sé que es preventa y se entrega al llegar el pedido.'
+    : ''
   const deliveryRows = opts.delivery ? [
     '',
     `Entrega: ${deliverySummary({ method: opts.delivery.method, zoneName: opts.delivery.zoneName, fee: opts.delivery.fee })}`,
@@ -353,6 +365,7 @@ export function whatsappConfirmedOrderMessage(opts: {
     `Mi nombre es ${opts.customerName.trim()}. ¿Me confirmas el pedido?` +
       (opts.hasPaymentInfo ? ' Ya vi los datos para el anticipo.' : ' Quiero los datos para mi anticipo.') +
       ' Gracias.',
+    ...(preorderNote ? ['', preorderNote] : []),
     ...(opts.trackingUrl ? ['', `Seguimiento de mi pedido: ${opts.trackingUrl}`] : []),
   ].join('\n')
 }
@@ -378,6 +391,9 @@ export function adminWhatsappMessage(
   const trackBlock = opts?.trackingUrl
     ? `\n\nPuedes seguir tu pedido aquí: ${opts.trackingUrl}`
     : ''
+  const preorderBlock = order.has_preorder
+    ? ' Es preventa: se entrega al llegar el pedido, te aviso en cuanto llegue.'
+    : ''
   switch (kind) {
     case 'confirmar':
       return `${hi} Recibí tu pedido en línea ${order.folio} por ${money(order.total)}. ` +
@@ -386,6 +402,7 @@ export function adminWhatsappMessage(
         (hasPublicPaymentInfo(opts?.paymentInfo)
           ? payBlock
           : ' ¿Te mando los datos para la transferencia?') +
+        preorderBlock +
         trackBlock
     case 'anticipo':
       return `${hi} De tu pedido ${order.folio} llevas abonado ${money(order.paid)} ` +

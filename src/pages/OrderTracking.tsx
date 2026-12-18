@@ -10,6 +10,7 @@ import {
   type OrderTracking as Tracking,
 } from '../lib/onlineOrders'
 import { DELIVERY_METHOD_LABEL, deliveryFeeLabel, trackingLabel } from '../lib/delivery'
+import { PREORDER_NOTE } from '../lib/preorder'
 import { Button, EmptyState, Icon } from '../ui/ui'
 
 /**
@@ -124,6 +125,9 @@ export default function OrderTracking() {
               </ol>
             )}
             {hold && <p className="order-hold">{hold}.</p>}
+            {order.has_preorder && order.status !== 'cancelado' && (
+              <p className="shop-preorder-note">{PREORDER_NOTE}</p>
+            )}
             {tracking && <p><strong>{tracking}</strong></p>}
           </div>
 
@@ -135,6 +139,7 @@ export default function OrderTracking() {
                   <span>
                     {i.product_name}
                     {i.variant_label && <small className="muted"> · {i.variant_label}</small>}
+                    {i.is_preorder && <small className="shop-preorder-line"> · Preventa</small>}
                   </span>
                   <strong>x{i.qty} · {money(i.unit_price * i.qty)}</strong>
                 </div>

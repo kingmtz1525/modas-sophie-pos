@@ -18,11 +18,12 @@ import {
   whatsappOrderMessage, whatsappUrl, writeShopCart,
   type PublicProduct, type ShopCartLine,
 } from './publicCatalog'
+import { NORMAL_PREORDER } from './preorder'
 
 const product = (over: Partial<PublicProduct> = {}): PublicProduct => ({
   id: 'p1', name: 'Blusa de satín', brand: 'Sophie', description: '',
   compatible_models: [], category: 'Blusas', image_url: '', online_featured: false,
-  price: 299,
+  price: 299, preorder: NORMAL_PREORDER,
   variants: [
     { id: 'v1', size: 'M', color: 'ROSA', price: 299, availability: 'low', max_qty: 2 },
     { id: 'v2', size: 'L', color: 'ROSA', price: 319, availability: 'ok', max_qty: 9 },
@@ -32,7 +33,7 @@ const product = (over: Partial<PublicProduct> = {}): PublicProduct => ({
 
 const line = (over: Partial<ShopCartLine> = {}): ShopCartLine => ({
   variantId: 'v1', productId: 'p1', productName: 'Blusa de satín', size: 'M',
-  color: 'ROSA', price: 299, qty: 1, maxQty: 2, imageUrl: '', ...over,
+  color: 'ROSA', price: 299, qty: 1, maxQty: 2, imageUrl: '', isPreorder: false, ...over,
 })
 
 describe('parsePublicCatalog', () => {
@@ -62,6 +63,30 @@ describe('parsePublicCatalog', () => {
     expect(data?.products[0].price).toBe(299)
     expect(data?.products[0].variants).toHaveLength(1)
     expect(data?.products[0].variants[0].availability).toBe('low')
+  })
+})
+
+describe('preventa en el catálogo público', () => {
+  it('conserva la preventa sin existencia con su meta y progreso', () => {
+    const data = parsePublicCatalog({
+      business: { name: 'MODAS SOPHIE', slug: 'modas-sophie' },
+      categories: [],
+      products: [{
+        id: 'p9', name: 'Vestido preventa', price: 450,
+        sale_mode: 'preventa', preorder_goal: 10, preorder_reserved: 7,
+        preorder_closes_at: '2026-12-20T18:00:00-06:00',
+        preorder_goal_reached: false, preorder_closed: false,
+        variants: [
+          { id: 'v9', size: 'M', color: 'NEGRO', price: 450, availability: 'preventa', max_qty: 99 },
+        ],
+      }],
+    })
+    expect(data?.products).toHaveLength(1)
+    expect(data?.products[0].preorder).toMatchObject({
+      sale_mode: 'preventa', goal: 10, reserved: 7,
+    })
+    expect(data?.products[0].variants[0].availability).toBe('preventa')
+    expect(availabilityLabel(data!.products[0].variants[0])).toBe('Preventa')
   })
 })
 
@@ -99,7 +124,7 @@ describe('disponibilidad y etiquetas', () => {
 
 describe('carrito del visitante', () => {
   it('agrega con tope de existencias y fusiona repetidas', () => {
-    const base = { variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 299, maxQty: 2, imageUrl: '' }
+    const base = { variantId: 'v1', productId: 'p1', productName: 'Blusa', size: 'M', color: 'ROSA', price: 299, maxQty: 2, imageUrl: '', isPreorder: false }
     let lines = addShopLine([], base)
     lines = addShopLine(lines, base)
     lines = addShopLine(lines, base)

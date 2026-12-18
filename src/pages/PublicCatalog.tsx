@@ -26,6 +26,10 @@ import {
   parseCouponValidation, productShareUrl, shareProductMessage,
   type CouponValidation,
 } from '../lib/growth'
+import {
+  PREORDER_NOTE, canPreorder, preorderClosesLabel, preorderMissingLabel,
+  preorderProgress, preorderProgressLabel, preorderState,
+} from '../lib/preorder'
 import { errText } from '../lib/errors'
 import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
 
@@ -195,6 +199,7 @@ function Shop({ slug }: { slug: string }) {
       variantId: variant.id, productId: product.id, productName: product.name,
       size: variant.size, color: variant.color, price: variant.price,
       maxQty: variant.max_qty, imageUrl: product.image_url,
+      isPreorder: product.preorder.sale_mode === 'preventa',
     }))
   }
   const openCart = () => { setOrderError(''); setCartOpen(true) }
@@ -359,6 +364,7 @@ function Shop({ slug }: { slug: string }) {
             <li>Tu pedido se aparta {ONLINE_HOLD_HOURS} horas sin anticipo; con el 50% de anticipo queda asegurado.</li>
             <li>Aceptamos transferencia para tu anticipo y efectivo contra entrega en punto acordado o a domicilio.</li>
             <li>Cambios dentro de 7 días con tu ticket.</li>
+            <li>Los productos marcados <strong>Preventa</strong> se apartan con el 50% y se entregan al llegar el pedido, si se alcanza la meta.</li>
             {data?.free_shipping_from != null && (
               <li>Envío gratis a domicilio en compras desde {money(data.free_shipping_from)} de productos.</li>
             )}
@@ -404,6 +410,9 @@ function Shop({ slug }: { slug: string }) {
                     : ''}
                 </p>
               </div>
+              {placed.lines.some((l) => l.isPreorder) && (
+                <p className="shop-preorder-note">{PREORDER_NOTE}</p>
+              )}
               <PaymentInfoBox info={data.payment_info} />
               <p className="muted">
                 Mándanos el pedido por WhatsApp para confirmar la entrega y el
@@ -447,6 +456,11 @@ function Shop({ slug }: { slug: string }) {
                     <div className="shop-line-main">
                       <strong>{l.productName}</strong>
                       {label && <small className="muted">{label}</small>}
+                      {l.isPreorder && (
+                        <small className="shop-preorder-line">
+                          Preventa · se entrega al llegar el pedido
+                        </small>
+                      )}
                       <small className="muted">{money(l.price)} c/u</small>
                     </div>
                     <div className="shop-line-side">
@@ -521,6 +535,9 @@ function Shop({ slug }: { slug: string }) {
                 )}
                 {couponError && <p className="form-error" role="alert">{couponError}</p>}
               </div>
+              {cart.some((l) => l.isPreorder) && (
+                <p className="shop-preorder-note">{PREORDER_NOTE}</p>
+              )}
               {shipLabel && <p className="shop-free-shipping">{shipLabel}</p>}
               <div className="stack order-items">
                 <div className="order-item"><span>Productos</span><strong>{money(breakdown.subtotal)}</strong></div>
@@ -634,6 +651,10 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
     } catch { setCopied(false) }
   }
   const variant = product.variants.find((v) => v.id === pickedId) ?? product.variants[0]
+  const pre = product.preorder
+  const isPreorder = pre.sale_mode === 'preventa'
+  const preState = preorderState(pre)
+  const preClosed = isPreorder && !canPreorder(pre)
   const hasVariants = product.variants.some((v) => publicVariantLabel(v.size, v.color) !== '')
   const pricesDiffer = new Set(product.variants.map((v) => v.price)).size > 1
   return (
@@ -648,6 +669,11 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
             </span>
           )}
         {product.online_featured && <span className="shop-featured">Destacado</span>}
+        {isPreorder && (
+          <span className="shop-preorder-badge">
+            {preClosed ? 'Preventa cerrada' : 'Preventa'}
+          </span>
+        )}
       </div>
       <div className="shop-card-body">
         {product.brand && <span className="shop-brand">{product.brand}</span>}
@@ -659,9 +685,29 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
         <div className="shop-price-row">
           <span className="shop-price">{pricesDiffer ? 'desde ' : ''}{money(variant.price)}</span>
           <span className={variant.availability === 'low' ? 'stock-badge warn' : 'stock-badge ok'}>
-            {availabilityLabel(variant)}
+            {preClosed ? 'Cerrada' : availabilityLabel(variant)}
           </span>
         </div>
+        {isPreorder && (
+          <div className="shop-preorder">
+            <div className="shop-preorder-bar" role="progressbar"
+              aria-valuemin={0} aria-valuemax={100}
+              aria-valuenow={preorderProgress(pre)}
+              aria-label={preorderProgressLabel(pre)}>
+              <span style={{ width: `${preorderProgress(pre)}%` }} />
+            </div>
+            <p className="shop-preorder-progress">
+              <strong>{preorderProgressLabel(pre)}</strong>
+              {preorderMissingLabel(pre) && <> · {preorderMissingLabel(pre)}</>}
+            </p>
+            <p className="muted shop-preorder-meta">
+              {preorderClosesLabel(pre)}
+              {preState === 'meta-alcanzada' && ' · ¡Ya se alcanzó la meta!'}
+              {preState === 'cerrada-sin-meta' && ' · No se alcanzó la meta'}
+            </p>
+            <p className="muted shop-preorder-meta">{PREORDER_NOTE}</p>
+          </div>
+        )}
         {hasVariants && (
           <div className="chip-row shop-variants" role="group" aria-label={`Talla y color de ${product.name}`}>
             {product.variants.map((v) => (
@@ -673,7 +719,11 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
             ))}
           </div>
         )}
-        <Button onClick={onAdd}>Agregar{inCart > 0 ? ` · ${inCart} en tu pedido` : ''}</Button>
+        <Button onClick={onAdd} disabled={preClosed}>
+          {preClosed
+            ? 'Preventa cerrada'
+            : `${isPreorder ? 'Apartar' : 'Agregar'}${inCart > 0 ? ` · ${inCart} en tu pedido` : ''}`}
+        </Button>
         <div className="shop-share-row">
           <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
             href={`https://wa.me/?text=${encodeURIComponent(

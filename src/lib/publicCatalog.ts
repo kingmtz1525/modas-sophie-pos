@@ -2,6 +2,7 @@ import { norm } from './fetchAll'
 import { money, round2 } from './money'
 import { parseDeliveryZones, type DeliveryZone } from './delivery'
 import { parsePaymentInfo, type PaymentInfo } from './paymentInfo'
+import { parsePreorderInfo, type PreorderInfo } from './preorder'
 
 /**
  * Lógica pura de la tienda pública en línea (fase 1): tipos de lo que
@@ -18,8 +19,8 @@ export interface PublicVariant {
   size: string
   color: string
   price: number
-  /** 'low' = quedan 3 o menos; 'ok' = hay más. Nunca se muestra el número. */
-  availability: 'low' | 'ok'
+  /** 'low' = quedan 3 o menos; 'ok' = hay más; 'preventa' = sobre pedido. */
+  availability: 'low' | 'ok' | 'preventa'
   /** Tope del carrito: la existencia total entre sucursales. */
   max_qty: number
 }
@@ -35,6 +36,8 @@ export interface PublicProduct {
   online_featured: boolean
   /** Precio "desde": el menor de sus variantes (o el precio en línea). */
   price: number
+  /** Preventa con meta (sale_mode 'preventa') o venta normal. */
+  preorder: PreorderInfo
   variants: PublicVariant[]
 }
 
@@ -60,6 +63,8 @@ export interface ShopCartLine {
   qty: number
   maxQty: number
   imageUrl: string
+  /** true si es de preventa: se entrega al llegar el pedido. */
+  isPreorder: boolean
 }
 
 /** Valida y normaliza lo que devuelve la RPC; null si el negocio no existe. */
@@ -87,7 +92,8 @@ export function parsePublicCatalog(raw: unknown): PublicCatalogData | null {
         size: typeof v.size === 'string' ? v.size : '',
         color: typeof v.color === 'string' ? v.color : '',
         price: round2(Number(v.price) || 0),
-        availability: v.availability === 'low' ? 'low' : 'ok',
+        availability: v.availability === 'low' ? 'low'
+          : v.availability === 'preventa' ? 'preventa' : 'ok',
         max_qty: maxQty,
       })
     }
@@ -104,6 +110,7 @@ export function parsePublicCatalog(raw: unknown): PublicCatalogData | null {
       image_url: typeof p.image_url === 'string' ? p.image_url : '',
       online_featured: p.online_featured === true,
       price: round2(Number(p.price) || Math.min(...variants.map((v) => v.price))),
+      preorder: parsePreorderInfo(p),
       variants,
     })
   }
@@ -138,7 +145,8 @@ export function filterPublicProducts(products: PublicProduct[], q: string, categ
 
 /** Etiqueta de disponibilidad para el visitante, sin revelar existencias. */
 export const availabilityLabel = (v: Pick<PublicVariant, 'availability'>) =>
-  v.availability === 'low' ? 'Últimas piezas' : 'Disponible'
+  v.availability === 'low' ? 'Últimas piezas'
+    : v.availability === 'preventa' ? 'Preventa' : 'Disponible'
 
 /** Talla · color de una variante; vacío si el producto no tiene variantes reales. */
 export const publicVariantLabel = (size: string, color: string) =>
@@ -189,6 +197,7 @@ export function reconcileShopCart(lines: ShopCartLine[], products: PublicProduct
       price: hit.variant.price,
       maxQty: hit.variant.max_qty,
       imageUrl: hit.product.image_url,
+      isPreorder: hit.product.preorder.sale_mode === 'preventa',
       qty: Math.min(Math.max(1, line.qty), hit.variant.max_qty),
     })
   }
@@ -206,7 +215,7 @@ export function readShopCart(slug: string): ShopCartLine[] {
       const x = l as Record<string, unknown>
       return typeof x.variantId === 'string' && typeof x.productName === 'string'
         && Number.isFinite(Number(x.price)) && Number(x.qty) > 0 && Number(x.maxQty) > 0
-    }).map((l) => ({ ...l, price: round2(Number(l.price)), qty: Math.floor(l.qty), maxQty: Math.floor(l.maxQty) }))
+    }).map((l) => ({ ...l, price: round2(Number(l.price)), qty: Math.floor(l.qty), maxQty: Math.floor(l.maxQty), isPreorder: l.isPreorder === true }))
   } catch { return [] }
 }
 
