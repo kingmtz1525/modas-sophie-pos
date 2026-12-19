@@ -1396,3 +1396,130 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 .preorder-state-meta-alcanzada { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
 .preorder-state-cerrada-sin-meta { background: var(--err-bg); color: var(--err); border-color: var(--err-line); }
 .preorder-state-en-curso { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+
+/* ===== Tema neón AMOLED (Sophie Accesorios): negro puro + verde neón,
+   con textura de fibra de carbono en CSS puro (gradientes repetidos,
+   sin imágenes). La textura es muy sutil: brillos de 2-4% sobre negro,
+   no baja el contraste del texto. Sin color-mix: todo plano. ===== */
+:root[data-theme="neon"] {
+  --accent: #39FF14; --bg: #000000; --card: #0A0F0A; --ink: #FFFFFF;
+  --muted: #A7B8A7; --line: #1E3320; --tonal: #101A10; --accent-soft: #0E2A0E;
+  --gold: #39FF14; --gold-line: rgba(57, 255, 20, .45); --gold-faint: rgba(57, 255, 20, .25);
+  --hero-ring: rgba(57, 255, 20, .35); --hero-ghost-line: rgba(57, 255, 20, .8);
+  --ok: #69F0AE; --err: #FF8A80; --warn: #FFD54F;
+  --ok-bg: #0B2E1A; --ok-line: #1E7A46; --err-bg: #2E0F0F; --err-line: #8A3A34;
+  --warn-bg: #2E2708; --warn-line: #8A7420;
+  --input-line: #2A4A2E; --placeholder: #7E907E; --skel: #162016;
+  --summary-bg: #0D140D; --summary-line: #244024;
+  --photo-a: #0E2A0E; --photo-b: #081208;
+  --hero-bg: linear-gradient(135deg, #000000 0%, #061206 55%, #0E2A0E 130%);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 0 0 1px rgba(57, 255, 20, .04);
+  --shadow-lg: 0 6px 18px rgba(0, 0, 0, .7), 0 0 18px rgba(57, 255, 20, .08);
+  /* Fibra de carbono: tejido diagonal 2x2 con luz rasante verdosa. */
+  --carbon:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, .045) 0 2px, rgba(0, 0, 0, 0) 2px 4px),
+    repeating-linear-gradient(-45deg, rgba(57, 255, 20, .035) 0 2px, rgba(0, 0, 0, 0) 2px 4px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, .02) 0 1px, rgba(0, 0, 0, 0) 1px 4px);
+  color: var(--ink); background: var(--bg); color-scheme: dark;
+}
+:root[data-theme="neon"] body { background: #000000; background: var(--carbon), #000000; }
+/* Encabezados y superficies con carbono: panel, tienda y seguimiento. */
+:root[data-theme="neon"] .appbar,
+:root[data-theme="neon"] .sidebar,
+:root[data-theme="neon"] .shop-head {
+  background: #050805; background: var(--carbon), #050805;
+}
+:root[data-theme="neon"] .appbar { border-bottom: 1px solid var(--line); }
+:root[data-theme="neon"] .card,
+:root[data-theme="neon"] .assign,
+:root[data-theme="neon"] .biz-item,
+:root[data-theme="neon"] .dash-stat,
+:root[data-theme="neon"] .modal,
+:root[data-theme="neon"] .shop-trust,
+:root[data-theme="neon"] .online-section,
+:root[data-theme="neon"] .delivery-option,
+:root[data-theme="neon"] .shop-line,
+:root[data-theme="neon"] .exchange-rules,
+:root[data-theme="neon"] .privacy-card {
+  background: var(--card); background: var(--carbon), var(--card);
+}
+:root[data-theme="neon"] .hero {
+  background: #061206; background: var(--carbon), var(--hero-bg);
+  box-shadow: var(--shadow-lg), 0 0 22px rgba(57, 255, 20, .14);
+}
+/* Campos oscuros (el blanco fijo de la base taparía el tema). */
+:root[data-theme="neon"] input,
+:root[data-theme="neon"] select,
+:root[data-theme="neon"] textarea,
+:root[data-theme="neon"] .input-icon,
+:root[data-theme="neon"] .picker-field,
+:root[data-theme="neon"] .assign pre {
+  background: #050805; color: var(--ink);
+}
+:root[data-theme="neon"] .input-icon input { background: transparent; }
+:root[data-theme="neon"] input:disabled,
+:root[data-theme="neon"] select:disabled { background: var(--tonal); color: var(--muted); }
+/* Botón principal: verde neón con texto negro y brillo suave. */
+:root[data-theme="neon"] .btn-primary {
+  background: var(--accent);
+  background: linear-gradient(135deg, #7CFF5E, var(--accent) 55%, #1DB954);
+  color: #000000;
+  box-shadow: 0 3px 14px rgba(57, 255, 20, .35);
+}
+:root[data-theme="neon"] .btn-ghost {
+  background: var(--tonal); color: var(--accent); border: 1px solid var(--gold-line);
+}
+:root[data-theme="neon"] .btn-ghost:hover:not(:disabled) { background: var(--accent-soft, var(--tonal)); }
+:root[data-theme="neon"] .btn-danger { background: #8A1F1A; color: #FFFFFF; }
+:root[data-theme="neon"] .btn:disabled { background: var(--tonal); color: var(--muted); box-shadow: none; }
+:root[data-theme="neon"] .hero-cta {
+  background: var(--accent); color: #000000;
+  box-shadow: 0 4px 16px rgba(57, 255, 20, .35);
+}
+:root[data-theme="neon"] .hero-cta.ghost {
+  background: transparent; color: var(--accent); border-color: var(--gold-line); box-shadow: none;
+}
+/* Texto negro sobre todo fondo verde neón (antes blanco). */
+:root[data-theme="neon"] .step-n,
+:root[data-theme="neon"] .cart-count,
+:root[data-theme="neon"] .nav-badge,
+:root[data-theme="neon"] .shop-featured,
+:root[data-theme="neon"] .shop-preorder-badge,
+:root[data-theme="neon"] .biz-item.on .biz-check,
+:root[data-theme="neon"] .pay-modal .pay-chip.on,
+:root[data-theme="neon"] .account-page .pay-chip.on,
+:root[data-theme="neon"] .account-page .cat-chip.on { color: #000000; }
+:root[data-theme="neon"] .shop-cart-count { background: #000000; color: var(--accent); }
+:root[data-theme="neon"] .switch.on .switch-knob { background: #000000; }
+:root[data-theme="neon"] .qty button,
+:root[data-theme="neon"] .stepper button { background: var(--tonal); color: var(--ink); }
+:root[data-theme="neon"] .cat-chip .chip-count { background: rgba(57, 255, 20, .14); }
+:root[data-theme="neon"] .cat-chip.on .chip-count { background: #000000; color: var(--accent); }
+:root[data-theme="neon"] .quick-chip.on,
+:root[data-theme="neon"] .tab:hover,
+:root[data-theme="neon"] .key:active,
+:root[data-theme="neon"] .assign.card-btn:hover,
+:root[data-theme="neon"] .pick:hover { background: var(--accent-soft, var(--tonal)); }
+:root[data-theme="neon"] .icon-btn:active,
+:root[data-theme="neon"] .appbar .icon-btn:active,
+:root[data-theme="neon"] .ws-chip:active { background: rgba(57, 255, 20, .12); }
+:root[data-theme="neon"] .scrim { background: rgba(0, 0, 0, .7); }
+/* Brillo neón sutil: progreso de preventa, escáner y distintivos. */
+:root[data-theme="neon"] .shop-preorder-bar > span,
+:root[data-theme="neon"] .credit-progress > span {
+  background: var(--accent); box-shadow: 0 0 10px rgba(57, 255, 20, .55);
+}
+:root[data-theme="neon"] .shop-preorder-badge,
+:root[data-theme="neon"] .shop-featured { box-shadow: 0 0 12px rgba(57, 255, 20, .45); }
+:root[data-theme="neon"] .scan-corner,
+:root[data-theme="neon"] .scan-line { filter: drop-shadow(0 0 6px rgba(57, 255, 20, .8)); }
+:root[data-theme="neon"] .scan-status-ok { background: #0B2E1A; color: var(--ok); border: 1px solid var(--ok-line); }
+:root[data-theme="neon"] .scan-status-err { background: #2E0F0F; color: var(--err); border: 1px solid var(--err-line); }
+:root[data-theme="neon"] .appbar-brand-text,
+:root[data-theme="neon"] .side-brand-text,
+:root[data-theme="neon"] .pos-brand-text { text-shadow: 0 0 12px rgba(57, 255, 20, .45); }
+/* El ticket y las cartulinas se imprimen en blanco: texto oscuro normal,
+   el tema neón no los oscurece. */
+:root[data-theme="neon"] .ticket,
+:root[data-theme="neon"] .price-sheet { color: #231F20; }
+:root[data-theme="neon"] .ticket .t-sub { color: #6E6560; }

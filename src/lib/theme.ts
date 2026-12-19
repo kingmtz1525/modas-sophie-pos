@@ -40,6 +40,20 @@ const normName = (s: string) =>
 export const isSophieAccesorios = (b: Business | null | undefined): boolean =>
   !!b && (b.slug === 'sophie-accesorios' || normName(b.name) === 'sophie accesorios')
 
+/** Temas visuales por negocio: boutique (Modas Sophie), tech azul
+ * (Sophie Phone) y neon verde/negro AMOLED (Sophie Accesorios). */
+export type ThemeName = 'boutique' | 'tech' | 'neon'
+/** Verde neón AMOLED: sobre negro puro da contraste 15.5:1 y con texto
+ * negro encima también, así que sirve de acento y de fondo de botón. */
+export const NEON_ACCENT = '#39FF14'
+export const themeForBusiness = (b: Business | null | undefined): ThemeName =>
+  isSophieAccesorios(b) ? 'neon' : isTechTheme(b) ? 'tech' : 'boutique'
+export const themeForSlug = (slug: string | null | undefined): ThemeName =>
+  slug === 'sophie-accesorios' ? 'neon' : slug === 'modas-sophie' ? 'boutique' : 'tech'
+/** Tema por prefijo de folio de pedido en línea (MS-/SP-/SA-). */
+export const themeForFolio = (folio: string): ThemeName =>
+  folio.startsWith('SA-') ? 'neon' : folio.startsWith('MS-') ? 'boutique' : 'tech'
+
 /** Logo según el tema: el de Sophie Phone para el futurista, el de Modas Sophie para el boutique. */
 export const logoForTheme = (tech: boolean): string | undefined =>
   tech ? logoCache.accesorios : logoCache.sophie
@@ -74,16 +88,20 @@ export const isTechTheme = (b: Business | null | undefined) => {
  * por inactividad y al cierre de sesión, para que el inicio de sesión muestre
  * el logo del último negocio). */
 const KEY = 'msp.last-theme'
-export interface LastTheme { tech: boolean; accent: string }
+export interface LastTheme { tech: boolean; accent: string; theme: ThemeName }
 export const readLastTheme = (): LastTheme => {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as LastTheme | null
-    if (v && typeof v.tech === 'boolean' && typeof v.accent === 'string') return v
+    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<LastTheme> | null
+    if (v && typeof v.tech === 'boolean' && typeof v.accent === 'string') {
+      const theme: ThemeName = v.theme === 'neon' || v.theme === 'tech' || v.theme === 'boutique'
+        ? v.theme : v.tech ? 'tech' : 'boutique'
+      return { tech: v.tech, accent: v.accent, theme }
+    }
   } catch { /* ignorar: se usa el tema boutique */ }
-  return { tech: false, accent: '#C81D66' }
+  return { tech: false, accent: '#C81D66', theme: 'boutique' }
 }
-export const saveLastTheme = (tech: boolean, accent: string) => {
-  try { localStorage.setItem(KEY, JSON.stringify({ tech, accent })) } catch { /* ignorar */ }
+export const saveLastTheme = (theme: ThemeName, accent: string) => {
+  try { localStorage.setItem(KEY, JSON.stringify({ tech: theme !== 'boutique', accent, theme })) } catch { /* ignorar */ }
 }
 
 /** AUD-63: si el color de acento es demasiado claro, se oscurece hasta que el
@@ -112,9 +130,12 @@ export const readableAccent = (accent: string): string => {
 }
 
 /** Aplica un tema al documento (colores y color de la barra del teléfono). */
-export const applyTheme = (tech: boolean, accent: string) => {
+export const applyTheme = (theme: ThemeName, accent: string) => {
   const el = document.documentElement
-  el.dataset.theme = tech ? 'tech' : 'boutique'
-  el.style.setProperty('--accent', readableAccent(accent))
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', tech ? '#EDF1F7' : '#FAF6F2')
+  el.dataset.theme = theme
+  // En neon el acento es fijo y NO se oscurece: readableAccent busca texto
+  // blanco encima y apagaría el verde; aquí el texto sobre acento es negro.
+  el.style.setProperty('--accent', theme === 'neon' ? NEON_ACCENT : readableAccent(accent))
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',
+    theme === 'neon' ? '#000000' : theme === 'tech' ? '#EDF1F7' : '#FAF6F2')
 }

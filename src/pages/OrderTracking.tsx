@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { dateTime, money } from '../lib/money'
-import { applyTheme, logoForTheme, useLogos } from '../lib/theme'
+import { applyTheme, logoForTheme, themeForFolio, NEON_ACCENT, useLogos } from '../lib/theme'
 import { whatsappUrl } from '../lib/publicCatalog'
 import {
   ONLINE_STATUS_LABEL, ORDER_PROGRESS_STEPS, holdRemainingLabel,
@@ -28,14 +28,14 @@ export default function OrderTracking() {
   const [error, setError] = useState('')
   const [order, setOrder] = useState<Tracking | null>(null)
 
-  // Tema por prefijo del folio (MS- rosa, SP- azul) antes de consultar.
-  const tech = !folio.startsWith('MS-')
+  // Tema por prefijo del folio (MS- rosa, SP- azul, SA- neón) antes de consultar.
+  const theme = themeForFolio(folio)
   useEffect(() => {
-    applyTheme(tech, tech ? '#0369a1' : '#C81D66')
+    applyTheme(theme, theme === 'neon' ? NEON_ACCENT : theme === 'tech' ? '#0369a1' : '#C81D66')
     document.title = `Seguimiento ${folio}`
-  }, [tech, folio])
+  }, [theme, folio])
 
-  const logo = logoForTheme(tech)
+  const logo = theme === 'neon' ? undefined : logoForTheme(theme === 'tech')
 
   const lookup = async () => {
     if (busy) return

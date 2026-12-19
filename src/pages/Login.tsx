@@ -49,10 +49,10 @@ export default function Login() {
   // El inicio de sesión muestra el logo del último negocio usado en este teléfono
   // (así, si se bloquea por no usarlo, al volver se ve el negocio que estaba activo).
   const [lastTheme] = useState(readLastTheme)
-  const logo = logoForTheme(lastTheme.tech)
-  const brandName = lastTheme.tech ? 'Sophie Phone' : 'Modas Sophie'
+  const logo = lastTheme.theme === 'neon' ? undefined : logoForTheme(lastTheme.tech)
+  const brandName = lastTheme.theme === 'neon' ? 'Sophie Accesorios' : lastTheme.tech ? 'Sophie Phone' : 'Modas Sophie'
 
-  useEffect(() => { applyTheme(lastTheme.tech, lastTheme.accent) }, [lastTheme])
+  useEffect(() => { applyTheme(lastTheme.theme, lastTheme.accent) }, [lastTheme])
   useEffect(() => { if (mode === 'pin') padRef.current?.focus() }, [mode])
 
   // Regreso desde Google: si Supabase rechazó la cuenta (el registro sigue

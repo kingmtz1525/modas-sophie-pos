@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { money } from '../lib/money'
-import { applyTheme, isTechTheme, logoForTheme, useLogos } from '../lib/theme'
+import { applyTheme, logoForTheme, themeForSlug, NEON_ACCENT, useLogos } from '../lib/theme'
 import {
   addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
   parsePublicCatalog, publicVariantLabel, readShopCart,
@@ -55,7 +55,7 @@ export default function PublicCatalog() {
 
 function ShopPicker() {
   useLogos()
-  useEffect(() => { applyTheme(false, '#C81D66') }, [])
+  useEffect(() => { applyTheme('boutique', '#C81D66') }, [])
   return (
     <main className="shop shop-picker">
       <div className="shop-picker-head">
@@ -64,7 +64,7 @@ function ShopPicker() {
       </div>
       <div className="shop-picker-grid">
         {SHOPS.map((s) => {
-          const logo = logoForTheme(s.slug !== 'modas-sophie')
+          const logo = s.slug === 'sophie-accesorios' ? undefined : logoForTheme(s.slug !== 'modas-sophie')
           return (
             <Link key={s.slug} className="card shop-picker-card" to={`/tienda/${s.slug}`}>
               {logo
@@ -114,8 +114,8 @@ function Shop({ slug }: { slug: string }) {
   // Tema del negocio desde el slug, antes de que llegue el catálogo, para
   // que la tienda no parpadee de rosa a azul (o al revés).
   useEffect(() => {
-    const tech = slug !== 'modas-sophie'
-    applyTheme(tech, tech ? '#0369a1' : '#C81D66')
+    const theme = themeForSlug(slug)
+    applyTheme(theme, theme === 'neon' ? NEON_ACCENT : theme === 'tech' ? '#0369a1' : '#C81D66')
   }, [slug])
 
   const load = useCallback(async () => {
@@ -124,9 +124,8 @@ function Shop({ slug }: { slug: string }) {
     if (error) { setState({ kind: 'error' }); return }
     const parsed = parsePublicCatalog(data)
     if (!parsed) { setState({ kind: 'notfound' }); return }
-    // La RPC solo devuelve name/slug, que es justo lo que isTechTheme revisa.
-    const tech = isTechTheme(parsed.business as Parameters<typeof isTechTheme>[0])
-    applyTheme(tech, tech ? '#0369a1' : '#C81D66')
+    const theme = themeForSlug(parsed.business.slug)
+    applyTheme(theme, theme === 'neon' ? NEON_ACCENT : theme === 'tech' ? '#0369a1' : '#C81D66')
     document.title = `${parsed.business.name} · Tienda en línea`
     setCart((lines) => reconcileShopCart(lines, parsed.products))
     setDelivery((prev) => {
@@ -192,7 +191,7 @@ function Shop({ slug }: { slug: string }) {
     setCouponInput(parsed.code)
   }
   const removeCoupon = () => { setCoupon(null); setCouponInput(''); setCouponError('') }
-  const logo = logoForTheme(slug !== 'modas-sophie')
+  const logo = slug === 'sophie-accesorios' ? undefined : logoForTheme(slug !== 'modas-sophie')
 
   const add = (product: PublicProduct) => {
     const variant = product.variants.find((v) => v.id === picked[product.id]) ?? product.variants[0]

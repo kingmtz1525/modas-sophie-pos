@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { getIdleMinutes } from '../lib/settings'
 import { Icon, Modal, useBodyScrollLock, useUi } from '../ui/ui'
-import { isTechTheme, isSophieAccesorios, businessLogo, businessMark, applyTheme, saveLastTheme, useLogos } from '../lib/theme'
+import { isTechTheme, isSophieAccesorios, businessLogo, businessMark, applyTheme, saveLastTheme, themeForBusiness, NEON_ACCENT, useLogos } from '../lib/theme'
 import { armExitGuard, disarmExitGuard, registerBackAction, setExitGuard } from '../lib/backStack'
 import { setupCapacitorBackButton } from '../lib/capacitorBack'
 import { NAV, SECTIONS, titleFor, visibleItems } from './nav'
@@ -207,9 +207,11 @@ export default function Shell() {
   const key = `${business?.id ?? 'x'}:${branch?.id ?? 'x'}` // al cambiar negocio o sucursal, las pantallas se recargan por completo
 
   useEffect(() => { // el tema y el color de la barra del teléfono siguen al negocio activo
-    const accent = techTheme ? (business?.accent_color || '#2563EB') : '#C81D66'
-    applyTheme(techTheme, accent)
-    saveLastTheme(techTheme, accent) // el inicio de sesión recordará este negocio
+    const theme = themeForBusiness(business)
+    const accent = theme === 'neon' ? NEON_ACCENT
+      : techTheme ? (business?.accent_color || '#2563EB') : '#C81D66'
+    applyTheme(theme, accent)
+    saveLastTheme(theme, accent) // el inicio de sesión recordará este negocio
   }, [business, techTheme])
   useEffect(() => { setDrawer(false) }, [location.pathname])
   // Precarga en segundo plano de las pantallas de uso diario: al tocarlas su

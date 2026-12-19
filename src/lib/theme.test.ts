@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { businessLogo, businessMark, isSophieAccesorios, isTechTheme } from './theme'
+import { businessLogo, businessMark, isSophieAccesorios, isTechTheme, themeForBusiness, themeForFolio, themeForSlug, NEON_ACCENT } from './theme'
 import type { Business } from '../types'
 
 const biz = (name: string, slug: string): Business => ({
@@ -25,5 +25,21 @@ describe('tema por negocio', () => {
     // Sin imagen propia: el encabezado cae al nombre en texto.
     expect(businessLogo(accesorios)).toBeUndefined()
     expect(businessMark(accesorios)).toBeUndefined()
+  })
+
+  it('Sophie Accesorios usa tema neon; los demás intactos', () => {
+    expect(themeForBusiness(biz('SOPHIE ACCESORIOS', 'sophie-accesorios'))).toBe('neon')
+    expect(themeForBusiness(biz('SOPHIE PHONE', 'sophie-phone'))).toBe('tech')
+    expect(themeForBusiness(biz('MODAS SOPHIE', 'modas-sophie'))).toBe('boutique')
+    expect(themeForBusiness(null)).toBe('boutique')
+    expect(themeForSlug('sophie-accesorios')).toBe('neon')
+    expect(themeForSlug('sophie-phone')).toBe('tech')
+    expect(themeForSlug('modas-sophie')).toBe('boutique')
+    expect(themeForFolio('SA-ABC123')).toBe('neon')
+    expect(themeForFolio('SP-ABC123')).toBe('tech')
+    expect(themeForFolio('MS-ABC123')).toBe('boutique')
+    expect(NEON_ACCENT).toBe('#39FF14')
+    // El lector de barras sigue activo en Accesorios (sigue siendo tech).
+    expect(isTechTheme(biz('SOPHIE ACCESORIOS', 'sophie-accesorios'))).toBe(true)
   })
 })
