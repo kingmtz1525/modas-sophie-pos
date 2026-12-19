@@ -183,7 +183,6 @@ export default function OrderTracking() {
       {!folio && (
         <EmptyState icon="cart">
           <p>Este enlace no trae folio de pedido.</p>
-          <Link className="btn btn-ghost" to="/tienda">Ver nuestras tiendas</Link>
         </EmptyState>
       )}
     </main>

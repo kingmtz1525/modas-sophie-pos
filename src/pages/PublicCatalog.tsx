@@ -302,7 +302,6 @@ function Shop({ slug }: { slug: string }) {
       {state.kind === 'notfound' && (
         <EmptyState icon="store">
           <p>Esta tienda no existe o ya no está disponible.</p>
-          <Link className="btn btn-ghost" to="/tienda">Ver nuestras tiendas</Link>
         </EmptyState>
       )}
 
@@ -372,7 +371,6 @@ function Shop({ slug }: { slug: string }) {
           </ul>
           <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
         </div>
-        <Link className="link" to="/tienda">Ver la otra tienda</Link>
       </footer>
 
       {count > 0 && !cartOpen && (
