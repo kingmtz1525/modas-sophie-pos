@@ -23,7 +23,7 @@ import {
 } from '../lib/delivery'
 import {
   couponDiscount, freeShippingLabel, freeShippingState, normalizeCouponCode,
-  parseCouponValidation, productShareUrl, shareProductMessage,
+  parseCouponValidation,
   type CouponValidation,
 } from '../lib/growth'
 import {
@@ -289,7 +289,7 @@ function Shop({ slug }: { slug: string }) {
   const displayName = data?.business.name ?? shopInfo?.displayName ?? 'Tienda en línea'
 
   return (
-    <main className="shop">
+    <main className={count > 0 ? 'shop shop-has-cart' : 'shop'}>
       <header className="shop-head">
         <div className="shop-head-main">
           {logo && <img className="shop-logo" src={logo} alt="" decoding="async" width={152} height={152} />}
@@ -404,8 +404,7 @@ function Shop({ slug }: { slug: string }) {
           ) : (
             <div className="shop-grid">
               {shown.map((p) => (
-                <ProductCard key={p.id} product={p} slug={slug}
-                  businessName={data.business.name}
+                <ProductCard key={p.id} product={p}
                   highlighted={p.id === sharedProductId}
                   pickedId={picked[p.id] ?? p.variants[0].id}
                   onPick={(variantId) => setPicked((prev) => ({ ...prev, [p.id]: variantId }))}
@@ -416,23 +415,6 @@ function Shop({ slug }: { slug: string }) {
           )}
         </>
       )}
-
-      <footer className="shop-foot">
-        <div className="shop-trust">
-          <strong>Compra con confianza</strong>
-          <ul>
-            <li>Tu pedido se aparta {ONLINE_HOLD_HOURS} horas sin anticipo; con el 50% de anticipo queda asegurado.</li>
-            <li>Aceptamos transferencia para tu anticipo y efectivo contra entrega en punto acordado o a domicilio.</li>
-            <li>Cambios dentro de 7 días con tu ticket.</li>
-            <li>Los productos marcados <strong>Preventa</strong> se apartan con el 50% y se entregan al llegar el pedido, si se alcanza la meta.</li>
-            {data?.free_shipping_from != null && (
-              <li>Envío gratis a domicilio en compras desde {money(data.free_shipping_from)} de productos.</li>
-            )}
-            <li>Atención por WhatsApp: 771 755 39 67.</li>
-          </ul>
-          <p className="muted">Los precios y la disponibilidad se confirman por WhatsApp al hacer tu pedido.</p>
-        </div>
-      </footer>
 
       {count > 0 && !cartOpen && (
         <button type="button" className="btn btn-primary shop-fab" onClick={openCart}>
@@ -690,24 +672,14 @@ function PaymentInfoBox({ info }: { info: PaymentInfo }) {
   )
 }
 
-function ProductCard({ product, slug, businessName, highlighted, pickedId, onPick, inCart, onAdd }: {
+function ProductCard({ product, highlighted, pickedId, onPick, inCart, onAdd }: {
   product: PublicProduct
-  slug: string
-  businessName: string
   highlighted: boolean
   pickedId: string
   onPick: (variantId: string) => void
   inCart: number
   onAdd: () => void
 }) {
-  const [copied, setCopied] = useState(false)
-  const shareUrl = productShareUrl(window.location.origin, slug, product.id)
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl)
-      setCopied(true)
-    } catch { setCopied(false) }
-  }
   const variant = product.variants.find((v) => v.id === pickedId) ?? product.variants[0]
   const pre = product.preorder
   const isPreorder = pre.sale_mode === 'preventa'
@@ -727,21 +699,6 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
             {preClosed ? 'Preventa cerrada' : 'Preventa'}
           </span>
         )}
-        <span className="shop-card-share">
-            <a className="shop-icon-btn" target="_blank" rel="noreferrer"
-              aria-label={`Compartir ${product.name} por WhatsApp`}
-              title="Compartir por WhatsApp"
-              href={`https://wa.me/?text=${encodeURIComponent(
-                shareProductMessage(businessName, product.name, variant.price, shareUrl))}`}>
-              <Icon name="share" size={17} />
-            </a>
-            <button type="button" className="shop-icon-btn"
-              aria-label={`Copiar link de ${product.name}`}
-              title={copied ? 'Link copiado' : 'Copiar link'}
-              onClick={() => void copyLink()}>
-              <Icon name={copied ? 'check' : 'link'} size={17} />
-            </button>
-          </span>
       </div>
       <div className="shop-card-body">
         <div className="shop-card-top">
@@ -808,7 +765,6 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
               : `${isPreorder ? 'Apartar' : 'Agregar'}${inCart > 0 ? ` · ${inCart} en tu pedido` : ''}`}
           </span>
         </button>
-        {copied && <p className="shop-copied" role="status">Link copiado</p>}
       </div>
     </article>
   )

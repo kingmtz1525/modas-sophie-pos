@@ -1237,7 +1237,8 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 /* Tienda pública en línea (/tienda/:slug, fase 1): vitrina sin sesión con
    el tema del negocio. Solo variables del tema, sin color-mix, y texto que
    se parte en vez de cortarse en el teléfono. */
-.shop { max-width: 1080px; margin: 0 auto; padding: 1rem 1rem calc(6.5rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .85rem; min-height: 100vh; min-height: 100dvh; }
+.shop { max-width: 1080px; margin: 0 auto; padding: 1rem 1rem calc(1.5rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .85rem; min-height: 100vh; min-height: 100dvh; }
+.shop-has-cart { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
 .shop-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; padding: .4rem 0 .2rem; border-bottom: 1px solid var(--gold-line); }
 .shop-head-main { display: flex; align-items: center; gap: .7rem; min-width: 0; flex: 1 1 220px; }
 .shop-logo { width: 52px; height: 52px; object-fit: contain; border-radius: 14px; flex-shrink: 0; }
@@ -1266,7 +1267,6 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 .shop-card-body .btn { width: 100%; }
 .shop-card-skel { gap: .5rem; }
 .shop-skel-photo { height: auto; aspect-ratio: 4 / 3; border-radius: 12px; }
-.shop-foot { display: flex; flex-direction: column; align-items: center; gap: .2rem; text-align: center; padding-top: .6rem; }
 .shop-fab { position: fixed; left: 1rem; right: 1rem; bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 20; min-height: 54px; border-radius: 16px; box-shadow: 0 8px 22px rgba(0, 0, 0, .25); }
 @media (min-width: 700px) { .shop-fab { left: auto; right: 1.5rem; } }
 .shop-line { display: flex; gap: .7rem; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .6rem .7rem; min-width: 0; }
@@ -1351,11 +1351,8 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
   .no-print { display: none !important; }
 }
 
-/* Pagos y confianza (fase 4): confianza en la tienda, datos de pago con
-   copiar y seguimiento público del pedido con línea de progreso. */
-.shop-trust { width: 100%; max-width: 640px; text-align: left; border: 1px solid var(--gold-line); border-radius: 16px; padding: .9rem 1rem; background: var(--card); display: flex; flex-direction: column; gap: .5rem; }
-.shop-trust ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: .3rem; line-height: 1.45; overflow-wrap: break-word; }
-.shop-trust p { margin: 0; }
+/* Pagos y seguimiento (fase 4): datos de pago con copiar y seguimiento
+   público del pedido con línea de progreso. */
 .pay-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .tracking-lookup { max-width: 520px; width: 100%; margin: 0 auto; }
 .order-progress { list-style: none; margin: 0; padding: 0; display: flex; }
@@ -1367,8 +1364,8 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 .order-progress-dot { width: 28px; height: 28px; border-radius: 999px; border: 2px solid var(--line); background: var(--card); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; font-weight: 800; position: relative; z-index: 1; flex-shrink: 0; }
 .order-progress li.done .order-progress-dot { border-color: var(--accent); background: var(--accent-soft, #FADCE8); color: var(--accent); }
 
-/* Crecimiento (fase 5): cupón en el carrito, envío gratis, compartir
-   producto y resaltado del link directo ?p=<id>. */
+/* Crecimiento (fase 5): cupón en el carrito, envío gratis y resaltado
+   del link directo ?p=<id>. */
 .shop-free-shipping { margin: 0; padding: .6rem .8rem; border: 1px solid var(--ok-line); border-radius: 12px; background: var(--ok-bg); color: var(--ok); font-weight: 700; font-size: .92rem; line-height: 1.4; overflow-wrap: break-word; }
 .coupon-row { display: flex; gap: .5rem; align-items: stretch; }
 .coupon-row input { flex: 1; min-width: 0; min-height: 46px; padding: .55rem .8rem; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; text-transform: uppercase; }
@@ -1436,7 +1433,6 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 :root[data-theme="neon"] .biz-item,
 :root[data-theme="neon"] .dash-stat,
 :root[data-theme="neon"] .modal,
-:root[data-theme="neon"] .shop-trust,
 :root[data-theme="neon"] .online-section,
 :root[data-theme="neon"] .delivery-option,
 :root[data-theme="neon"] .shop-line,
@@ -1590,9 +1586,6 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 .shop-card-body { gap: .5rem; padding: .8rem .85rem .9rem; }
 .shop-card-top { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; min-height: 0; min-width: 0; }
 .shop-cat-tag { display: inline-block; flex: 0 1 auto; width: max-content; background: var(--accent-soft, var(--tonal)); color: var(--accent); border-radius: 8px; padding: .28rem .55rem; font-size: .68rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
-.shop-card-share { position: absolute; right: .5rem; bottom: .5rem; z-index: 2; display: inline-flex; gap: .35rem; }
-.shop-icon-btn { width: 38px; height: 38px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: inline-grid; place-items: center; cursor: pointer; text-decoration: none; padding: 0; box-shadow: var(--shadow); }
-.shop-icon-btn:hover, .shop-icon-btn:active { color: var(--accent); border-color: var(--accent); }
 .shop-brand { font-size: .72rem; }
 .shop-name { font-size: .99rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
 .shop-desc, .shop-models { font-size: .85rem; -webkit-line-clamp: 2; }
@@ -1613,19 +1606,14 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 .shop-add-btn:hover:not(:disabled), .shop-add-btn:active:not(:disabled) { background: var(--accent); color: #FFFFFF; }
 .shop-add-btn:active:not(:disabled) { transform: scale(.98); }
 .shop-add-btn:disabled { border-color: var(--line); background: var(--tonal); color: var(--muted); cursor: not-allowed; }
-.shop-copied { margin: 0; text-align: center; color: var(--ok); font-size: .85rem; font-weight: 700; }
 .shop-card-skel { padding: .8rem; gap: .6rem; }
 .shop-skel-photo { aspect-ratio: 1 / 1; border-radius: 14px; }
 .shop-skel-btn { height: 48px; border-radius: 999px; }
-.shop-trust { border-radius: 18px; padding: 1.05rem 1.15rem; box-shadow: var(--shadow); }
-.shop-trust > strong { font-size: 1.05rem; }
 .shop-free-shipping { border-radius: 999px; padding: .55rem 1rem; text-align: center; }
 /* Neón: foto sobre blanco dentro de la tarjeta oscura con carbono,
    botón AGREGAR con borde neón y brillo al tocarlo. */
 :root[data-theme="neon"] .shop-photo-wrap { border-bottom: 1px solid var(--line); }
 :root[data-theme="neon"] .shop-cat-tag { background: var(--accent-soft, var(--tonal)); color: var(--accent); border: 1px solid var(--gold-line); }
-:root[data-theme="neon"] .shop-icon-btn { background: #050805; border-color: var(--line); color: var(--muted); }
-:root[data-theme="neon"] .shop-icon-btn:hover, :root[data-theme="neon"] .shop-icon-btn:active { color: var(--accent); border-color: var(--accent); box-shadow: 0 0 10px rgba(57, 255, 20, .35); }
 :root[data-theme="neon"] .shop-add-btn { background: transparent; box-shadow: 0 0 12px rgba(57, 255, 20, .18); }
 :root[data-theme="neon"] .shop-add-btn:hover:not(:disabled),
 :root[data-theme="neon"] .shop-add-btn:active:not(:disabled) { background: var(--accent); color: #000000; box-shadow: 0 0 18px rgba(57, 255, 20, .5); }
@@ -1674,7 +1662,7 @@ button, a, input, select, textarea, label { -webkit-tap-highlight-color: transpa
   .icon-btn, .search-clear, .search-box .icon-btn,
   .catalog-search .icon-btn, .exchange-page .input-icon .icon-btn,
   .pc-tools .input-icon .icon-btn, .var-row .icon-btn,
-  .cat-actions .icon-btn, .shop-icon-btn,
+  .cat-actions .icon-btn,
   .pos-catalog .pos-search-clear, .cart-tab-rename, .cart-tab-x {
     width: 44px; height: 44px; min-width: 44px; min-height: 44px;
   }
@@ -1790,7 +1778,6 @@ button, a, input, select, textarea, label { -webkit-tap-highlight-color: transpa
   .coupon-row .btn { flex: 1 1 110px; min-height: 48px; }
   .delivery-option { min-height: 52px; }
   .shop-send { min-height: 54px; }
-  .shop-trust { padding: .9rem; }
   .order-progress li { font-size: .72rem; }
 }
 
