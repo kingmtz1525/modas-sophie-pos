@@ -48,6 +48,34 @@ const SHOPS = [
   { slug: 'sophie-accesorios', name: 'Sophie Accesorios', displayName: 'SOPHIE ACCESORIOS', detail: 'Accesorios para tu micro: Urvan, NV350, Hiace y más', subtitle: 'Accesorios para tu micro · Pedidos por WhatsApp' },
 ]
 
+/**
+ * Foto de producto con respaldo: si la URL está vacía o la imagen falla
+ * al cargar (archivo borrado del storage, red, etc.), se muestra el
+ * placeholder con la inicial del producto en vez del icono de imagen rota.
+ */
+function ProductPhoto({ src, name, className, initialClassName }: {
+  src: string
+  name: string
+  className: string
+  initialClassName: string
+}) {
+  const [failedSrc, setFailedSrc] = useState('')
+  const url = src.trim()
+  if (url && failedSrc !== url) {
+    return (
+      <img className={className} src={url} alt={name} loading="lazy"
+        onError={() => setFailedSrc(url)} />
+    )
+  }
+  return (
+    <span className={`${className} shop-photo-empty`} aria-hidden="true">
+      <span className={initialClassName}>
+        {name.trim().charAt(0).toUpperCase() || 'S'}
+      </span>
+    </span>
+  )
+}
+
 export default function PublicCatalog() {
   const { slug } = useParams()
   return slug ? <Shop slug={slug.toLowerCase()} /> : <ShopPicker />
@@ -481,9 +509,8 @@ function Shop({ slug }: { slug: string }) {
                 const label = publicVariantLabel(l.size, l.color)
                 return (
                   <div key={l.variantId} className="shop-line">
-                    {l.imageUrl
-                      ? <img className="shop-line-photo" src={l.imageUrl} alt="" />
-                      : <span className="shop-line-photo shop-photo-empty"><Icon name="tag" size={18} /></span>}
+                    <ProductPhoto src={l.imageUrl} name={l.productName}
+                      className="shop-line-photo" initialClassName="shop-line-initial" />
                     <div className="shop-line-main">
                       <strong>{l.productName}</strong>
                       {label && <small className="muted">{label}</small>}
@@ -692,13 +719,8 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
     <article id={`producto-${product.id}`}
       className={highlighted ? 'card shop-card shop-card-highlight' : 'card shop-card'}>
       <div className="shop-photo-wrap">
-        {product.image_url
-          ? <img className="shop-photo" src={product.image_url} alt={product.name} loading="lazy" />
-          : (
-            <span className="shop-photo shop-photo-empty" aria-hidden="true">
-              <span className="shop-photo-initial">{product.name.trim().charAt(0).toUpperCase() || 'S'}</span>
-            </span>
-          )}
+        <ProductPhoto src={product.image_url} name={product.name}
+          className="shop-photo" initialClassName="shop-photo-initial" />
         {product.online_featured && <span className="shop-featured">Destacado</span>}
         {isPreorder && (
           <span className="shop-preorder-badge">
