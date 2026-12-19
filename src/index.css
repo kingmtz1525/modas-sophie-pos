@@ -1577,20 +1577,21 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 @media (max-width: 560px) { .shop-grid { gap: .65rem; } }
 .shop-card { border-radius: 18px; box-shadow: var(--shadow); }
 @media (hover: hover) { .shop-card:hover { box-shadow: var(--shadow-lg); transform: translateY(-2px); } }
-.shop-photo-wrap { background: var(--shop-photo-bg); border-bottom: 1px solid var(--line); }
-.shop-photo { aspect-ratio: 1 / 1; object-fit: cover; background: var(--shop-photo-bg); }
+.shop-photo-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; overflow: hidden; flex: none; background: var(--shop-photo-bg); border-bottom: 1px solid var(--line); }
+.shop-photo-wrap > .shop-photo { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; aspect-ratio: auto; object-fit: cover; background: var(--shop-photo-bg); }
 :root[data-theme="tech"] .shop-photo,
 :root[data-theme="neon"] .shop-photo { object-fit: contain; padding: .65rem; }
 .shop-photo-empty { background: var(--photo-a, var(--tonal)); }
+.shop-photo-wrap > .shop-photo-empty { display: grid; place-items: center; }
 .shop-photo-initial { font-size: 3.2rem; }
-.shop-featured, .shop-preorder-badge { top: .6rem; padding: .22rem .65rem; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; box-shadow: var(--shadow); }
+.shop-featured, .shop-preorder-badge { z-index: 2; top: .6rem; padding: .22rem .65rem; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; box-shadow: var(--shadow); }
 .shop-featured { left: .6rem; }
 .shop-preorder-badge { right: .6rem; }
 .shop-card-body { gap: .5rem; padding: .8rem .85rem .9rem; }
-.shop-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; min-height: 34px; }
-.shop-cat-tag { display: inline-block; background: var(--accent-soft, var(--tonal)); color: var(--accent); border-radius: 8px; padding: .28rem .55rem; font-size: .68rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
-.shop-card-share { display: inline-flex; gap: .35rem; flex-shrink: 0; }
-.shop-icon-btn { width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: inline-grid; place-items: center; cursor: pointer; text-decoration: none; padding: 0; }
+.shop-card-top { display: flex; align-items: center; justify-content: flex-start; gap: .5rem; min-height: 0; min-width: 0; }
+.shop-cat-tag { display: inline-block; flex: 0 1 auto; width: max-content; background: var(--accent-soft, var(--tonal)); color: var(--accent); border-radius: 8px; padding: .28rem .55rem; font-size: .68rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; min-width: 0; }
+.shop-card-share { position: absolute; right: .5rem; bottom: .5rem; z-index: 2; display: inline-flex; gap: .35rem; }
+.shop-icon-btn { width: 38px; height: 38px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); display: inline-grid; place-items: center; cursor: pointer; text-decoration: none; padding: 0; box-shadow: var(--shadow); }
 .shop-icon-btn:hover, .shop-icon-btn:active { color: var(--accent); border-color: var(--accent); }
 .shop-brand { font-size: .72rem; }
 .shop-name { font-size: .99rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.7em; }
@@ -1767,7 +1768,7 @@ button, a, input, select, textarea, label { -webkit-tap-highlight-color: transpa
   .shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; align-items: stretch; }
   .shop-card { border-radius: 16px; }
   .shop-card-body { padding: .65rem .65rem .75rem; gap: .42rem; }
-  .shop-card-top { min-height: 44px; }
+  .shop-card-top { min-height: 0; }
   .shop-name { font-size: .94rem; }
   .shop-price { font-size: clamp(1.18rem, 5.6vw, 1.38rem); }
   .shop-add-btn { min-height: 48px; padding-inline: .45rem; font-size: .88rem; }

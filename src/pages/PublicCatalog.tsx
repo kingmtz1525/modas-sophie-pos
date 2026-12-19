@@ -63,7 +63,7 @@ function ProductPhoto({ src, name, className, initialClassName }: {
   const url = src.trim()
   if (url && failedSrc !== url) {
     return (
-      <img className={className} src={url} alt={name} loading="lazy" decoding="async" width={800} height={800}
+      <img className={className} src={url} alt={name} loading="lazy" decoding="async"
         onError={() => setFailedSrc(url)} />
     )
   }
@@ -727,15 +727,7 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
             {preClosed ? 'Preventa cerrada' : 'Preventa'}
           </span>
         )}
-      </div>
-      <div className="shop-card-body">
-        <div className="shop-card-top">
-          {product.category
-            ? <span className="shop-cat-tag">{product.category}</span>
-            : product.brand
-              ? <span className="shop-cat-tag">{product.brand}</span>
-              : <span />}
-          <span className="shop-card-share">
+        <span className="shop-card-share">
             <a className="shop-icon-btn" target="_blank" rel="noreferrer"
               aria-label={`Compartir ${product.name} por WhatsApp`}
               title="Compartir por WhatsApp"
@@ -750,6 +742,14 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
               <Icon name={copied ? 'check' : 'link'} size={17} />
             </button>
           </span>
+      </div>
+      <div className="shop-card-body">
+        <div className="shop-card-top">
+          {product.category
+            ? <span className="shop-cat-tag">{product.category}</span>
+            : product.brand
+              ? <span className="shop-cat-tag">{product.brand}</span>
+              : <span />}
         </div>
         {product.brand && product.category && <span className="shop-brand">{product.brand}</span>}
         <strong className="shop-name">{product.name}</strong>
