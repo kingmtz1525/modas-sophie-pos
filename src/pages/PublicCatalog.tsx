@@ -6,9 +6,9 @@ import { applyTheme, logoForThemeName, themeForSlug, NEON_ACCENT, useLogos } fro
 import {
   addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
   parsePublicCatalog, publicVariantLabel, readShopCart,
-  reconcileShopCart, setShopLineQty, sortPublicProducts,
+  reconcileShopCart, setShopLineQty, SHOP_SORT_OPTIONS, sortShopProducts,
   whatsappUrl, writeShopCart,
-  type PublicCatalogData, type PublicProduct, type ShopCartLine,
+  type PublicCatalogData, type PublicProduct, type ShopCartLine, type ShopSort,
 } from '../lib/publicCatalog'
 import {
   ONLINE_HOLD_HOURS, isValidCustomerName, isValidMxPhone, normalizeMxPhone,
@@ -43,9 +43,9 @@ import { Button, EmptyState, Icon, Modal, SearchBox } from '../ui/ui'
  */
 
 const SHOPS = [
-  { slug: 'modas-sophie', name: 'Modas Sophie', detail: 'Ropa y moda para ti' },
-  { slug: 'sophie-phone', name: 'Sophie Phone', detail: 'Accesorios para tu celular' },
-  { slug: 'sophie-accesorios', name: 'Sophie Accesorios', detail: 'Accesorios para tu micro: Urvan, NV350, Hiace y más' },
+  { slug: 'modas-sophie', name: 'Modas Sophie', displayName: 'MODAS SOPHIE', detail: 'Ropa y moda para ti', subtitle: 'Catálogo en línea · Pedidos por WhatsApp' },
+  { slug: 'sophie-phone', name: 'Sophie Phone', displayName: 'SOPHIE PHONE', detail: 'Accesorios para tu celular', subtitle: 'Catálogo en línea · Pedidos por WhatsApp' },
+  { slug: 'sophie-accesorios', name: 'Sophie Accesorios', displayName: 'SOPHIE ACCESORIOS', detail: 'Accesorios para tu micro: Urvan, NV350, Hiace y más', subtitle: 'Accesorios para tu micro · Pedidos por WhatsApp' },
 ]
 
 export default function PublicCatalog() {
@@ -94,6 +94,7 @@ function Shop({ slug }: { slug: string }) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
+  const [sort, setSort] = useState<ShopSort>('destacados')
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [cart, setCart] = useState<ShopCartLine[]>(() => readShopCart(slug))
   const [cartOpen, setCartOpen] = useState(false)
@@ -142,8 +143,8 @@ function Shop({ slug }: { slug: string }) {
 
   const data = state.kind === 'ready' ? state.data : null
   const shown = useMemo(
-    () => (data ? filterPublicProducts(sortPublicProducts(data.products), q, category) : []),
-    [data, q, category],
+    () => (data ? filterPublicProducts(sortShopProducts(data.products, sort), q, category) : []),
+    [data, q, category, sort],
   )
   const count = cartCount(cart)
   const subtotal = cartTotal(cart)
@@ -256,14 +257,17 @@ function Shop({ slug }: { slug: string }) {
     removeCoupon()
   }
 
+  const shopInfo = SHOPS.find((s) => s.slug === slug)
+  const displayName = data?.business.name ?? shopInfo?.displayName ?? 'Tienda en línea'
+
   return (
     <main className="shop">
       <header className="shop-head">
         <div className="shop-head-main">
           {logo && <img className="shop-logo" src={logo} alt="" />}
           <div className="shop-head-text">
-            <h1>{data?.business.name ?? 'Tienda en línea'}</h1>
-            <span className="muted">Catálogo en línea · Pedidos por WhatsApp</span>
+            <h1>{displayName}</h1>
+            <span className="muted">{shopInfo?.subtitle ?? 'Catálogo en línea · Pedidos por WhatsApp'}</span>
           </div>
         </div>
         <div className="shop-head-actions">
@@ -281,15 +285,19 @@ function Shop({ slug }: { slug: string }) {
       </header>
 
       {state.kind === 'loading' && (
-        <div className="shop-grid" aria-hidden="true">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="card shop-card-skel">
-              <span className="skel shop-skel-photo" />
-              <span className="skel skel-b" />
-              <span className="skel skel-c" />
-            </div>
-          ))}
-        </div>
+        <>
+          <p className="shop-loading" role="status">Cargando el catálogo…</p>
+          <div className="shop-grid" aria-hidden="true">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="card shop-card shop-card-skel">
+                <span className="skel shop-skel-photo" />
+                <span className="skel skel-b" />
+                <span className="skel skel-c" />
+                <span className="skel shop-skel-btn" />
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {state.kind === 'error' && (
@@ -306,13 +314,18 @@ function Shop({ slug }: { slug: string }) {
       )}
 
       {data && data.products.length === 0 && (
-        <EmptyState icon="tag">
-          <p>Pronto habrá productos aquí. Mientras tanto, pregúntanos por WhatsApp qué tenemos disponible.</p>
+        <div className="card shop-empty">
+          <span className="empty-icon"><Icon name="tag" size={24} /></span>
+          <strong>Catálogo en preparación</strong>
+          <p className="muted">
+            Pronto habrá productos aquí. Mientras tanto, pregúntanos por
+            WhatsApp qué tenemos disponible o qué pieza ocupas y te la buscamos.
+          </p>
           <a className="btn btn-primary" target="_blank" rel="noreferrer"
             href={whatsappUrl(`Hola, ${data.business.name}. ¿Qué productos tienen disponibles?`)}>
             Preguntar por WhatsApp
           </a>
-        </EmptyState>
+        </div>
       )}
 
       {data && data.products.length > 0 && (
@@ -322,18 +335,38 @@ function Shop({ slug }: { slug: string }) {
               Envío gratis a domicilio en compras desde {money(data.free_shipping_from)} de productos.
             </p>
           )}
-          <SearchBox value={q} onChange={setQ} placeholder="Buscar producto, marca o talla"
-            ariaLabel="Buscar en el catálogo" />
-          {data.categories.length > 0 && (
-            <div className="cat-chips shop-cats">
-              <button type="button" className={category === '' ? 'cat-chip on' : 'cat-chip'}
-                onClick={() => setCategory('')}>Todo</button>
-              {data.categories.map((c) => (
-                <button key={c} type="button" className={category === c ? 'cat-chip on' : 'cat-chip'}
-                  onClick={() => setCategory(category === c ? '' : c)}>{c}</button>
-              ))}
+          <div className="shop-toolbar">
+            <SearchBox value={q} onChange={setQ} placeholder="Buscar producto, marca o modelo"
+              ariaLabel="Buscar en el catálogo" />
+            <div className="shop-toolbar-row">
+              {data.categories.length > 0 && (
+                <div className="cat-chips shop-cats" role="group" aria-label="Categorías">
+                  <button type="button" className={category === '' ? 'cat-chip shop-cat-all on' : 'cat-chip shop-cat-all'}
+                    aria-pressed={category === ''} onClick={() => setCategory('')}>
+                    <Icon name="grid" size={16} /> Categorías
+                  </button>
+                  {data.categories.map((c) => (
+                    <button key={c} type="button" aria-pressed={category === c}
+                      className={category === c ? 'cat-chip on' : 'cat-chip'}
+                      onClick={() => setCategory(category === c ? '' : c)}>{c}</button>
+                  ))}
+                </div>
+              )}
+              <label className="shop-sort">
+                <span>Ordenar</span>
+                <select value={sort} aria-label="Ordenar productos"
+                  onChange={(e) => setSort(e.target.value as ShopSort)}>
+                  {SHOP_SORT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </label>
             </div>
-          )}
+            <p className="shop-count muted" role="status">
+              {shown.length} {shown.length === 1 ? 'producto' : 'productos'}
+              {category ? ` en ${category}` : ''}
+            </p>
+          </div>
 
           {shown.length === 0 ? (
             <EmptyState icon="search">
@@ -674,18 +707,34 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
         )}
       </div>
       <div className="shop-card-body">
-        {product.brand && <span className="shop-brand">{product.brand}</span>}
+        <div className="shop-card-top">
+          {product.category
+            ? <span className="shop-cat-tag">{product.category}</span>
+            : product.brand
+              ? <span className="shop-cat-tag">{product.brand}</span>
+              : <span />}
+          <span className="shop-card-share">
+            <a className="shop-icon-btn" target="_blank" rel="noreferrer"
+              aria-label={`Compartir ${product.name} por WhatsApp`}
+              title="Compartir por WhatsApp"
+              href={`https://wa.me/?text=${encodeURIComponent(
+                shareProductMessage(businessName, product.name, variant.price, shareUrl))}`}>
+              <Icon name="share" size={17} />
+            </a>
+            <button type="button" className="shop-icon-btn"
+              aria-label={`Copiar link de ${product.name}`}
+              title={copied ? 'Link copiado' : 'Copiar link'}
+              onClick={() => void copyLink()}>
+              <Icon name={copied ? 'check' : 'link'} size={17} />
+            </button>
+          </span>
+        </div>
+        {product.brand && product.category && <span className="shop-brand">{product.brand}</span>}
         <strong className="shop-name">{product.name}</strong>
         {product.description && <p className="shop-desc muted">{product.description}</p>}
         {product.compatible_models.length > 0 && (
           <p className="shop-models muted">Para: {product.compatible_models.join(', ')}</p>
         )}
-        <div className="shop-price-row">
-          <span className="shop-price">{pricesDiffer ? 'desde ' : ''}{money(variant.price)}</span>
-          <span className={variant.availability === 'low' ? 'stock-badge warn' : 'stock-badge ok'}>
-            {preClosed ? 'Cerrada' : availabilityLabel(variant)}
-          </span>
-        </div>
         {isPreorder && (
           <div className="shop-preorder">
             <div className="shop-preorder-bar" role="progressbar"
@@ -694,18 +743,30 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
               aria-label={preorderProgressLabel(pre)}>
               <span style={{ width: `${preorderProgress(pre)}%` }} />
             </div>
-            <p className="shop-preorder-progress">
-              <strong>{preorderProgressLabel(pre)}</strong>
-              {preorderMissingLabel(pre) && <> · {preorderMissingLabel(pre)}</>}
-            </p>
             <p className="muted shop-preorder-meta">
               {preorderClosesLabel(pre)}
+              {preorderMissingLabel(pre) && <> · {preorderMissingLabel(pre)}</>}
               {preState === 'meta-alcanzada' && ' · ¡Ya se alcanzó la meta!'}
               {preState === 'cerrada-sin-meta' && ' · No se alcanzó la meta'}
             </p>
-            <p className="muted shop-preorder-meta">{PREORDER_NOTE}</p>
           </div>
         )}
+        <div className="shop-price-row">
+          <span className="shop-price">
+            {pricesDiffer && <small className="shop-price-from">desde</small>}
+            {money(variant.price)}
+          </span>
+        </div>
+        <p className={`shop-availability ${preClosed ? 'is-closed'
+          : isPreorder ? 'is-preorder'
+          : variant.availability === 'low' ? 'is-low' : 'is-ok'}`}>
+          <span className="shop-availability-dot" aria-hidden="true" />
+          {preClosed
+            ? 'Preventa cerrada'
+            : isPreorder
+              ? `Preventa · ${preorderProgressLabel(pre).toLowerCase()}`
+              : availabilityLabel(variant)}
+        </p>
         {hasVariants && (
           <div className="chip-row shop-variants" role="group" aria-label={`Talla y color de ${product.name}`}>
             {product.variants.map((v) => (
@@ -717,22 +778,15 @@ function ProductCard({ product, slug, businessName, highlighted, pickedId, onPic
             ))}
           </div>
         )}
-        <Button onClick={onAdd} disabled={preClosed}>
-          {preClosed
-            ? 'Preventa cerrada'
-            : `${isPreorder ? 'Apartar' : 'Agregar'}${inCart > 0 ? ` · ${inCart} en tu pedido` : ''}`}
-        </Button>
-        <div className="shop-share-row">
-          <a className="btn btn-ghost btn-sm" target="_blank" rel="noreferrer"
-            href={`https://wa.me/?text=${encodeURIComponent(
-              shareProductMessage(businessName, product.name, variant.price, shareUrl))}`}>
-            Compartir
-          </a>
-          <button type="button" className="btn btn-ghost btn-sm"
-            onClick={() => void copyLink()}>
-            {copied ? 'Link copiado' : 'Copiar link'}
-          </button>
-        </div>
+        <button type="button" className="shop-add-btn" onClick={onAdd} disabled={preClosed}>
+          <Icon name="cart" size={18} />
+          <span>
+            {preClosed
+              ? 'Preventa cerrada'
+              : `${isPreorder ? 'Apartar' : 'Agregar'}${inCart > 0 ? ` · ${inCart} en tu pedido` : ''}`}
+          </span>
+        </button>
+        {copied && <p className="shop-copied" role="status">Link copiado</p>}
       </div>
     </article>
   )

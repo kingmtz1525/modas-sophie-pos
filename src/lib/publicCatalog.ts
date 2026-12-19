@@ -129,6 +129,28 @@ export function sortPublicProducts(products: PublicProduct[]): PublicProduct[] {
     Number(b.online_featured) - Number(a.online_featured) || a.name.localeCompare(b.name, 'es'))
 }
 
+/** Orden elegido por el visitante en la tienda (selector "Ordenar"). */
+export type ShopSort = 'destacados' | 'precio-menor' | 'precio-mayor' | 'nombre'
+
+export const SHOP_SORT_OPTIONS: { value: ShopSort; label: string }[] = [
+  { value: 'destacados', label: 'Destacados' },
+  { value: 'precio-menor', label: 'Precio: menor a mayor' },
+  { value: 'precio-mayor', label: 'Precio: mayor a menor' },
+  { value: 'nombre', label: 'Nombre' },
+]
+
+/** Ordena por el criterio del visitante; el precio es el "desde" del
+ *  producto y el nombre desempata para que el orden sea estable. */
+export function sortShopProducts(products: PublicProduct[], sort: ShopSort): PublicProduct[] {
+  if (sort === 'destacados') return sortPublicProducts(products)
+  const byName = (a: PublicProduct, b: PublicProduct) => a.name.localeCompare(b.name, 'es')
+  return [...products].sort((a, b) => {
+    if (sort === 'precio-menor') return a.price - b.price || byName(a, b)
+    if (sort === 'precio-mayor') return b.price - a.price || byName(a, b)
+    return byName(a, b)
+  })
+}
+
 /** Buscador sin acentos + filtro de categoría, como el de Catálogo interno. */
 export function filterPublicProducts(products: PublicProduct[], q: string, category: string): PublicProduct[] {
   const terms = norm(q).split(/\s+/).filter(Boolean)

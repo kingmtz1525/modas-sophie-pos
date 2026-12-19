@@ -14,7 +14,7 @@ globalThis.localStorage = {
 import {
   addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
   orderFolio, parsePublicCatalog, publicVariantLabel, readShopCart,
-  reconcileShopCart, setShopLineQty, shopUrl, sortPublicProducts,
+  reconcileShopCart, setShopLineQty, shopUrl, sortPublicProducts, sortShopProducts,
   whatsappOrderMessage, whatsappUrl, writeShopCart,
   type PublicProduct, type ShopCartLine,
 } from './publicCatalog'
@@ -98,6 +98,18 @@ describe('orden y filtro del catálogo público', () => {
       product({ id: 'c', name: 'Abrigo' }),
     ])
     expect(sorted.map((p) => p.id)).toEqual(['b', 'c', 'a'])
+  })
+
+  it('ordena por precio menor, mayor y nombre', () => {
+    const items = [
+      product({ id: 'a', name: 'Zapato', price: 300 }),
+      product({ id: 'b', name: 'Blusa', price: 100 }),
+      product({ id: 'c', name: 'Abrigo', price: 200 }),
+    ]
+    expect(sortShopProducts(items, 'precio-menor').map((p) => p.id)).toEqual(['b', 'c', 'a'])
+    expect(sortShopProducts(items, 'precio-mayor').map((p) => p.id)).toEqual(['a', 'c', 'b'])
+    expect(sortShopProducts(items, 'nombre').map((p) => p.id)).toEqual(['c', 'b', 'a'])
+    expect(sortShopProducts(items, 'destacados').map((p) => p.id)).toEqual(['c', 'b', 'a'])
   })
 
   it('busca sin acentos y filtra por categoría', () => {
