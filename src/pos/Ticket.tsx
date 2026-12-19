@@ -3,7 +3,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { errText } from '../lib/errors'
 import { dateTime, money, round2 } from '../lib/money'
-import { businessLogo, readableAccent, useLogos } from '../lib/theme'
+import { businessLogoPrint, readableAccent, useLogos } from '../lib/theme'
 import { buildTicketPdf, EXCHANGE_POLICY, POLICY_HEADER, POLICY_LEAD, type TicketPdfData } from '../lib/ticketPdf'
 import { getSavedPrinterName, isBluetoothSupported, printTicketBluetooth } from '../lib/bluetoothPrint'
 import { normalizePhone, smsTicketText, smsTicketTextFull, smsUrl, uploadTicketPdf } from '../lib/smsTicket'
@@ -19,7 +19,7 @@ export default function Ticket({ saleId, customerName, smsPhone, onClose }: { sa
   useLogos() // el logo del negocio para el encabezado del ticket
   // Color del negocio para el ticket (fiusha en Modas Sophie, azul en Sophie Phone).
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
-  const logo = businessLogo(business)
+  const logo = businessLogoPrint(business) // neón no imprime: nombre en texto
   const [sale, setSale] = useState<Sale | null>(null)
   const [items, setItems] = useState<Item[]>([])
   const [pays, setPays] = useState<Pay[]>([])

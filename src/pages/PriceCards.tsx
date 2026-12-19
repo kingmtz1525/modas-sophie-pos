@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useAuth } from '../auth/AuthProvider'
 import { usePosData } from '../pos/data'
 import { parseMoney } from '../lib/money'
-import { businessLogo, readableAccent, useLogos } from '../lib/theme'
+import { businessLogoPrint, readableAccent, useLogos } from '../lib/theme'
 import { cardPriceLabel, filterVariantRows, groupVariantRows, manualToCard, productToCard, type PriceCardData } from '../lib/priceCards'
 import { Button, Field, Icon, EmptyState } from '../ui/ui'
 
@@ -45,7 +45,7 @@ export default function PriceCards() {
   const { business } = useAuth()
   useLogos() // el logo del negocio para el distintivo de la banda de cada cartulina
   const accent = readableAccent(business?.accent_color ?? '#C81D66')
-  const logo = businessLogo(business)
+  const logo = businessLogoPrint(business) // neón no imprime: banda sin distintivo
   const { loading, error, offline, rows, reload } = usePosData()
   const [tab, setTab] = useState<'catalog' | 'manual'>('catalog')
   const [q, setQ] = useState('')

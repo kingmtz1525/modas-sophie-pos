@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
 import { signInGoogleNative } from '../lib/nativeOAuth'
-import { applyTheme, logoForTheme, readLastTheme, useLogos } from '../lib/theme'
+import { applyTheme, logoForThemeName, readLastTheme, useLogos } from '../lib/theme'
 import { clearDevice, getDevice } from '../lib/device'
 import { errText } from '../lib/errors'
 import { parseOAuthReturn } from '../lib/googleSignIn'
@@ -49,7 +49,7 @@ export default function Login() {
   // El inicio de sesión muestra el logo del último negocio usado en este teléfono
   // (así, si se bloquea por no usarlo, al volver se ve el negocio que estaba activo).
   const [lastTheme] = useState(readLastTheme)
-  const logo = lastTheme.theme === 'neon' ? undefined : logoForTheme(lastTheme.tech)
+  const logo = logoForThemeName(lastTheme.theme)
   const brandName = lastTheme.theme === 'neon' ? 'Sophie Accesorios' : lastTheme.tech ? 'Sophie Phone' : 'Modas Sophie'
 
   useEffect(() => { applyTheme(lastTheme.theme, lastTheme.accent) }, [lastTheme])

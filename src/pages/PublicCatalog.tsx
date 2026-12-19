@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { money } from '../lib/money'
-import { applyTheme, logoForTheme, themeForSlug, NEON_ACCENT, useLogos } from '../lib/theme'
+import { applyTheme, logoForThemeName, themeForSlug, NEON_ACCENT, useLogos } from '../lib/theme'
 import {
   addShopLine, availabilityLabel, cartCount, cartTotal, filterPublicProducts,
   parsePublicCatalog, publicVariantLabel, readShopCart,
@@ -64,7 +64,7 @@ function ShopPicker() {
       </div>
       <div className="shop-picker-grid">
         {SHOPS.map((s) => {
-          const logo = s.slug === 'sophie-accesorios' ? undefined : logoForTheme(s.slug !== 'modas-sophie')
+          const logo = logoForThemeName(themeForSlug(s.slug))
           return (
             <Link key={s.slug} className="card shop-picker-card" to={`/tienda/${s.slug}`}>
               {logo
@@ -191,7 +191,7 @@ function Shop({ slug }: { slug: string }) {
     setCouponInput(parsed.code)
   }
   const removeCoupon = () => { setCoupon(null); setCouponInput(''); setCouponError('') }
-  const logo = slug === 'sophie-accesorios' ? undefined : logoForTheme(slug !== 'modas-sophie')
+  const logo = logoForThemeName(themeForSlug(slug))
 
   const add = (product: PublicProduct) => {
     const variant = product.variants.find((v) => v.id === picked[product.id]) ?? product.variants[0]

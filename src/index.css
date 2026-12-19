@@ -1518,6 +1518,16 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 :root[data-theme="neon"] .appbar-brand-text,
 :root[data-theme="neon"] .side-brand-text,
 :root[data-theme="neon"] .pos-brand-text { text-shadow: 0 0 12px rgba(57, 255, 20, .45); }
+/* Logo cuadrado de Sophie Accesorios: marca redondeada en encabezados
+   chicos y más grande en la tienda, con borde neón sutil. */
+:root[data-theme="neon"] .appbar-logo { height: 42px; width: 42px; border-radius: 10px; object-fit: cover; }
+:root[data-theme="neon"] .side-logo { height: 52px; width: 52px; border-radius: 12px; object-fit: cover; }
+:root[data-theme="neon"] .pos-logo { height: 34px; width: 34px; border-radius: 8px; object-fit: cover; opacity: 1; }
+:root[data-theme="neon"] .shop-logo { width: 76px; height: 76px; border-radius: 16px; object-fit: cover; border: 1px solid var(--line-strong); box-shadow: 0 0 16px rgba(57, 255, 20, .25); }
+:root[data-theme="neon"] .brand-logo { border-radius: 20px; border: 1px solid var(--line-strong); box-shadow: 0 0 24px rgba(57, 255, 20, .25); }
+/* En el selector de tiendas (tema boutique) la tarjeta de Accesorios
+   muestra su logo cuadrado completo. */
+.shop-picker-logo { border-radius: 14px; object-fit: cover; }
 /* El ticket y las cartulinas se imprimen en blanco: texto oscuro normal,
    el tema neón no los oscurece. */
 :root[data-theme="neon"] .ticket,

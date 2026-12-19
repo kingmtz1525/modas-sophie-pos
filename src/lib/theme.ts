@@ -7,7 +7,7 @@ import type { Business } from '../types'
  * arranca; mientras tanto las funciones devuelven undefined y las pantallas
  * muestran el nombre en texto. Sin esto, el primer paquete pesaba 1,4 MB.
  */
-let logoCache: { sophie?: string; accesorios?: string; accesoriosIcon?: string } = {}
+let logoCache: { sophie?: string; accesorios?: string; accesoriosIcon?: string; sophieAccesorios?: string } = {}
 let logosPromise: Promise<void> | null = null
 let logosReady = false
 export function loadLogos(): Promise<void> {
@@ -17,7 +17,8 @@ export function loadLogos(): Promise<void> {
       import('../assets/logoSophie').then((m) => m.LOGO_SOPHIE_DATA_URI),
       import('../assets/logoAccesorios').then((m) => m.LOGO_ACCESORIOS_DATA_URI),
       import('../assets/logoAccesoriosIcon').then((m) => m.LOGO_ACCESORIOS_ICON_DATA_URI),
-    ]).then(([s, a, i]) => { logoCache = { sophie: s, accesorios: a, accesoriosIcon: i }; logosReady = true })
+      import('../assets/logoSophieAccesorios').then((m) => m.LOGO_SOPHIE_ACCESORIOS_DATA_URI),
+    ]).then(([s, a, i, sa]) => { logoCache = { sophie: s, accesorios: a, accesoriosIcon: i, sophieAccesorios: sa }; logosReady = true })
       .catch(() => { logosPromise = null })
   }
   return logosPromise
@@ -34,9 +35,8 @@ export function useLogos() {
 const normName = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
-/** Sophie Accesorios (accesorios para micros) comparte el tema tech con
- * Sophie Phone, pero NO su logo: todavía no tiene imagen propia, así que
- * se muestra su nombre en texto en vez de la imagen de Sophie Phone. */
+/** Sophie Accesorios (accesorios para micros): tema neon y logo propio
+ * (micro neón sobre negro carbono, aprobado por César 2026-12-18). */
 export const isSophieAccesorios = (b: Business | null | undefined): boolean =>
   !!b && (b.slug === 'sophie-accesorios' || normName(b.name) === 'sophie accesorios')
 
@@ -54,22 +54,31 @@ export const themeForSlug = (slug: string | null | undefined): ThemeName =>
 export const themeForFolio = (folio: string): ThemeName =>
   folio.startsWith('SA-') ? 'neon' : folio.startsWith('MS-') ? 'boutique' : 'tech'
 
-/** Logo según el tema: el de Sophie Phone para el futurista, el de Modas Sophie para el boutique. */
+/** Logo según el tema: neon = Sophie Accesorios, tech = Sophie Phone,
+ * boutique = Modas Sophie. */
+export const logoForThemeName = (theme: ThemeName): string | undefined =>
+  theme === 'neon' ? logoCache.sophieAccesorios
+    : theme === 'tech' ? logoCache.accesorios : logoCache.sophie
+/** Compatibilidad: logo por tema tech/boutique (sin neon). */
 export const logoForTheme = (tech: boolean): string | undefined =>
-  tech ? logoCache.accesorios : logoCache.sophie
+  logoForThemeName(tech ? 'tech' : 'boutique')
 
-/** Logo del negocio: imagen solo si el negocio tiene una propia (Modas
- * Sophie y Sophie Phone); Sophie Accesorios devuelve undefined y las
- * pantallas muestran su nombre en texto. */
+/** Logo del negocio para pantalla (panel, tienda, login). Para impresión
+ * (ticket/cartulinas) usar businessLogoPrint: el logo neón sobre negro
+ * saldría mal en térmica. */
 export const businessLogo = (b: Business | null | undefined): string | undefined =>
-  isSophieAccesorios(b) ? undefined : logoForTheme(isTechTheme(b))
+  logoForThemeName(themeForBusiness(b))
 
-/** Marca pequeña para el menú de negocios: solo el icono del teléfono para
- * Sophie Phone (sin el texto, que se repetiría con el nombre de la
- * tarjeta), el logo de Modas Sophie para el boutique y ninguna imagen
- * para Sophie Accesorios (cae al icono genérico). */
+/** Logo para imprimir: Sophie Accesorios va con nombre en texto (su logo
+ * es negro/neón); los demás conservan su imagen como hasta hoy. */
+export const businessLogoPrint = (b: Business | null | undefined): string | undefined =>
+  isSophieAccesorios(b) ? undefined : businessLogo(b)
+
+/** Marca pequeña para el menú de negocios: icono del teléfono para Sophie
+ * Phone, logo cuadrado de la micro para Sophie Accesorios y logo de
+ * Modas Sophie para el boutique. */
 export const businessMark = (b: Business | null | undefined): string | undefined =>
-  isSophieAccesorios(b) ? undefined
+  isSophieAccesorios(b) ? logoCache.sophieAccesorios
     : isTechTheme(b) ? logoCache.accesoriosIcon : logoCache.sophie
 
 /** Tema futurista y elegante para todo negocio que no sea Modas Sophie.

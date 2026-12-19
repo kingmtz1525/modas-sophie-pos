@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { dateTime, money } from '../lib/money'
-import { applyTheme, logoForTheme, themeForFolio, NEON_ACCENT, useLogos } from '../lib/theme'
+import { applyTheme, logoForThemeName, themeForFolio, NEON_ACCENT, useLogos } from '../lib/theme'
 import { whatsappUrl } from '../lib/publicCatalog'
 import {
   ONLINE_STATUS_LABEL, ORDER_PROGRESS_STEPS, holdRemainingLabel,
@@ -35,7 +35,7 @@ export default function OrderTracking() {
     document.title = `Seguimiento ${folio}`
   }, [theme, folio])
 
-  const logo = theme === 'neon' ? undefined : logoForTheme(theme === 'tech')
+  const logo = logoForThemeName(theme)
 
   const lookup = async () => {
     if (busy) return
