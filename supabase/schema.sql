@@ -1201,7 +1201,8 @@ begin
 
   -- Folio único por negocio, sin caracteres que se confundan al dictarlo.
   v_prefix := case v_biz.slug when 'modas-sophie' then 'MS'
-                              when 'sophie-phone' then 'SP' else 'PD' end;
+                              when 'sophie-phone' then 'SP'
+                              when 'sophie-accesorios' then 'SA' else 'PD' end;
   for v_try in 1..20 loop
     v_folio := v_prefix || '-' || (
       select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789',
