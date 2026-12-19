@@ -66,7 +66,7 @@ export default function OrderTracking() {
     <main className="shop">
       <header className="shop-head">
         <div className="shop-head-main">
-          {logo && <img className="shop-logo" src={logo} alt="" />}
+          {logo && <img className="shop-logo" src={logo} alt="" decoding="async" width={152} height={152} />}
           <div className="shop-head-text">
             <h1>{order?.business_name ?? 'Seguimiento de pedido'}</h1>
             <span className="muted">Pedido {folio}</span>

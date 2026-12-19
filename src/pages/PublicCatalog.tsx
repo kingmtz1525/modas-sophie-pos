@@ -63,7 +63,7 @@ function ProductPhoto({ src, name, className, initialClassName }: {
   const url = src.trim()
   if (url && failedSrc !== url) {
     return (
-      <img className={className} src={url} alt={name} loading="lazy"
+      <img className={className} src={url} alt={name} loading="lazy" decoding="async" width={800} height={800}
         onError={() => setFailedSrc(url)} />
     )
   }
@@ -96,7 +96,7 @@ function ShopPicker() {
           return (
             <Link key={s.slug} className="card shop-picker-card" to={`/tienda/${s.slug}`}>
               {logo
-                ? <img className="shop-picker-logo" src={logo} alt="" />
+                ? <img className="shop-picker-logo" src={logo} alt="" decoding="async" width={168} height={168} />
                 : <span className="empty-icon"><Icon name="store" size={22} /></span>}
               <strong>{s.name}</strong>
               <span className="muted">{s.detail}</span>
@@ -292,7 +292,7 @@ function Shop({ slug }: { slug: string }) {
     <main className="shop">
       <header className="shop-head">
         <div className="shop-head-main">
-          {logo && <img className="shop-logo" src={logo} alt="" />}
+          {logo && <img className="shop-logo" src={logo} alt="" decoding="async" width={152} height={152} />}
           <div className="shop-head-text">
             <h1>{displayName}</h1>
             <span className="muted">{shopInfo?.subtitle ?? 'Catálogo en línea · Pedidos por WhatsApp'}</span>

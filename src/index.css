@@ -1632,3 +1632,188 @@ body.barcode-scanner-active .scan-overlay { visibility: visible; }
 :root[data-theme="neon"] .shop-cats .cat-chip.on { color: #000000; box-shadow: 0 0 14px rgba(57, 255, 20, .4); }
 :root[data-theme="neon"] .shop-sort select { background: #050805; }
 :root[data-theme="neon"] .shop-availability.is-ok .shop-availability-dot { background: var(--ok); box-shadow: 0 0 8px rgba(105, 240, 174, .7); }
+
+/* ===== Optimización móvil integral (2026-12-18) =====
+   Ajuste final para teléfonos de 320 a 430 px: sin desplazamiento lateral,
+   controles fáciles de tocar, campos sin zoom automático y tarjetas
+   alineadas. Solo variables de cada tema; sin color-mix nuevo. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { width: 100%; max-width: 100%; overflow-x: clip; }
+img, svg, video, canvas { max-width: 100%; }
+button, a, input, select, textarea, label { -webkit-tap-highlight-color: transparent; }
+.cat-chips, .cart-tabs, .dash-tabs-scroll, .report-tabs, .tabs-bar .tabs {
+  scroll-behavior: smooth; -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain; scroll-padding-inline: .75rem;
+}
+.shop-photo, .shop-line-photo, .shop-logo, .shop-picker-logo { aspect-ratio: 1 / 1; }
+.shop-card { min-width: 0; height: 100%; }
+.shop-card-body { min-width: 0; }
+.shop-name, .shop-desc, .shop-models, .shop-brand { overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  /* 16 px evita el zoom automático de iOS/Android al enfocar un campo. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select, textarea,
+  .search-box input, .shop .search-box input, .product-modal input,
+  .product-modal select, .pay-modal input, .pay-modal select,
+  .variants-screen .var-sku-input, .coupon-row input, .shop-sort select {
+    font-size: 16px;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select, .search-box, .input-icon { min-height: 48px; }
+  textarea { min-height: 96px; }
+
+  /* Objetivos táctiles de al menos 44 px en acciones frecuentes. */
+  .btn-sm, .btn-soft, .link, .more-link, .shop-line-remove,
+  .catalog-actions .btn, .product-modal .row.between > .btn,
+  .cat-edit-actions .btn, .pay-modal .pay-chip,
+  .pay-modal .pay-chip-sub, .pos-cart .pay-chip,
+  .pos-cart .pay-chip-sub, .dash-stock-btn, .inv-add,
+  .cart-action, .shop-head-actions .btn { min-height: 44px; }
+  .icon-btn, .search-clear, .search-box .icon-btn,
+  .catalog-search .icon-btn, .exchange-page .input-icon .icon-btn,
+  .pc-tools .input-icon .icon-btn, .var-row .icon-btn,
+  .cat-actions .icon-btn, .shop-icon-btn,
+  .pos-catalog .pos-search-clear, .cart-tab-rename, .cart-tab-x {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  }
+  .cat-chip, .cat-chip.sm, .shop-cats .cat-chip,
+  .shop-variants .cat-chip, .pos-catalog .cat-chip,
+  .tab, .quick-chip, .color-opt, .sheet-pos .color-opt {
+    min-height: 44px;
+  }
+  .stepper button, .stepper.sm button, .qty button,
+  .cart-line .qty button, .line-x, .cart-line .line-x,
+  .sales-day-btn {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px;
+  }
+  .stepper input, .qty input, .cart-line .qty input {
+    min-width: 44px; min-height: 44px;
+  }
+  .nav, .switch-row, .check { min-height: 48px; }
+  .ws-chip { min-height: 44px; }
+  .switch { width: 52px; height: 44px; background: transparent; }
+  .switch::before {
+    content: ''; position: absolute; left: 3px; top: 9px;
+    width: 46px; height: 26px; border-radius: 999px; background: var(--muted);
+  }
+  .switch.on { background: transparent; }
+  .switch.on::before { background: var(--accent); }
+  .switch-knob { top: 12px; left: 6px; z-index: 1; }
+  .switch.on .switch-knob { left: 26px; }
+
+  /* Panel: barras y contenido dentro del área segura del teléfono. */
+  .appbar {
+    gap: .35rem; min-height: 58px;
+    padding-left: max(.55rem, env(safe-area-inset-left));
+    padding-right: max(.55rem, env(safe-area-inset-right));
+  }
+  .appbar-title { padding-left: 0; }
+  .appbar-logo { max-width: min(36vw, 150px); }
+  .ws-chip { max-width: 38vw; padding-inline: .35rem; }
+  .content {
+    padding-left: max(.65rem, env(safe-area-inset-left));
+    padding-right: max(.65rem, env(safe-area-inset-right));
+  }
+  .sidebar { width: min(320px, 92vw); }
+  .row, .card, .assign, .banner, .biz-item, .order-card,
+  .shop-line, .delivery-option, .online-section { min-width: 0; max-width: 100%; }
+  .row > .btn, .row > .btn-soft { max-width: 100%; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .var-grid-3, .var-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .order-pay-grid { grid-template-columns: minmax(0, 1fr); }
+  table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+  /* Hojas/modales: cabecera y pie visibles, scroll solo en el cuerpo. */
+  .overlay {
+    padding: max(.5rem, env(safe-area-inset-top))
+      max(.5rem, env(safe-area-inset-right))
+      max(.5rem, env(safe-area-inset-bottom))
+      max(.5rem, env(safe-area-inset-left));
+  }
+  .modal {
+    width: 100%; max-width: 100%;
+    max-height: calc(100vh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); max-height: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 20px; overflow-x: hidden;
+  }
+  .modal-head { min-height: 58px; padding-left: .9rem; padding-right: .45rem; }
+  .modal-body { padding-left: .85rem; padding-right: .85rem; overflow-x: hidden; }
+  .modal-foot { margin-left: -.85rem; margin-right: -.85rem; padding-left: .85rem; padding-right: .85rem; }
+  .modal-foot .row { flex-wrap: wrap; }
+  .modal-foot .row > .btn { flex: 1 1 140px; }
+
+  /* Tienda: encabezado compacto y acciones parejas, sin apretar el nombre. */
+  .shop {
+    width: 100%; gap: .8rem;
+    padding: .8rem max(.75rem, env(safe-area-inset-right))
+      calc(6.75rem + env(safe-area-inset-bottom))
+      max(.75rem, env(safe-area-inset-left));
+  }
+  .shop-head { gap: .65rem; padding-bottom: .75rem; }
+  .shop-head-main { flex: 1 1 100%; gap: .65rem; }
+  .shop-logo { width: 58px; height: 58px; border-radius: 14px; }
+  :root[data-theme="neon"] .shop-logo { width: 58px; height: 58px; }
+  .shop-head-text h1 { font-size: clamp(1.28rem, 6vw, 1.55rem); overflow-wrap: anywhere; }
+  .shop-head-text span { font-size: .86rem; line-height: 1.35; }
+  .shop-head-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .shop-head-actions .btn { width: 100%; min-width: 0; padding-inline: .55rem; }
+  .shop .search-box { min-height: 52px; padding-inline: .9rem; }
+  .shop-toolbar { gap: .55rem; }
+  .shop-cats { margin-inline: -.75rem; padding-inline: .75rem; }
+  .shop-sort { width: 100%; }
+  .shop-sort select { min-height: 48px; }
+
+  /* Productos: dos columnas alineadas; precio y botón al final. */
+  .shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; align-items: stretch; }
+  .shop-card { border-radius: 16px; }
+  .shop-card-body { padding: .65rem .65rem .75rem; gap: .42rem; }
+  .shop-card-top { min-height: 44px; }
+  .shop-name { font-size: .94rem; }
+  .shop-price { font-size: clamp(1.18rem, 5.6vw, 1.38rem); }
+  .shop-add-btn { min-height: 48px; padding-inline: .45rem; font-size: .88rem; }
+  .shop-variants .cat-chip { padding-inline: .6rem; }
+  .shop-fab {
+    left: max(.75rem, env(safe-area-inset-left));
+    right: max(.75rem, env(safe-area-inset-right));
+    bottom: max(.75rem, env(safe-area-inset-bottom));
+    min-height: 56px; overflow-wrap: anywhere;
+  }
+
+  /* Carrito/checkout: líneas sin desbordar y controles grandes. */
+  .shop-line { gap: .55rem; padding: .6rem; }
+  .shop-line-photo { width: 50px; height: 50px; }
+  .shop-line-side { gap: .2rem; }
+  .shop-line-remove { min-width: 44px; padding-inline: .35rem; }
+  .coupon-row { flex-wrap: wrap; }
+  .coupon-row input { flex: 1 1 150px; min-height: 48px; }
+  .coupon-row .btn { flex: 1 1 110px; min-height: 48px; }
+  .delivery-option { min-height: 52px; }
+  .shop-send { min-height: 54px; }
+  .shop-trust { padding: .9rem; }
+  .order-progress li { font-size: .72rem; }
+}
+
+@media (max-width: 430px) {
+  .content { padding-top: .75rem; }
+  .card { padding: .72rem .78rem; }
+  .shop-card-body { padding-inline: .58rem; }
+  .shop-desc, .shop-models { font-size: .82rem; }
+  .shop-availability { font-size: .82rem; }
+  .shop-line-main strong { font-size: .94rem; }
+}
+
+@media (max-width: 340px) {
+  /* Dos columnas compactas: se comparan productos sin scroll infinito. */
+  .shop { padding-inline: .55rem; }
+  .shop-cats { margin-inline: -.55rem; padding-inline: .55rem; }
+  .shop-grid { gap: .45rem; }
+  .shop-card-body { padding: .55rem .5rem .65rem; gap: .36rem; }
+  .shop-logo, :root[data-theme="neon"] .shop-logo { width: 50px; height: 50px; }
+  .shop-head-text h1 { font-size: 1.18rem; }
+  .shop-name { font-size: .88rem; }
+  .shop-price { font-size: 1.08rem; }
+  .shop-add-btn { font-size: .8rem; letter-spacing: .02em; }
+  .shop-line-photo { width: 44px; height: 44px; }
+  .appbar-logo { max-width: 30vw; }
+  .ws-chip { max-width: 34vw; }
+}
