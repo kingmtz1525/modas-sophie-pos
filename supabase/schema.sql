@@ -4958,6 +4958,34 @@ CREATE TABLE public.quiniela_publications (
 
 
 --
+-- Name: quiniela_push_subscriptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_push_subscriptions (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    participant_id uuid NOT NULL,
+    endpoint text NOT NULL,
+    p256dh text NOT NULL,
+    auth text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: quiniela_push_tokens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.quiniela_push_tokens (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    token text NOT NULL,
+    platform text DEFAULT 'android'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: quiniela_rounds; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6204,6 +6232,38 @@ ALTER TABLE ONLY public.quiniela_publications
 
 
 --
+-- Name: quiniela_push_subscriptions quiniela_push_subscriptions_endpoint_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_push_subscriptions
+    ADD CONSTRAINT quiniela_push_subscriptions_endpoint_key UNIQUE (endpoint);
+
+
+--
+-- Name: quiniela_push_subscriptions quiniela_push_subscriptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_push_subscriptions
+    ADD CONSTRAINT quiniela_push_subscriptions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_push_tokens
+    ADD CONSTRAINT quiniela_push_tokens_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_token_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_push_tokens
+    ADD CONSTRAINT quiniela_push_tokens_token_key UNIQUE (token);
+
+
+--
 -- Name: quiniela_rounds quiniela_rounds_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7192,6 +7252,20 @@ CREATE UNIQUE INDEX quiniela_matches_round_espn_idx ON public.quiniela_matches U
 
 
 --
+-- Name: quiniela_participants_round_name_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX quiniela_participants_round_name_idx ON public.quiniela_participants USING btree (round_id, lower(btrim(name)));
+
+
+--
+-- Name: quiniela_push_subscriptions_participant_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX quiniela_push_subscriptions_participant_idx ON public.quiniela_push_subscriptions USING btree (participant_id);
+
+
+--
 -- Name: sale_exchange_payments_branch_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7616,6 +7690,13 @@ CREATE TRIGGER finance_debt_payments_sync AFTER INSERT OR DELETE OR UPDATE ON pu
 --
 
 CREATE TRIGGER finance_loan_payments_sync AFTER INSERT OR DELETE OR UPDATE ON public.finance_loan_payments FOR EACH ROW EXECUTE FUNCTION private.sync_finance_loan_paid();
+
+
+--
+-- Name: quiniela_participants quiniela-push; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER "quiniela-push" AFTER INSERT OR UPDATE ON public.quiniela_participants FOR EACH ROW EXECUTE FUNCTION supabase_functions.http_request('https://wjaqdcetptqtfpecgvup.supabase.co/functions/v1/quiniela-push', 'POST', '{"Content-type":"application/json","x-webhook-secret":"d058842ea3764fe05ea1ca0845950ba684c65caee7755830"}', '{}', '5000');
 
 
 --
@@ -8797,6 +8878,14 @@ ALTER TABLE ONLY public.quiniela_publications
 
 ALTER TABLE ONLY public.quiniela_publications
     ADD CONSTRAINT quiniela_publications_round_id_fkey FOREIGN KEY (round_id) REFERENCES public.quiniela_rounds(id) ON DELETE CASCADE;
+
+
+--
+-- Name: quiniela_push_subscriptions quiniela_push_subscriptions_participant_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quiniela_push_subscriptions
+    ADD CONSTRAINT quiniela_push_subscriptions_participant_id_fkey FOREIGN KEY (participant_id) REFERENCES public.quiniela_participants(id) ON DELETE CASCADE;
 
 
 --
@@ -10298,6 +10387,20 @@ ALTER TABLE public.inventory_movements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.inventory_transfers ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: quiniela_push_subscriptions jugador actualiza su suscripcion; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "jugador actualiza su suscripcion" ON public.quiniela_push_subscriptions FOR UPDATE TO authenticated, anon USING (true) WITH CHECK (true);
+
+
+--
+-- Name: quiniela_push_subscriptions jugador inserta su suscripcion; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY "jugador inserta su suscripcion" ON public.quiniela_push_subscriptions FOR INSERT TO authenticated, anon WITH CHECK (true);
+
+
+--
 -- Name: inventory_movements movements_select_owner; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -10590,6 +10693,46 @@ CREATE POLICY quiniela_publications_admin ON public.quiniela_publications TO aut
 --
 
 CREATE POLICY quiniela_publications_public_read ON public.quiniela_publications FOR SELECT TO authenticated, anon USING (true);
+
+
+--
+-- Name: quiniela_push_subscriptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_push_subscriptions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_push_tokens; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.quiniela_push_tokens ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_delete; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_push_tokens_delete ON public.quiniela_push_tokens FOR DELETE TO authenticated USING (true);
+
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_insert; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_push_tokens_insert ON public.quiniela_push_tokens FOR INSERT TO authenticated WITH CHECK (true);
+
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_push_tokens_select ON public.quiniela_push_tokens FOR SELECT TO authenticated USING (true);
+
+
+--
+-- Name: quiniela_push_tokens quiniela_push_tokens_update; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY quiniela_push_tokens_update ON public.quiniela_push_tokens FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
 
 --
